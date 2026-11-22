@@ -41,9 +41,17 @@ exports.createPurchase = onCall(
         );
       }
 
-      const { branchId, items } = request.data;
+      const { branchId, items } = request.data || {};
 
-
+      if (
+        typeof branchId !== "string" ||
+        !branchId.trim() ||
+        branchId !== branchId.trim() ||
+        branchId === "all" ||
+        branchId === "__all_assigned__"
+      ) {
+        throw new HttpsError("invalid-argument", "A concrete branch is required");
+      }
       validateBranch(branchId);
       validateItems(items);
 
@@ -54,6 +62,39 @@ exports.createPurchase = onCall(
       
 const userData =
   await getCurrentUser(auth.uid);
+
+      const allowedPurchaseRoles = [
+        "owner",
+        "supervisor",
+        "branch_manager",
+        "assistant_manager",
+      ];
+      if (!userData || userData.status !== "active") {
+        throw new HttpsError(
+          "permission-denied",
+          "An active user account is required to create purchases"
+        );
+      }
+
+      if (!allowedPurchaseRoles.includes(userData.role)) {
+        throw new HttpsError(
+          "permission-denied",
+          "You are not authorized to create purchases"
+        );
+      }
+
+      const authorizedBranchIds = Array.isArray(userData.branchIds)
+        ? userData.branchIds.filter((id) => typeof id === "string" && id.trim() && id === id.trim() && id !== "all" && id !== "__all_assigned__")
+        : [];
+      if (
+        userData.role !== "owner" &&
+        !authorizedBranchIds.includes(branchId)
+      ) {
+        throw new HttpsError(
+          "permission-denied",
+          "You are not authorized to create purchases for this branch"
+        );
+      }
 
       const db = admin.firestore();
 
@@ -74,8 +115,16 @@ if (!branchSnap.exists) {
   );
 }
 
-const branchName =
-  branchSnap.data().name;
+const branchData = branchSnap.data();
+
+if (branchData?.archived === true) {
+  throw new HttpsError(
+    "failed-precondition",
+    "Archived branches cannot receive purchases"
+  );
+}
+
+const branchName = branchData.name;
       // ==========================
       // Transaction
       // ==========================

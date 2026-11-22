@@ -5,11 +5,11 @@ import AppDrawer from "../../../components/ui/AppDrawer";
 
 import { theme } from "../../../theme";
 
-import { useApp } from "../../../store/useApp";
 import { useTranslate } from "../../../useTranslate";
 
 import { usePurchaseContext } from "../context/PurchaseContext";
 import { createPurchaseService } from "../services/purchasesService";
+import usePurchaseBranch from "../hooks/usePurchaseBranch";
 
 import CartHeader from "./cart/CartHeader";
 import CartItem from "./cart/CartItem";
@@ -20,7 +20,7 @@ import EmptyCart from "./cart/EmptyCart";
 export default function PurchaseCartDrawer() {
   const { t } = useTranslate();
 
-  const { selectedBranch } = useApp();
+  const { branchId, canSaveToBranch } = usePurchaseBranch();
 
   const {
     showCart,
@@ -47,8 +47,7 @@ export default function PurchaseCartDrawer() {
     if (loading) return;
 
     if (
-      !selectedBranch ||
-      selectedBranch === "all"
+      !canSaveToBranch
     ) {
       toast.error(
         t("stockEntry.selectBranchFirst")
@@ -69,7 +68,7 @@ export default function PurchaseCartDrawer() {
       setLoading(true);
 
       await createPurchaseService({
-        branchId: selectedBranch,
+        branchId,
 
         items: cartItems.map((item) => ({
           productId: item.productId,

@@ -1,23 +1,21 @@
 import { useEffect, useMemo, useState } from "react";
-import {
-  collection,
-  getDocs,
-  query,
-  orderBy,
-  where
-} from "firebase/firestore";
+import { collection } from "firebase/firestore";
 
 import { db } from "../firebase";
 import { useTranslate } from "../useTranslate";
 import { useAuth } from "../store/useAuth";
 import { useApp } from "../store/useApp";
 import { theme } from "../theme";
+import { getEffectiveBranchId } from "../utils/branchAccess";
+import { getBranchScopedCollection } from "../constants/branches";
 export default function Returns() {
   const { user } = useAuth();
   const { selectedBranch } = useApp();
+  const effectiveBranch = getEffectiveBranchId(user, selectedBranch);
   const { t } = useTranslate();
   const [data, setData] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(null);
   const [search, setSearch] = useState("");
 const [selectedReturn, setSelectedReturn] = useState(null);
 
@@ -32,49 +30,35 @@ const [isMobile, setIsMobile] = useState(
 );
 
   useEffect(() => {
+    let active = true;
     const fetchReturns = async () => {
       setLoading(true);
       setData([]);
+      setLoadError(null);
+      if (!effectiveBranch) {
+        setLoading(false);
+        return;
+      }
       try {
-        const q =
-  user?.role === "owner" &&
-  selectedBranch === "all"
-
-    ? query(
-        collection(db, "returns"),
-        orderBy("createdAt", "desc")
-      )
-
-    : query(
-        collection(db, "returns"),
-
-        where(
-          "branchId",
-          "==",
-          selectedBranch
-        ),
-
-        orderBy("createdAt", "desc")
-      );
-
-        const snap = await getDocs(q);
-
-        const result = snap.docs.map(doc => ({
-          id: doc.id,
-          ...doc.data()
-        }));
-
-        setData(result);
+        const result = await getBranchScopedCollection({
+          collectionRef: collection(db, "returns"),
+          user,
+          selectedBranch: effectiveBranch,
+          orderByField: "createdAt",
+        });
+        if (active) setData(result);
       } catch (err) {
         console.error("Error fetching returns:", err);
+        if (active) setLoadError(err);
       } finally {
-        setLoading(false);
+        if (active) setLoading(false);
       }
     };
 
     fetchReturns();
+    return () => { active = false; };
   }, [
-  selectedBranch,
+  effectiveBranch,
   user
 ]);
 useEffect(() => {
@@ -166,6 +150,7 @@ const thStyle = {
   return (
     
     <div style={{ padding: "20px" }}>
+      {loadError && <div role="alert" style={{ color: "#b91c1c", marginBottom: 12 }}>{t("common.error")}</div>}
       
       {/* Header */}
 

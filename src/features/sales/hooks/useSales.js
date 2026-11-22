@@ -589,7 +589,11 @@ if (cart.length === 0) {
   return;
 }
 
-if (!selectedBranch || selectedBranch === "all") {
+if (
+  !selectedBranch ||
+  selectedBranch === "all" ||
+  selectedBranch === "__all_assigned__"
+) {
   showToast(setToastText, setShowToast,"اختار فرع الأول ❗");
   return;
 }

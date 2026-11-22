@@ -31,14 +31,78 @@ export default function useWaste() {
   const { selectedBranch } = useApp();
 
   // ==================================================
-  // Branch
-  // ==================================================
+ // ==================================================
+// Branch
+// ==================================================
 
-  const branchToUse =
-    user?.role === "owner"
-      ? selectedBranch
-      : user?.branchIds?.[0];
+const assignedBranchIds = useMemo(
+  () =>
+    Array.isArray(user?.branchIds)
+      ? [...new Set(user.branchIds.filter(Boolean))]
+      : [],
+  [user?.branchIds]
+);
 
+const assignedBranchIdsKey = assignedBranchIds.join("|");
+
+const historyBranchToUse = useMemo(() => {
+  if (user?.role === "owner") {
+    return selectedBranch;
+  }
+
+  if (
+    user?.role === "supervisor" &&
+    selectedBranch === "__all_assigned__"
+  ) {
+    return "__all_assigned__";
+  }
+
+  if (assignedBranchIds.includes(selectedBranch)) {
+    return selectedBranch;
+  }
+
+  return assignedBranchIds[0] || "";
+}, [
+  user?.role,
+  selectedBranch,
+  assignedBranchIds,
+]);
+
+// Supervisor must choose a concrete branch
+// when the global scope is All Assigned Branches.
+const branchSelectionRequired =
+  user?.role === "supervisor" &&
+  historyBranchToUse === "__all_assigned__";
+
+const branchSelectionScopeKey = [
+  user?.uid || "",
+  historyBranchToUse || "",
+  assignedBranchIdsKey,
+].join("|");
+
+const [wasteBranchSelection, setWasteBranchSelection] = useState({
+  scopeKey: "",
+  branchId: "",
+});
+
+const selectedWasteBranch =
+  wasteBranchSelection.scopeKey === branchSelectionScopeKey
+    ? wasteBranchSelection.branchId
+    : "";
+
+const branchToUse = branchSelectionRequired
+  ? selectedWasteBranch
+  : historyBranchToUse;
+
+const setSelectedWasteBranch = useCallback(
+  (branchId) => {
+    setWasteBranchSelection({
+      scopeKey: branchSelectionScopeKey,
+      branchId,
+    });
+  },
+  [branchSelectionScopeKey]
+);
   // ==================================================
   // Data
   // ==================================================
@@ -106,55 +170,63 @@ const [businessDate, setBusinessDate] = useState(
   // Realtime Stock
   // ==================================================
 
-  useEffect(() => {
-    if (!branchToUse) return;
+ useEffect(() => {
+  // Prevent showing stock from the previous branch
+  setStockMap({});
 
-    const unsubscribe =
-      subscribeToWasteStock({
-        branchId: branchToUse,
-        isOwner:
-          user?.role === "owner",
-        onData: setStockMap,
-        onError: (error) => {
-          console.error(
-            "Failed to listen to waste stock:",
-            error
-          );
-        },
-      });
+  if (!branchToUse || branchToUse === "__all_assigned__") {
+    return;
+  }
 
-    return unsubscribe;
-  }, [
-    branchToUse,
-    user?.role,
-  ]);
+  const unsubscribe = subscribeToWasteStock({
+    branchId: branchToUse,
+    isOwner: user?.role === "owner",
+    onData: setStockMap,
+    onError: (error) => {
+      console.error(
+        "Failed to listen to waste stock:",
+        error
+      );
+    },
+  });
+
+  return unsubscribe;
+}, [
+  branchToUse,
+  user?.role,
+]);
 
   // ==================================================
   // Realtime History
   // ==================================================
 
-  useEffect(() => {
-    if (!branchToUse) return;
+useEffect(() => {
+  // Prevent showing records from the previous branch scope
+  setWasteList([]);
 
-    const unsubscribe =
-      subscribeToWasteHistory({
-        branchId: branchToUse,
-        isOwner:
-          user?.role === "owner",
-        onData: setWasteList,
-        onError: (error) => {
-          console.error(
-            "Failed to listen to waste history:",
-            error
-          );
-        },
-      });
+  if (!historyBranchToUse) {
+    return;
+  }
 
-    return unsubscribe;
-  }, [
-    branchToUse,
-    user?.role,
-  ]);
+  const unsubscribe = subscribeToWasteHistory({
+    branchId: historyBranchToUse,
+    isOwner: user?.role === "owner",
+    branchIds: assignedBranchIds,
+    onData: setWasteList,
+    onError: (error) => {
+      console.error(
+        "Failed to listen to waste history:",
+        error
+      );
+    },
+  });
+
+  return unsubscribe;
+}, [
+  historyBranchToUse,
+  user?.role,
+  assignedBranchIdsKey,
+]);
 
   // ==================================================
   // Toast
@@ -709,7 +781,8 @@ const resetForm = useCallback(() => {
 
         if (
           !branchToUse ||
-          branchToUse === "all"
+          branchToUse === "all" ||
+          branchToUse === "__all_assigned__"
         ) {
           showMessage(
             t(
@@ -950,7 +1023,12 @@ const resetForm = useCallback(() => {
 
     user,
     branchToUse,
+    historyBranchToUse,
 
+    branchSelectionRequired,
+    selectedWasteBranch,
+    setSelectedWasteBranch,
+    
     // ----------------------------------------------
     // Data
     // ----------------------------------------------
@@ -1005,5 +1083,6 @@ const resetForm = useCallback(() => {
     isSubmitting,
     showToast,
     toastText,
+    showMessage,
   };
 }

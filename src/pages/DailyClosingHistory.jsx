@@ -41,6 +41,8 @@ import { useAuth } from "../store/useAuth";
 import { useApp } from "../store/useApp";
 import { useTranslate } from "../useTranslate";
 import { theme } from "../theme";
+import { getEffectiveBranchId } from "../utils/branchAccess";
+import { subscribeBranchScopedCollection } from "../constants/branches";
 
 // ======================================================
 // HELPERS
@@ -138,7 +140,7 @@ export default function DailyClosingHistory() {
   const { lang, t } = useTranslate();
 
   const isOwner = user?.role === "owner";
-  const branchToUse = isOwner ? selectedBranch : user?.branchIds?.[0];
+  const branchToUse = getEffectiveBranchId(user, selectedBranch);
 
   const isMobile =
     typeof window !== "undefined" &&
@@ -165,39 +167,25 @@ export default function DailyClosingHistory() {
 setClosings([]);
 setExpandedRow(null);
 
-    const closingsQuery =
-      isOwner && branchToUse === "all"
-        ? query(
-            collection(db, "dailyClosings"),
-            orderBy("createdAt", "desc")
-          )
-        : query(
-            collection(db, "dailyClosings"),
-            where("branchId", "==", branchToUse),
-            orderBy("createdAt", "desc")
-          );
-
-    const unsubscribe = onSnapshot(
-      closingsQuery,
-      (snapshot) => {
-        setClosings(
-          snapshot.docs.map((document) => ({
-            id: document.id,
-            ...document.data(),
-          }))
-        );
+    const unsubscribe = subscribeBranchScopedCollection({
+      collectionRef: collection(db, "dailyClosings"),
+      user,
+      selectedBranch: branchToUse,
+      orderByField: "createdAt",
+      onData: (rows) => {
+        setClosings(rows);
         setExpandedRow(null);
         setSearch("");
         setLoading(false);
       },
-      (error) => {
+      onError: (error) => {
         console.error("Daily Closing History Error:", error);
         setLoading(false);
-      }
-    );
+      },
+    });
 
     return () => unsubscribe();
-  }, [branchToUse, isOwner]);
+  }, [branchToUse, isOwner, user]);
 
   // ====================================================
   // FILTER + SORT

@@ -7,7 +7,8 @@ export default function SalesHeader({
   navigate,
   setShowReturned,
   returnedItems,
-  t
+  t,
+  canViewWaste
 }) {
   return (
     <PageHeader
@@ -61,19 +62,19 @@ export default function SalesHeader({
           </AppButton>
 
           {/* Waste */}
-          <AppButton
-            variant="secondary"
-            onClick={() =>
-              navigate("/waste")
-            }
-            style={{
-              background: "#64748b",
-              color: "#fff",
-              border: "none"
-            }}
-          >
-            🗑️ الهدر
-          </AppButton>
+            {canViewWaste && (
+              <AppButton
+                variant="secondary"
+                onClick={() => navigate("/waste")}
+                style={{
+                  background: "#64748b",
+                  color: "#fff",
+                  border: "none"
+                }}
+              >
+                🗑️ الهدر
+              </AppButton>
+            )}
 
           {/* Returned Items */}
           <AppButton

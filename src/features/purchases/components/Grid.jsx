@@ -9,21 +9,20 @@ import { theme } from "../../../theme";
 
 import { useTranslate } from "../../../useTranslate";
 
-import { useApp } from "../../../store/useApp";
-
 import { useProducts } from "../../sales/hooks/useProducts";
 
 import { usePurchaseContext } from "../context/PurchaseContext";
+import usePurchaseBranch from "../hooks/usePurchaseBranch";
 
 export default function Grid() {
   const { t } = useTranslate();
 
-  const { selectedBranch } = useApp();
+  const { branchId } = usePurchaseBranch();
 
   const {
     productsWithStock,
     loadingProducts,
-  } = useProducts(selectedBranch);
+  } = useProducts(branchId);
 
   const {
     searchQuery,

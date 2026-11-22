@@ -7,6 +7,11 @@ import { Globe } from "lucide-react";
 import { useTranslate } from "../useTranslate";
 import { useNavigate }
 from "react-router-dom";
+import {
+  ALL_ASSIGNED_BRANCHES,
+  getAuthorizedBranchIds,
+  getEffectiveBranchId,
+} from "../utils/branchAccess";
 
 export default function Topbar({
   openMobile,
@@ -69,12 +74,37 @@ useEffect(() => {
   document.addEventListener("mousedown", handleClick);
   return () => document.removeEventListener("mousedown", handleClick);
 }, []);
-const accessibleBranches =
-  user?.role === "owner"
-    ? branches
-    : branches.filter((b) =>
-        user?.branchIds?.includes(b.id)
-      );
+const isOwner = user?.role === "owner";
+const isSupervisor = user?.role === "supervisor";
+const authorizedBranchIds = getAuthorizedBranchIds(user);
+const accessibleBranches = isOwner
+  ? branches
+  : branches.filter((branch) => authorizedBranchIds.includes(branch.id));
+const displayedBranch = isOwner
+  ? selectedBranch === ALL_ASSIGNED_BRANCHES ? "all" : selectedBranch || "all"
+  : getEffectiveBranchId(user, selectedBranch);
+const handleBranchChange = (branchId) => {
+  if (isOwner) {
+    if (branchId === "all" || branches.some((branch) => branch.id === branchId)) {
+      setSelectedBranch(branchId);
+    }
+    return;
+  }
+
+  if (isSupervisor && branchId === ALL_ASSIGNED_BRANCHES) {
+    if (authorizedBranchIds.length > 0) setSelectedBranch(branchId);
+    return;
+  }
+
+  if (authorizedBranchIds.includes(branchId)) {
+    setSelectedBranch(branchId);
+  }
+};
+useEffect(() => {
+  if (isOwner && selectedBranch === ALL_ASSIGNED_BRANCHES) {
+    setSelectedBranch("all");
+  }
+}, [isOwner, selectedBranch, setSelectedBranch]);
   return (
 
     <div
@@ -207,9 +237,11 @@ const accessibleBranches =
 
       {/* 🔹 Branch */}
       <select
-        value={selectedBranch || "all"}
-        onChange={(e) => setSelectedBranch(e.target.value)}
-        disabled={accessibleBranches.length <= 1}
+        value={displayedBranch}
+        onChange={(e) => handleBranchChange(e.target.value)}
+        disabled={isSupervisor
+          ? authorizedBranchIds.length === 0
+          : accessibleBranches.length <= 1}
         style={{
           padding: "8px 14px",
           borderRadius: "999px",
@@ -221,8 +253,13 @@ const accessibleBranches =
           width: isMobile ? "100%" : "auto" // 🔥 ده الجديد
         }}
       >
-        {user?.role === "owner" && (
+        {isOwner && (
           <option value="all">🌍 {t("topbar.allBranches")}</option>
+        )}
+        {isSupervisor && authorizedBranchIds.length > 0 && (
+          <option value={ALL_ASSIGNED_BRANCHES}>
+            🌍 {t("topbar.allAssignedBranches")}
+          </option>
         )}
 
         {accessibleBranches.map((b) => (

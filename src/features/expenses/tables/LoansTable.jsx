@@ -10,6 +10,9 @@ import AppButton from "../../../components/ui/AppButton";
 import AppTable from "../../../components/ui/AppTable";
 import { theme } from "../../../theme";
 import { useTranslate } from "../../../useTranslate";
+import { useAuth } from "../../../store/useAuth";
+import { PERMISSIONS } from "../../../constants/permissions";
+import { hasPermission } from "../../../utils/permissions";
 
 const getOperationDate = (row, lang) => {
   const locale = lang === "ar" ? "ar-EG" : "en-GB";
@@ -57,6 +60,8 @@ export default function LoansTable({
   setEditNote,
 }) {
   const { t, lang } = useTranslate();
+  const { user } = useAuth();
+  const canEdit = hasPermission(user, PERMISSIONS.EXPENSES_EDIT);
 
   const sortIcon = (key) => {
     if (tableSort.key !== key) return "";
@@ -70,6 +75,7 @@ export default function LoansTable({
       title: t("employees.employee") + sortIcon("employee"),
       onClick: () => handleTableSort("employee"),
     },
+    { key: "branch", title: t("common.branch") },
     {
       key: "amount",
       title: t("common.amount") + sortIcon("amount"),
@@ -112,6 +118,9 @@ export default function LoansTable({
                 {row.employeeName}
               </AppBadge>
             );
+
+          case "branch":
+            return row.branchName || row.branchId || "-";
 
           case "amount":
             return (
@@ -167,7 +176,7 @@ export default function LoansTable({
   );
 
           case "actions":
-            return (
+            return canEdit ? (
               <AppButton
                 size="sm"
                 variant="secondary"
@@ -187,7 +196,7 @@ export default function LoansTable({
                   setEditNote(row.note || "");
                 }}
               />
-            );
+            ) : null;
 
           default:
             return row[col.key];

@@ -48,7 +48,8 @@ export default function Dashboard() {
     activity,
     deadStock,
     fastMoving,
-    loading
+    loading,
+    noAuthorizedBranch,
   } =
   useDashboardData(range);
   
@@ -81,6 +82,19 @@ export default function Dashboard() {
   if (loading) {
   return <DashboardSkeleton />;
 }
+
+  if (noAuthorizedBranch) {
+    return (
+      <div style={page}>
+        <h2 style={{ marginBottom: "10px" }}>
+          📊 {t("dashboard.title")}
+        </h2>
+        <div role="status" style={{ padding: 25, textAlign: "center" }}>
+          {t("dashboard.noAuthorizedBranch")}
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div style={page}>

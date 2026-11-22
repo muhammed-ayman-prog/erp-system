@@ -17,11 +17,12 @@ import { ClipboardList } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 
 export default function PurchasesV2() {
-  const { t } = useTranslate();
+  const { t, lang } = useTranslate();
   const navigate = useNavigate();
 
   return (
     <PurchaseProvider>
+      <div dir={lang === "ar" ? "rtl" : "ltr"}>
       <AppPageHeader
         title={t("stockEntry.title")}
         subtitle={t("stockEntry.subtitle")}
@@ -61,6 +62,7 @@ export default function PurchasesV2() {
         />
 
         <Grid />
+      </div>
       </div>
     </PurchaseProvider>
   );

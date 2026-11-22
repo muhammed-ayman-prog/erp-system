@@ -1,14 +1,11 @@
 import {
-  useEffect,
+  useLayoutEffect,
   useState
 } from "react";
 
 import {
   collection,
-  onSnapshot,
-  getDocs,
-  query,
-  where
+  getDocs
 } from "firebase/firestore";
 
 import { db } from "../firebase";
@@ -28,524 +25,285 @@ import calculateDeadStock from
 import calculateFastMoving from
 "../utils/calculateFastMoving";
 import {
-  getBranchNames
+  getBranchNames,
+  getBranchScopedCollection,
+  subscribeBranchScopedCollection,
 } from "../constants/branches";
+import { getEffectiveBranchId, ALL_ASSIGNED_BRANCHES } from "../utils/branchAccess";
 import { useAuth } from "../store/useAuth";
 import { useApp } from "../store/useApp";
+
+const createEmptyDashboardData = () => ({
+  totalSales: 0,
+  invoices: 0,
+  salesPerDay: [],
+  salesByBranch: [],
+  bestBranch: null,
+  worstBranch: null,
+  bestPercent: 0,
+  topProducts: [],
+  topOils: [],
+  profitableOils: [],
+  criticalStock: [],
+  alerts: { low: 0, out: 0 },
+});
+
 export default function useDashboardData(range) {
 const { user } = useAuth();
 const { selectedBranch } = useApp();
+const effectiveBranch = getEffectiveBranchId(user, selectedBranch);
   const [activity, setActivity] =
     useState([]);
 
-  const [data, setData] =
-    useState({
-      totalSales: 0,
-      invoices: 0,
-      salesPerDay: [],
-      salesByBranch: [],
-      bestBranch: null,
-      worstBranch: null,
-      bestPercent: 0,
-      topProducts: [],
-      topOils: [],
-      profitableOils: [],
-      criticalStock: [],
-      alerts: {
-        low: 0,
-        out: 0
-      }
-    });
+  const [data, setData] = useState(createEmptyDashboardData);
     const [deadStock, setDeadStock] =
   useState([]);
   const [fastMoving, setFastMoving] =
   useState([]);
   const [loading, setLoading] =
   useState(true);
-
-  useEffect(() => {
-    
-    let unsubscribe;
-    let mounted = true;
-    const init = async () => {
-    try {
-  const dynamicBranchNames =
-    await getBranchNames();
-  setLoading(true);
-
-  if (!user) {
-    if (mounted) {
-      setLoading(false);
-    }
-    return;
-  }
-
-  if (
-    user?.role !== "owner" &&
-    !selectedBranch
-  ) {
-    if (mounted) {
-      setLoading(false);
-    }
-    return;
-  }
-
-  unsubscribe = onSnapshot(
-        user?.role === "owner" &&
-selectedBranch === "all"
-
-? collection(db, "sales")
-
-: query(
-    collection(db, "sales"),
-
-    where(
-      "branchId",
-      "==",
-      selectedBranch
-    )
-  ),
-
-        async (snap) => {
-        try {    
-          const salesDocs =
-            snap.docs;
-            const returnsSnap =
-              await getDocs(
-
-                user?.role === "owner" &&
-                selectedBranch === "all"
-
-                ? collection(db, "returns")
-
-                : query(
-
-                    collection(db, "returns"),
-
-                    where(
-                      "branchId",
-                      "==",
-                      selectedBranch
-                    )
-
-                  )
-
-              );
-
-            const returnDocs =
-              returnsSnap.docs;
-          const inventorySnap =
-          await getDocs(
-            collection(db, "inventory")
-          );
-
-        const productsSnap =
-          await getDocs(
-            collection(db, "products")
-          );
-
-          let invoices = 0;
-
-          const salesActivity =
-
-            salesDocs.map(doc => {
-
-              const d = doc.data();
-
-              return {
-
-                type: "sale",
-
-                amount:
-                  d.total || 0,
-
-                branch:
-
-  d.branchName &&
-
-d.branchName !== "Unknown" &&
-
-d.branchName.length > 5
-
-  ? d.branchName
-
-  : dynamicBranchNames[
-      d.branchId
-    ]?.name || "Unknown",
-
-                date:
-                  d.createdAt || null
-
-              };
-
-            });
-
-          const returnsActivity =
-
-            returnDocs.map(doc => {
-
-              const d = doc.data();
-
-              return {
-
-                type:
-
-                  d.returnType ===
-                  "partial"
-
-                  ? "partialReturn"
-
-                  : "return",
-
-                amount:
-                  d.totalRefund || 0,
-
-                branch:
-
-  d.branchName &&
-
-d.branchName !== "Unknown" &&
-
-d.branchName.length > 5
-
-  ? d.branchName
-
-  : dynamicBranchNames[
-      d.branchId
-    ]?.name || "Unknown",
-
-                date:
-                  d.createdAt || null
-
-              };
-
-            });
-
-          const latestActivity =
-
-            [
-              ...salesActivity,
-
-              ...returnsActivity
-            ]
-
-            .sort((a, b) =>
-
-              (
-                b.date?.seconds || 0
-              ) -
-
-              (
-                a.date?.seconds || 0
-              )
-
-            )
-
-            .slice(0, 15);
-
-          if (mounted) {
-
-            setActivity(
-              latestActivity
-            );
-
-          }
-
-          let totalSales = 0;
-
-
-
-          const dailyMap = {};
-
-          const branchMap = {};
-
-         
-
-          salesDocs.forEach(doc => {
-
-            const d =
-              doc.data();
-
-            const date =
-              new Date(
-                d.createdAt?.seconds
-                * 1000 ||
-                Date.now()
-              );
-
-            const day =
-              date
-              .toLocaleDateString(
-                "en-CA"
-              );
-
-            if (
-              range.from &&
-              day < range.from
-            ) return;
-
-            if (
-              range.to &&
-              day > range.to
-            ) return;
-
-            const total =
-              d.total || 0;
-
-            totalSales += total;
-
-            invoices++;
-
-            
-
-            dailyMap[day] =
-              (
-                dailyMap[day] || 0
-              ) + total;
-
-            const branch =
-
-  d.branchName &&
-
-d.branchName !== "Unknown" &&
-
-d.branchName.length > 5
-
-  ? d.branchName
-
-  : dynamicBranchNames[
-      d.branchId
-    ]?.name || "Unknown";
-
-            branchMap[branch] =
-              (
-                branchMap[branch] || 0
-              ) + total;
-
-          });
-
-          const salesPerDay =
-            Object.entries(
-              dailyMap
-            )
-
-            .map(
-              ([date, total]) => ({
-                date,
-                total
-              })
-            )
-
-            .sort(
-              (a, b) =>
-                new Date(a.date)
-                - new Date(b.date)
-            );
-
-          const salesByBranch =
-            Object.entries(
-              branchMap
-            )
-
-            .map(
-              ([name, total]) => ({
-                name,
-                total
-              })
-            );
-
-          
-          const sortedBranches =
-            [...salesByBranch]
-
-            .sort(
-              (a, b) =>
-                b.total - a.total
-            );
-
-          const best =
-            sortedBranches[0]
-            || null;
-
-          let bestPercent = 0;
-
-          if (
-            best &&
-            totalSales > 0
-          ) {
-
-            bestPercent =
-              (
-                best.total
-                / totalSales
-              ) * 100;
-
-          }
-
-          const topProducts =
-            calculateTopProducts(
-              salesDocs,
-              range
-            );
-
-          const topOils =
-            calculateTopOils(
-              salesDocs,
-              range
-            );
-
-          
-
-          
-
-          salesByBranch.sort(
-            (a, b) =>
-              b.total - a.total
-          );
-
-          
-
-          const {
-            criticalStock,
-            low,
-            out
-          } =
-          await calculateCriticalStock(db);
-          const deadStockData =
-  calculateDeadStock(
-
-    salesDocs,
-
-    inventorySnap.docs,
-
-    productsSnap.docs,
-
-    selectedBranch === "all"
-      ? null
-      : selectedBranch
-
-  );
-
-
-          if (mounted) {
-            setDeadStock(
-              deadStockData
-            );
-          }
-          const fastMovingData =
-          calculateFastMoving(
-            salesDocs,
-          );
-
-        if (mounted) {
-          setFastMoving(
-            fastMovingData
-          );
-        }
-
-          if (mounted) {
-
-  setData({
-
-    totalSales,
-
-    invoices,
-
-
-
-
-    salesPerDay,
-
-    salesByBranch,
-
-    bestBranch:
-      best,
-
-    worstBranch:
-      sortedBranches
-        .length > 1
-
-      ? sortedBranches[
-          sortedBranches
-          .length - 1
-        ]
-
-      : null,
-
-    alerts: {
-      low,
-      out
-    },
-
-
-
-    bestPercent,
-
-
-    topProducts,
-
-    topOils,
-
-
-    criticalStock
-
-  });
-
-}
-
-setTimeout(() => {
-
-  if (mounted) {
-    setLoading(false);
-  }
-
-}, 250);
-
-        } catch (err) {
-
-          console.error(
-            "Dashboard Snapshot Error:",
-            err
-          );
-
-          if (mounted) {
-            setLoading(false);
-          }
-
-        }
-
-      }
-
-    );
-
-  } catch (err) {
-
-    console.error(
-      "Dashboard Init Error:",
-      err
-    );
-
-    if (mounted) {
-      setLoading(false);
-    }
-
-  }
-
-};
-    
-
-    init();
-
-    return () => {
-
-      mounted = false;
-
-      unsubscribe &&
-      unsubscribe();
-
+  const [noAuthorizedBranch, setNoAuthorizedBranch] = useState(false);
+
+  useLayoutEffect(() => {
+    let active = true;
+    let unsubscribe = null;
+    const loadingTimers = new Set();
+
+    const stopListener = () => {
+      if (!unsubscribe) return;
+      const stop = unsubscribe;
+      unsubscribe = null;
+      stop();
     };
 
-  }, [range, selectedBranch, user]);
+    const clearDashboard = () => {
+      setData(createEmptyDashboardData());
+      setActivity([]);
+      setDeadStock([]);
+      setFastMoving([]);
+    };
+
+    const handleSnapshot = async (snapshot, dynamicBranchNames) => {
+      if (!active) return;
+
+      try {
+        const salesDocs = snapshot.docs;
+        const returnsRows = await getBranchScopedCollection({
+          collectionRef: collection(db, "returns"), user, selectedBranch: effectiveBranch,
+        });
+        if (!active) return;
+
+        const inventoryRows = await getBranchScopedCollection({
+          collectionRef: collection(db, "inventory"), user, selectedBranch: effectiveBranch,
+        });
+        if (!active) return;
+
+        const productsSnapshot = await getDocs(collection(db, "products"));
+        if (!active) return;
+
+        let invoices = 0;
+        const salesActivity = salesDocs.map((document) => {
+          const sale = document.data();
+          return {
+            type: "sale",
+            amount: sale.total || 0,
+            branch:
+              sale.branchName &&
+              sale.branchName !== "Unknown" &&
+              sale.branchName.length > 5
+                ? sale.branchName
+                : dynamicBranchNames[sale.branchId]?.name || "Unknown",
+            date: sale.createdAt || null,
+          };
+        });
+        const returnsActivity = returnsRows.map((item) => {
+          return {
+            type: item.returnType === "partial" ? "partialReturn" : "return",
+            amount: item.totalRefund || 0,
+            branch:
+              item.branchName &&
+              item.branchName !== "Unknown" &&
+              item.branchName.length > 5
+                ? item.branchName
+                : dynamicBranchNames[item.branchId]?.name || "Unknown",
+            date: item.createdAt || null,
+          };
+        });
+        const latestActivity = [...salesActivity, ...returnsActivity]
+          .sort(
+            (a, b) =>
+              (b.date?.seconds || 0) - (a.date?.seconds || 0)
+          )
+          .slice(0, 15);
+
+        if (!active) return;
+        setActivity(latestActivity);
+
+        let totalSales = 0;
+        const dailyMap = {};
+        const branchMap = {};
+
+        salesDocs.forEach((document) => {
+          const sale = document.data();
+          const date = new Date(
+            sale.createdAt?.seconds * 1000 || Date.now()
+          );
+          const day = date.toLocaleDateString("en-CA");
+
+          if (range.from && day < range.from) return;
+          if (range.to && day > range.to) return;
+
+          const total = sale.total || 0;
+          totalSales += total;
+          invoices++;
+          dailyMap[day] = (dailyMap[day] || 0) + total;
+
+          const branch =
+            sale.branchName &&
+            sale.branchName !== "Unknown" &&
+            sale.branchName.length > 5
+              ? sale.branchName
+              : dynamicBranchNames[sale.branchId]?.name || "Unknown";
+          branchMap[branch] = (branchMap[branch] || 0) + total;
+        });
+
+        const salesPerDay = Object.entries(dailyMap)
+          .map(([date, total]) => ({ date, total }))
+          .sort((a, b) => new Date(a.date) - new Date(b.date));
+        const salesByBranch = Object.entries(branchMap)
+          .map(([name, total]) => ({ name, total }));
+        const sortedBranches = [...salesByBranch].sort(
+          (a, b) => b.total - a.total
+        );
+        const best = sortedBranches[0] || null;
+        let bestPercent = 0;
+
+        if (best && totalSales > 0) {
+          bestPercent = (best.total / totalSales) * 100;
+        }
+
+        const topProducts = calculateTopProducts(salesDocs, range);
+        const topOils = calculateTopOils(salesDocs, range);
+        salesByBranch.sort((a, b) => b.total - a.total);
+
+        const { criticalStock, low, out } = await calculateCriticalStock(
+          db,
+          user,
+          effectiveBranch
+        );
+        if (!active) return;
+
+        const deadStockData = calculateDeadStock(
+          salesDocs,
+          inventoryRows.map((row) => ({ id: row.id, data: () => row })),
+          productsSnapshot.docs,
+          user.role === "owner" && effectiveBranch === "all"
+            ? null
+            : effectiveBranch === ALL_ASSIGNED_BRANCHES ? null : effectiveBranch
+        );
+        const fastMovingData = calculateFastMoving(salesDocs);
+
+        if (!active) return;
+        setDeadStock(deadStockData);
+        setFastMoving(fastMovingData);
+        setData({
+          totalSales,
+          invoices,
+          salesPerDay,
+          salesByBranch,
+          bestBranch: best,
+          worstBranch:
+            sortedBranches.length > 1
+              ? sortedBranches[sortedBranches.length - 1]
+              : null,
+          alerts: { low, out },
+          bestPercent,
+          topProducts,
+          topOils,
+          criticalStock,
+        });
+
+        const timer = setTimeout(() => {
+          loadingTimers.delete(timer);
+          if (active) setLoading(false);
+        }, 250);
+        loadingTimers.add(timer);
+      } catch (error) {
+        console.error("Dashboard Snapshot Error:", error);
+        if (active) {
+          clearDashboard();
+          setLoading(false);
+        }
+      }
+    };
+
+    const init = async () => {
+      clearDashboard();
+      setLoading(true);
+      setNoAuthorizedBranch(false);
+
+      if (!user) {
+        if (active) {
+          clearDashboard();
+          setNoAuthorizedBranch(false);
+          setLoading(false);
+        }
+        return;
+      }
+
+      if (!effectiveBranch) {
+        if (active) {
+          clearDashboard();
+          setNoAuthorizedBranch(user.role !== "owner");
+          setLoading(false);
+        }
+        return;
+      }
+
+      try {
+        const dynamicBranchNames = await getBranchNames(user);
+        if (!active) return;
+
+        const nextUnsubscribe = subscribeBranchScopedCollection({
+          collectionRef: collection(db, "sales"),
+          user,
+          selectedBranch: effectiveBranch,
+          onData: (rows) => {
+            const snapshot = { docs: rows.map((row) => ({ id: row.id, data: () => row })) };
+            void handleSnapshot(snapshot, dynamicBranchNames);
+          },
+          onError: (error) => {
+            console.error("Dashboard Snapshot Error:", error);
+            if (active) {
+              clearDashboard();
+              setLoading(false);
+            }
+          },
+        });
+
+        if (!active) {
+          nextUnsubscribe();
+          return;
+        }
+        unsubscribe = nextUnsubscribe;
+      } catch (error) {
+        console.error("Dashboard Init Error:", error);
+        if (active) {
+          clearDashboard();
+          setLoading(false);
+        }
+      }
+    };
+
+    void init();
+
+    return () => {
+      active = false;
+      stopListener();
+      loadingTimers.forEach((timer) => clearTimeout(timer));
+      loadingTimers.clear();
+    };
+  }, [range, effectiveBranch, user]);
   
 
  return {
@@ -553,7 +311,8 @@ setTimeout(() => {
   activity,
   deadStock,
   fastMoving,
-  loading
+  loading,
+  noAuthorizedBranch,
 };
 
 }

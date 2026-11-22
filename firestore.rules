@@ -127,28 +127,62 @@
       // STOCK
       // =====================================
 
-      match /stock/{docId} {
+match /stock/{docId} {
 
-        allow read:
-        if isLoggedIn() &&
-        hasBranchAccess(
-          resource.data.branchId
-        );
-
-        allow create, update:
+  allow read:
     if isLoggedIn() &&
+    hasBranchAccess(
+      resource.data.branchId
+    );
+
+  // Waste creation: Owner and Branch Manager only.
+// Other stock creation keeps its existing permissions.
+allow create:
+  if isLoggedIn() &&
+  (
+    (
+      request.resource.data.type == "waste" &&
+      (
+        isOwner() ||
+        isBranchManager()
+      )
+    ) ||
+    (
+      request.resource.data.type != "waste" &&
+      (
+        isOwner() ||
+        isSupervisor() ||
+        isBranchManager()
+      )
+    )
+  ) &&
+  hasBranchAccess(
+    request.resource.data.branchId
+  );
+
+  // Waste records cannot be modified directly
+  // from the client. updateWaste uses Admin SDK.
+  allow update:
+    if isLoggedIn() &&
+    resource.data.type != "waste" &&
+    request.resource.data.type != "waste" &&
     (
       isOwner() ||
       isSupervisor() ||
       isBranchManager()
     ) &&
     hasBranchAccess(
+      resource.data.branchId
+    ) &&
+    hasBranchAccess(
       request.resource.data.branchId
-    );
+    ) &&
+    request.resource.data.branchId ==
+      resource.data.branchId;
 
-        allow delete:
-          if false;
-      }
+  allow delete:
+    if false;
+}
 
       // =====================================
       // SALES
@@ -378,26 +412,31 @@
 
   match /waste/{wasteId} {
 
-    allow read:
+  allow read:
     if isLoggedIn() &&
-    hasBranchAccess(
-      resource.data.branchId
-    );
+    hasBranchAccess(resource.data.branchId);
 
-    allow create, update:
+  allow create:
     if isLoggedIn() &&
     (
       isOwner() ||
-      isSupervisor() ||
       isBranchManager()
     ) &&
     hasBranchAccess(
       request.resource.data.branchId
     );
 
-    allow delete:
-      if false;
-  }
+  allow update:
+    if isLoggedIn() &&
+    (
+      isOwner() ||
+      isSupervisor()
+    ) &&
+    hasBranchAccess(resource.data.branchId) &&
+    hasBranchAccess(request.resource.data.branchId);
+
+  allow delete: if false;
+}
 
   // =====================================
   // BONUSES

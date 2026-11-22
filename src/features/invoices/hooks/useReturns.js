@@ -1,67 +1,39 @@
-
 import { useEffect, useState } from "react";
-
-import {
-  collection,
-  onSnapshot,
-  query,
-  where,
-} from "firebase/firestore";
+import { collection } from "firebase/firestore";
 
 import { db } from "../../../firebase";
+import { subscribeBranchScopedCollection } from "../../../constants/branches";
 
-export default function useReturns({
-  branchId,
-  allBranches = false,
-} = {}) {
+export default function useReturns({ branchId, allBranches = false, user } = {}) {
   const [returns, setReturns] = useState([]);
   const [loadingReturns, setLoadingReturns] = useState(true);
+  const [returnsError, setReturnsError] = useState(null);
 
   useEffect(() => {
-    // منع تحميل بيانات غير محددة الفرع
-    if (!allBranches && (!branchId || branchId === "all")) {
-      setReturns([]);
-      setLoadingReturns(false);
-      return;
-    }
-
     setLoadingReturns(true);
     setReturns([]);
+    setReturnsError(null);
+    if (!user || !branchId) {
+      setLoadingReturns(false);
+      return undefined;
+    }
 
-    const returnsRef = collection(db, "returns");
-
-    // Owner مع All Branches فقط يمكنه تحميل كل المرتجعات
-    const returnsQuery = allBranches
-      ? returnsRef
-      : query(
-          returnsRef,
-          where("branchId", "==", branchId)
-        );
-
-    const unsubscribe = onSnapshot(
-      returnsQuery,
-      (snap) => {
-        const data = snap.docs.map((doc) => ({
-          id: doc.id,
-          ...doc.data(),
-        }));
-
-        setReturns(data);
+    return subscribeBranchScopedCollection({
+      collectionRef: collection(db, "returns"),
+      user,
+      selectedBranch: branchId,
+      onData: (rows) => {
+        setReturns(rows);
         setLoadingReturns(false);
       },
-      (error) => {
+      onError: (error) => {
         console.error("Error loading returns:", error);
+        setReturnsError(error);
         setReturns([]);
         setLoadingReturns(false);
-      }
-    );
+      },
+    });
+  }, [branchId, allBranches, user]);
 
-    return () => unsubscribe();
-
-  }, [branchId, allBranches]);
-
-  return {
-    returns,
-    loadingReturns,
-  };
+  return { returns, loadingReturns, returnsError };
 }

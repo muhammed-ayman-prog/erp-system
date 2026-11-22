@@ -69,7 +69,7 @@ export default function AppSelect({
 
         borderRadius: theme.radius.md,
 
-        background: disabled
+        backgroundColor: disabled
           ? theme.colors.cardSoft
           : theme.colors.card,
 

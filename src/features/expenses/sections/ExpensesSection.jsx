@@ -7,7 +7,7 @@ export default function ExpensesSection(props) {
     totalExpenses,
     topCategory,
     formatMoney,
-
+    branches,
     amount,
     setAmount,
     category,
@@ -49,6 +49,7 @@ export default function ExpensesSection(props) {
         tableSort={tableSort}
         handleTableSort={handleTableSort}
         filteredExpenses={filteredExpenses}
+        branches={branches}
         sortItems={sortItems}
         formatMoney={formatMoney}
         setEditingExpense={setEditingExpense}

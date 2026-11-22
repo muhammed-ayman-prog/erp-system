@@ -46,9 +46,6 @@ const CustomerProfile = lazy(() =>
   import("./pages/CustomerProfile")
 );
 
-const Purchases = lazy(() =>
-  import("./pages/Purchases")
-);
 const PurchasesV2 = lazy(() =>
   import("./features/purchases/PurchasesV2")
 );
@@ -139,7 +136,7 @@ function App() {
               </Route>
 
               {/* Waste */}
-              <Route element={<ProtectedRoute permissions={[PERMISSIONS.INVENTORY_ADJUST]} />}>
+              <Route element={<ProtectedRoute permissions={[PERMISSIONS.WASTE_VIEW]} />}>
                 <Route path="/waste" element={<Waste />} />
               </Route>
 
@@ -174,21 +171,20 @@ function App() {
                     permissions={[PERMISSIONS.INVENTORY_VIEW]}
                   />
                 }
-                >
-                  <Route
-                    path="/purchases"
-                    element={<PurchasesV2 />}
-                  />
-
-                  <Route
-                    path="/purchases-v2"
-                    element={<Navigate to="/purchases" replace />}
-                  />
-                </Route>
-              <Route
-                path="/purchase-history"
-                element={<PurchaseHistory />}
-              />
+              >
+                <Route
+                  path="/purchases"
+                  element={<PurchasesV2 />}
+                />
+                <Route
+                  path="/purchases-v2"
+                  element={<Navigate to="/purchases" replace />}
+                />
+                <Route
+                  path="/purchase-history"
+                  element={<PurchaseHistory />}
+                />
+              </Route>
               {/* Customers */}
               <Route element={<ProtectedRoute permissions={[PERMISSIONS.CUSTOMERS_VIEW]} />}>
                 <Route path="/customers" element={<Customers />} />

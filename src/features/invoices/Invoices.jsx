@@ -42,6 +42,8 @@ import AppFilterBar from "../../components/ui/AppFilterBar";
   import logAction from "../../utils/logAction";
   import { useAuth } from "../../store/useAuth";
   import { getTodayRange } from "../../utils/dateFilter.js";
+import { subscribeBranches } from "../../constants/branches";
+import { getEffectiveBranchId } from "../../utils/branchAccess";
   import useResponsive from "./hooks/useResponsive";
   import { ArrowRight, X } from "lucide-react";
   import AppButton from "../../components/ui/AppButton";
@@ -70,6 +72,7 @@ import useReturnFilters from "./hooks/useReturnFilters";
     const {
       selectedBranch
     } = useApp();
+    const effectiveBranch = getEffectiveBranchId(user, selectedBranch);
     const showBranchFilter =
   user?.role === "owner" &&
   selectedBranch === "all";
@@ -89,11 +92,12 @@ import useReturnFilters from "./hooks/useReturnFilters";
     setInvoices
     }=useInvoices({
 
-branchId:selectedBranch,
+branchId:effectiveBranch,
 
 allBranches:
 user?.role==="owner" &&
-selectedBranch==="all"
+effectiveBranch==="all",
+user
 
 });
 
@@ -101,11 +105,12 @@ const {
   returns,
   loadingReturns,
 } = useReturns({
-  branchId: selectedBranch,
+  branchId: effectiveBranch,
 
   allBranches:
     user?.role === "owner" &&
-    selectedBranch === "all",
+    effectiveBranch === "all",
+  user,
 });
 
     const [selectedInvoice, setSelectedInvoice] = useState(null);
@@ -207,14 +212,8 @@ const {
     };
   }, []);
   useEffect(() => {
-  const unsubscribe = onSnapshot(
-    collection(db, "branches"),
-    (snap) => {
-      const data = snap.docs
-        .map((doc) => ({
-          id: doc.id,
-          ...doc.data(),
-        }))
+  const unsubscribe = subscribeBranches(user, (data) => {
+      const visibleBranches = data
         .filter(
           (b) => b.isArchived !== true
         )
@@ -222,12 +221,17 @@ const {
           a.name.localeCompare(b.name)
         );
 
-      setBranches(data);
-    }
-  );
+      setBranches(visibleBranches);
+    }, (error) => {
+      console.error("Invoices: failed to load authorized branches", {
+        uid: user?.uid,
+        role: user?.role,
+        error,
+      });
+    });
 
   return () => unsubscribe();
-}, []);
+}, [user]);
 
 const {
   dropdownOpen,

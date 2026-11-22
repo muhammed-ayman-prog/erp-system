@@ -1,75 +1,39 @@
-import {
-useEffect,
-useState
-} from "react";
+import { useEffect, useState } from "react";
+import { collection } from "firebase/firestore";
 
-import {
-subscribeInvoices
-} from "../services/invoiceService";
+import { db } from "../../../firebase";
+import { subscribeBranchScopedCollection } from "../../../constants/branches";
 
+export default function useInvoices({ branchId, allBranches = false, user }) {
+  const [invoices, setInvoices] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
 
-export default function useInvoices({
+  useEffect(() => {
+    setInvoices([]);
+    setLoading(true);
+    setError(null);
+    if (!user || !branchId) {
+      setLoading(false);
+      return undefined;
+    }
 
-branchId,
-allBranches=false
+    return subscribeBranchScopedCollection({
+      collectionRef: collection(db, "sales"),
+      user,
+      selectedBranch: branchId,
+      orderByField: "createdAt",
+      onData: (data) => {
+        setInvoices(data);
+        setLoading(false);
+      },
+      onError: (loadError) => {
+        setError(loadError);
+        setInvoices([]);
+        setLoading(false);
+      },
+    });
+  }, [branchId, allBranches, user]);
 
-}){
-
-
-const [
-invoices,
-setInvoices
-]=useState([]);
-
-
-const [
-loading,
-setLoading
-]=useState(true);
-
-
-
-useEffect(()=>{
-
-
-if(!branchId && !allBranches)
-return;
-
-
-
-const unsub =
-subscribeInvoices({
-
-branchId,
-
-allBranches,
-
-callback:(data)=>{
-
-setInvoices(data);
-
-setLoading(false);
-
-}
-
-});
-
-
-return ()=>unsub();
-
-
-},[
-branchId,
-allBranches
-]);
-
-
-
-return {
-  invoices,
-  loading,
-  setInvoices
-};
-
-
+  return { invoices, loading, error, setInvoices };
 }

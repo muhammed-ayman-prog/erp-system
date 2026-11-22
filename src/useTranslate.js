@@ -1,41 +1,39 @@
+
+import { useCallback } from "react";
 import { useApp } from "./store/useApp";
 import { translations } from "./i18n";
 
 export const useTranslate = () => {
   const { lang } = useApp();
 
-  const t = (key) => {
+  const t = useCallback((key) => {
     const keys = key.split(".");
-
     let value = translations[lang];
 
-    // ✅ nested keys
-    for (let k of keys) {
+    // Nested translation keys
+    for (const k of keys) {
       value = value?.[k];
     }
 
-    // ✅ fallback old flat keys
+    // Fallback to old flat keys
     if (value === undefined) {
-      for (let section in translations[lang]) {
+      for (const section in translations[lang]) {
         if (translations[lang][section]?.[key] !== undefined) {
           return translations[lang][section][key];
         }
       }
     }
 
-    // ✅ لو object يرجع title
-    if (
-      value !== undefined &&
-      typeof value === "object"
-    ) {
+    // Return title for object translations
+    if (value !== undefined && typeof value === "object") {
       return value.title || key;
     }
 
-    // ✅ fallback للإنجليزي
+    // English fallback
     if (value === undefined) {
       let fallback = translations.en;
 
-      for (let k of keys) {
+      for (const k of keys) {
         fallback = fallback?.[k];
       }
 
@@ -43,15 +41,16 @@ export const useTranslate = () => {
     }
 
     return value;
-  };
+  }, [lang]);
 
-  // ✅ helper سريع
-  const tt = (ar, en) =>
-    lang === "ar" ? ar : en;
+  const tt = useCallback(
+    (ar, en) => lang === "ar" ? ar : en,
+    [lang]
+  );
 
   return {
     t,
     tt,
-    lang
+    lang,
   };
 };

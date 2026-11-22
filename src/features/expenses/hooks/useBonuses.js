@@ -1,10 +1,6 @@
 import { useState, useEffect, useMemo } from "react";
 import {
   collection,
-  onSnapshot,
-  query,
-  where,
-  orderBy,
   doc,
   getDoc,
 } from "firebase/firestore";
@@ -12,6 +8,7 @@ import {
 import toast from "react-hot-toast";
 
 import { db } from "../../../firebase";
+import { subscribeBranchScopedCollection } from "../../../constants/branches";
 import {
   createBonusService,
   updateBonusService,
@@ -23,9 +20,12 @@ import {
   matchesBusinessDateRange,
 } from "../utils/businessDate";
 
-export default function useBonuses({ branchId, role }) {
+export default function useBonuses({ branchId, writeBranchId = branchId, role, user, t }) {
   const [bonuses, setBonuses] = useState([]);
+  const [loadingBonuses, setLoadingBonuses] = useState(true);
+  const [bonusesError, setBonusesError] = useState(null);
   const [branchEmployees, setBranchEmployees] = useState([]);
+  const [editBranchEmployees, setEditBranchEmployees] = useState([]);
 
   const [selectedBonusEmployee, setSelectedBonusEmployee] = useState(null);
 
@@ -43,7 +43,7 @@ export default function useBonuses({ branchId, role }) {
   const [isUpdatingBonus, setIsUpdatingBonus] = useState(false);
 
   useEffect(() => {
-    if (!branchId || branchId === "all") {
+    if (!writeBranchId || writeBranchId === "all" || writeBranchId === "__all_assigned__") {
       setBranchEmployees([]);
       return;
     }
@@ -51,7 +51,7 @@ export default function useBonuses({ branchId, role }) {
     let cancelled = false;
     const loadEmployees = async () => {
       try {
-        const snap = await getDoc(doc(db, "branches", branchId));
+        const snap = await getDoc(doc(db, "branches", writeBranchId));
         if (cancelled) return;
         setBranchEmployees(snap.exists() ? snap.data().employees || [] : []);
       } catch (err) {
@@ -62,31 +62,55 @@ export default function useBonuses({ branchId, role }) {
 
     loadEmployees();
     return () => { cancelled = true; };
-  }, [branchId]);
+  }, [writeBranchId]);
 
   useEffect(() => {
-    if (!branchId) {
-      setBonuses([]);
-      return;
+    let cancelled = false;
+    setEditBranchEmployees([]);
+    const storedBranchId = editingBonus?.branchId;
+    if (!storedBranchId || storedBranchId === "all" || storedBranchId === "__all_assigned__") {
+      return () => { cancelled = true; };
     }
 
-    const q = role === "owner" && branchId === "all"
-      ? query(collection(db, "bonuses"), orderBy("createdAt", "desc"))
-      : query(
-          collection(db, "bonuses"),
-          where("branchId", "==", branchId),
-          orderBy("createdAt", "desc")
-        );
+    getDoc(doc(db, "branches", storedBranchId))
+      .then((snap) => {
+        if (cancelled) return;
+        const employees = snap.exists() ? snap.data()?.employees : null;
+        setEditBranchEmployees(Array.isArray(employees)
+          ? employees.filter((employee) => employee && typeof employee.id === "string" && employee.id.trim() && typeof employee.name === "string" && employee.name.trim())
+          : []);
+      })
+      .catch((error) => {
+        console.error("Load bonus record branch employees error:", error);
+        if (!cancelled) setEditBranchEmployees([]);
+      });
 
-    return onSnapshot(
-      q,
-      (snap) => setBonuses(snap.docs.map((item) => ({ id: item.id, ...item.data() }))),
-      (error) => {
+    return () => { cancelled = true; };
+  }, [editingBonus?.branchId]);
+
+  useEffect(() => {
+    let active = true;
+    setBonuses([]);
+    setLoadingBonuses(true);
+    setBonusesError(null);
+    if (!user || !branchId) { setLoadingBonuses(false); return undefined; }
+    const unsubscribe = subscribeBranchScopedCollection({
+      collectionRef: collection(db, "bonuses"),
+      user,
+      selectedBranch: branchId,
+      orderByField: "createdAt",
+      onData: (rows) => { if (active) { setBonuses(rows); setLoadingBonuses(false); } },
+      onError: (error) => {
+        if (!active) return;
+        setBonuses([]);
+        setBonusesError(error);
+        setLoadingBonuses(false);
         console.error("Bonuses snapshot error:", error);
-        toast.error("حدث خطأ أثناء تحميل الحوافز");
-      }
-    );
-  }, [branchId, role]);
+        toast.error(t?.("common.error") || "Bonus loading failed");
+      },
+    });
+    return () => { active = false; unsubscribe(); };
+  }, [branchId, role, user, t]);
 
   useEffect(() => {
     setEditBusinessDate(editingBonus ? getRecordBusinessDate(editingBonus) : "");
@@ -94,7 +118,7 @@ export default function useBonuses({ branchId, role }) {
 
   const handleAddBonus = async () => {
     if (isAddingBonus) return;
-    if (!branchId || branchId === "all") return toast.error("اختر فرع محدد أولًا");
+    if (!writeBranchId || writeBranchId === "all" || writeBranchId === "__all_assigned__") return toast.error("اختر فرع محدد أولًا");
     if (!selectedBonusEmployee || !bonusAmount) return toast.error("اختر الموظف وأدخل المبلغ");
     if (!Number.isFinite(Number(bonusAmount)) || Number(bonusAmount) <= 0) return toast.error("أدخل مبلغًا صحيحًا");
     if (!isValidBusinessDate(businessDate)) return toast.error("اختر تاريخ عملية صحيحًا، ولا يمكن اختيار تاريخ مستقبلي");
@@ -106,7 +130,7 @@ export default function useBonuses({ branchId, role }) {
         employeeName: selectedBonusEmployee.name,
         amount: Number(bonusAmount),
         note: bonusNote,
-        branchId,
+        branchId: writeBranchId,
         businessDate,
       });
       setSelectedBonusEmployee(null);
@@ -160,8 +184,11 @@ export default function useBonuses({ branchId, role }) {
 
   return {
     bonuses,
+    loadingBonuses,
+    bonusesError,
     employeeBonuses,
     branchEmployees,
+    editBranchEmployees,
     selectedBonusEmployee,
     setSelectedBonusEmployee,
     bonusAmount,

@@ -1,19 +1,26 @@
     import {
     collection,
-    getDocs
+    getDocs,
     } from "firebase/firestore";
     import {
-    getBranchNames
+    getBranchNames,
+    getBranchScopedCollection,
     } from "../../constants/branches";
     export default async function
-    calculateCriticalStock(db) {
+    calculateCriticalStock(db, user, branchId) {
 
     let low = 0;
             let out = 0;
             const criticalStock = [];
-            const inventorySnap = await getDocs(
-            collection(db, "inventory")
-            );
+            const isOwnerAll = user?.role === "owner" && branchId === "all";
+            if (!isOwnerAll && (!branchId || branchId === "all")) {
+            return { criticalStock, low, out };
+            }
+            const inventoryRows = await getBranchScopedCollection({
+              collectionRef: collection(db, "inventory"),
+              user,
+              selectedBranch: branchId,
+            });
     
             const productsSnap = await getDocs(
             collection(db, "products")
@@ -26,11 +33,11 @@
             });
             const criticalMap = {};
             const branchNames =
-            await getBranchNames();
-            inventorySnap.forEach(doc => {
+            await getBranchNames(user);
+            inventoryRows.forEach(doc => {
     
     
-        const item = doc.data();
+        const item = doc;
     
         const meta =
         productMeta[item.productId] || {};

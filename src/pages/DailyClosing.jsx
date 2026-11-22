@@ -1,5 +1,6 @@
 import {
   useEffect,
+  useLayoutEffect,
   useMemo,
   useState
 } from "react";
@@ -42,6 +43,7 @@ import { toast } from "react-hot-toast";
 import { useNavigate } from "react-router-dom";
 import AppButton from "../components/ui/AppButton";
 import { ArrowRight } from "lucide-react";
+import { getEffectiveBranchId, ALL_ASSIGNED_BRANCHES } from "../utils/branchAccess";
 // ======================================================
 // HELPERS
 // ======================================================
@@ -361,11 +363,28 @@ const [reopening, setReopening] = useState(false);
   const isOwner =
     user?.role === "owner";
 
-  const branchToUse =
+  const branchToUse = getEffectiveBranchId(user, selectedBranch);
 
-    isOwner
-      ? selectedBranch
-      : user?.branchIds?.[0];
+  useLayoutEffect(() => {
+    setSales([]);
+    setRefunds([]);
+    setExpenses([]);
+    setLoans([]);
+    setBonuses([]);
+    setAlreadyClosed(false);
+    setWasReopened(false);
+    setClosingStatusLoaded(false);
+    setActualCash("");
+    setActualVisa("");
+    setActualInstapay("");
+    setClosingNotes("");
+    const canLoadBranch = Boolean(
+      branchToUse &&
+      branchToUse !== ALL_ASSIGNED_BRANCHES &&
+      (isOwner ? true : branchToUse !== "all")
+    );
+    setLoading(canLoadBranch);
+  }, [branchToUse, user?.uid, isOwner]);
 
   // ======================================================
   // FETCH BRANCHES
@@ -375,7 +394,7 @@ const [reopening, setReopening] = useState(false);
 );
 
 useEffect(() => {
-  if (!branchToUse || branchToUse === "all" || !selectedBusinessDate) {
+  if (!branchToUse || branchToUse === "all" || branchToUse === ALL_ASSIGNED_BRANCHES || !selectedBusinessDate) {
     setClosingStatusLoaded(false);
     setAlreadyClosed(false);
     setWasReopened(false);
@@ -440,7 +459,7 @@ useEffect(() => {
   );
 
   return () => unsub();
-}, [branchToUse, selectedBusinessDate, lang]);
+}, [branchToUse, selectedBusinessDate, lang, user?.uid]);
 
 
   // ======================================================
@@ -449,7 +468,7 @@ useEffect(() => {
 
   useEffect(() => {
 
-    if (!branchToUse)
+    if (!branchToUse || branchToUse === ALL_ASSIGNED_BRANCHES)
       return;
 
     const q =
@@ -500,7 +519,8 @@ useEffect(() => {
 
   }, [
     branchToUse,
-    isOwner
+    isOwner,
+    user?.uid
   ]);
 
   // ======================================================
@@ -509,7 +529,7 @@ useEffect(() => {
 
   useEffect(() => {
 
-    if (!branchToUse)
+    if (!branchToUse || branchToUse === ALL_ASSIGNED_BRANCHES)
       return;
 
     const q =
@@ -558,7 +578,8 @@ useEffect(() => {
 
   }, [
     branchToUse,
-    isOwner
+    isOwner,
+    user?.uid
   ]);
 
   // ======================================================
@@ -567,7 +588,7 @@ useEffect(() => {
 
   useEffect(() => {
 
-    if (!branchToUse)
+    if (!branchToUse || branchToUse === ALL_ASSIGNED_BRANCHES)
       return;
 
     const q =
@@ -616,7 +637,8 @@ useEffect(() => {
 
   }, [
     branchToUse,
-    isOwner
+    isOwner,
+    user?.uid
   ]);
 
   // ======================================================
@@ -625,7 +647,7 @@ useEffect(() => {
 
   useEffect(() => {
 
-    if (!branchToUse)
+    if (!branchToUse || branchToUse === ALL_ASSIGNED_BRANCHES)
       return;
 
     const q =
@@ -674,7 +696,8 @@ useEffect(() => {
 
   }, [
     branchToUse,
-    isOwner
+    isOwner,
+    user?.uid
   ]);
 
   // ======================================================
@@ -683,7 +706,7 @@ useEffect(() => {
 
   useEffect(() => {
 
-    if (!branchToUse)
+    if (!branchToUse || branchToUse === ALL_ASSIGNED_BRANCHES)
       return;
 
     const q =
@@ -732,7 +755,8 @@ useEffect(() => {
 
   }, [
     branchToUse,
-    isOwner
+    isOwner,
+    user?.uid
   ]);
 
 const todaySales = useMemo(() => {
@@ -1025,7 +1049,7 @@ const handleReopenClosing = async () => {
     return;
   }
 
-  if (!branchToUse || branchToUse === "all" || !selectedBusinessDate) {
+  if (!branchToUse || branchToUse === "all" || branchToUse === ALL_ASSIGNED_BRANCHES || !selectedBusinessDate) {
     toast.error(
       lang === "ar"
         ? "اختر فرعًا وتاريخ اليومية أولاً"
@@ -1101,6 +1125,14 @@ if (
     ? "لا يمكن تقفيل اليومية لكل الفروع. يرجى اختيار فرع أولاً."
     : "Daily closing cannot be performed for all branches. Please select a branch first."
 );
+    return;
+  }
+  if (!branchToUse || branchToUse === ALL_ASSIGNED_BRANCHES) {
+    toast.error(
+      lang === "ar"
+        ? "يرجى اختيار فرع محدد قبل تنفيذ الإقفال"
+        : "Select one specific branch before closing"
+    );
     return;
   }
   
@@ -1239,6 +1271,12 @@ if (
         paddingBottom: 40
       }}
     >
+
+      {branchToUse === ALL_ASSIGNED_BRANCHES && (
+        <div role="status" style={{ marginBottom: 16, padding: 14, borderRadius: 10, background: "#FEF3C7", color: "#92400E" }}>
+          {t("topbar.selectBranchForOperation")}
+        </div>
+      )}
 
       {/* ====================================================== */}
       {/* HEADER */}
@@ -2135,7 +2173,8 @@ if (
             saving ||
             !closingStatusLoaded ||
             alreadyClosed ||
-            branchToUse === "all"
+            branchToUse === "all" ||
+            branchToUse === ALL_ASSIGNED_BRANCHES
           }
           style={{
             minHeight: 50,
@@ -2146,7 +2185,8 @@ if (
               saving ||
               !closingStatusLoaded ||
               alreadyClosed ||
-              branchToUse === "all"
+              branchToUse === "all" ||
+              branchToUse === ALL_ASSIGNED_BRANCHES
                 ? "#94A3B8"
                 : theme.colors.primary,
             color: "#FFFFFF",
@@ -2156,7 +2196,8 @@ if (
               saving ||
               !closingStatusLoaded ||
               alreadyClosed ||
-              branchToUse === "all"
+              branchToUse === "all" ||
+              branchToUse === ALL_ASSIGNED_BRANCHES
                 ? "not-allowed"
                 : "pointer",
             boxShadow: "0 5px 14px rgba(37,99,235,0.16)",
@@ -2171,7 +2212,8 @@ if (
             ? lang === "ar"
               ? "جارٍ الحفظ..."
               : "Saving..."
-            : branchToUse === "all"
+            : branchToUse === "all" ||
+              branchToUse === ALL_ASSIGNED_BRANCHES
             ? lang === "ar"
               ? "اختر فرع أولاً"
               : "Select Branch"

@@ -148,7 +148,7 @@ export const NAVIGATION_ITEMS = [
           Trash2,
 
         permission:
-          PERMISSIONS.INVENTORY_ADJUST
+          PERMISSIONS.WASTE_VIEW
       }
 
     ]

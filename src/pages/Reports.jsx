@@ -6,8 +6,6 @@ import {
   deleteDoc,
   doc,
   updateDoc,
-  query,
-  where
 } from "firebase/firestore";
 import {
   LineChart, Line, XAxis, YAxis, Tooltip,
@@ -24,9 +22,12 @@ import { exportToExcel, exportToPDF } from "../utils/exportReports";
 import logo from "../assets/logo.png";
 import { useAuth } from "../store/useAuth";
 import { useApp } from "../store/useApp";
+import { getEffectiveBranchId, ALL_ASSIGNED_BRANCHES } from "../utils/branchAccess";
+import { getBranchScopedCollection } from "../constants/branches";
 export default function Reports() {
   const { user } = useAuth();
   const { selectedBranch } = useApp();
+  const effectiveBranch = getEffectiveBranchId(user, selectedBranch);
   const { t, tt, lang } = useTranslate();
   const [resetting, setResetting] = useState(false);
   const [drillData, setDrillData] = useState([]);
@@ -40,28 +41,18 @@ export default function Reports() {
 
   // 🔹 fetch
   useEffect(() => {
+    let active = true;
     const fetch = async () => {
-      const stockQuery =
-        user?.role === "owner" &&
-        selectedBranch === "all"
-
-          ? collection(db, "stock")
-
-          : query(
-              collection(db, "stock"),
-              where(
-                "branchName",
-                "==",
-                selectedBranch
-              )
-            );
-
-      const snap =
-  await getDocs(stockQuery);
+      setRaw([]);
+      if (!effectiveBranch) {
+        return;
+      }
+      const scopedRows = await getBranchScopedCollection({
+        collectionRef: collection(db, "stock"), user, selectedBranch: effectiveBranch,
+      });
       const rows = [];
 
-      snap.forEach(doc => {
-        const d = doc.data();
+      scopedRows.forEach((d) => {
         if (d.type !== "sale") return;
 
         const date = new Date(d.createdAt?.seconds * 1000 || Date.now());
@@ -72,15 +63,17 @@ export default function Reports() {
           total: d.total || 0,
           qty: d.quantity || 0,
           branch: d.branchName || "Unknown",
+          branchId: d.branchId || "",
           productId: d.productId || "Unknown"
         });
       });
 
-      setRaw(rows);
+      if (active) setRaw(rows);
     };
 
-    fetch();
-  }, [selectedBranch, user]);
+    fetch().catch((error) => console.error("Reports: failed to load scoped stock", error));
+    return () => { active = false; };
+  }, [effectiveBranch, user]);
 
   // 🔹 filter
   const filtered = useMemo(() => {
@@ -88,14 +81,15 @@ export default function Reports() {
       if (range.from && r.day < range.from) return false;
       if (range.to && r.day > range.to) return false;
       if (
-        selectedBranch !== "all" &&
-        r.branch !== selectedBranch
+        !(user?.role === "owner" && effectiveBranch === "all") &&
+        effectiveBranch !== ALL_ASSIGNED_BRANCHES &&
+        r.branchId !== effectiveBranch
       ) {
         return false;
       }
       return true;
     });
-  }, [raw, range, selectedBranch]);
+  }, [raw, range, effectiveBranch, user]);
 
   // 🔹 aggregates
   const { sales, invoices, salesPerDay, salesByBranch, topProducts } = useMemo(() => {

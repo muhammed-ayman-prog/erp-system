@@ -61,6 +61,8 @@ import "../style/popup.css";
 const ProductPopup = lazy(() =>
   import("../components/ProductPopup")
 );
+import { hasPermission } from "../../../utils/permissions";
+import { PERMISSIONS } from "../../../constants/permissions";
 const branchMap = {
   "Abbas Akkad 1": "abbasAkkad1",
   "Abbas Akkad 2": "abbasAkkad2",
@@ -120,6 +122,7 @@ const selectedBranchData =
   user,
   loading
 } = useAuth();
+const canViewWaste = hasPermission(user, PERMISSIONS.WASTE_VIEW);
 const [selectedProduct, setSelectedProduct] = useState(null);
 const [isSelectingSecondOil, setIsSelectingSecondOil] = useState(false);
   // ✅ ده متغير عادي
@@ -602,6 +605,7 @@ return (
   returnedItems={returnedItems}
   theme={theme}
   t={t}
+  canViewWaste={canViewWaste}
 />
 
   {/* 🔍 Search */}

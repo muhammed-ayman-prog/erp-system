@@ -10,7 +10,8 @@ import {
   where,
 } from "firebase/firestore";
 
-import { db } from "../../../firebase";
+import { db, functions } from "../../../firebase";
+import { httpsCallable } from "firebase/functions";
 import {
   isValidBusinessDate,
 } from "../../expenses/utils/businessDate";
@@ -110,55 +111,102 @@ export const subscribeToWasteStock = ({
 export const subscribeToWasteHistory = ({
   branchId,
   isOwner,
+  branchIds = [],
   onData,
   onError,
 }) => {
   if (!branchId) {
+    onData([]);
     return () => {};
   }
 
-  const wasteQuery =
-    isOwner && branchId === "all"
-      ? query(
-          collection(db, "stock")
-        )
-      : query(
-          collection(db, "stock"),
-          where(
-            "branchId",
-            "==",
-            branchId
-          )
-        );
+  const stockCollection = collection(db, "stock");
+  let wasteQueries = [];
 
-  return onSnapshot(
-    wasteQuery,
-    (snapshot) => {
-      const data = snapshot.docs
-        .map((wasteDoc) => ({
+  // Owner: كل الفروع
+  if (isOwner && branchId === "all") {
+    wasteQueries = [query(stockCollection)];
+  }
+  // Supervisor: كل الفروع المخصصة له
+  else if (branchId === "__all_assigned__") {
+    const uniqueBranchIds = [
+      ...new Set(branchIds.filter(Boolean)),
+    ];
+
+    if (!uniqueBranchIds.length) {
+      onData([]);
+      return () => {};
+    }
+
+    // Firestore "in" supports up to 30 values per query.
+    for (let i = 0; i < uniqueBranchIds.length; i += 30) {
+      const chunk = uniqueBranchIds.slice(i, i + 30);
+
+      wasteQueries.push(
+        query(
+          stockCollection,
+          where("branchId", "in", chunk)
+        )
+      );
+    }
+  }
+  // فرع واحد
+  else {
+    wasteQueries = [
+      query(
+        stockCollection,
+        where("branchId", "==", branchId)
+      ),
+    ];
+  }
+
+  const snapshots = new Map();
+  const unsubscribers = [];
+
+  const emitWasteHistory = () => {
+    // ننتظر وصول أول Snapshot من كل Query
+    if (snapshots.size !== wasteQueries.length) return;
+
+    const records = new Map();
+
+    snapshots.forEach((snapshot) => {
+      snapshot.docs.forEach((wasteDoc) => {
+        const item = {
           id: wasteDoc.id,
           ...wasteDoc.data(),
-        }))
-        .filter(
-          (item) =>
-            item.type === "waste"
-        )
-        .sort((a, b) => {
-          const dateA =
-            a.createdAt?.seconds ||
-            0;
+        };
 
-          const dateB =
-            b.createdAt?.seconds ||
-            0;
+        if (item.type === "waste") {
+          records.set(item.id, item);
+        }
+      });
+    });
 
-          return dateB - dateA;
-        });
+    const data = Array.from(records.values()).sort(
+      (a, b) =>
+        (b.createdAt?.seconds || 0) -
+        (a.createdAt?.seconds || 0)
+    );
 
-      onData(data);
-    },
-    onError
-  );
+    onData(data);
+  };
+
+  wasteQueries.forEach((wasteQuery, index) => {
+    const unsubscribe = onSnapshot(
+      wasteQuery,
+      (snapshot) => {
+        snapshots.set(index, snapshot);
+        emitWasteHistory();
+      },
+      onError
+    );
+
+    unsubscribers.push(unsubscribe);
+  });
+
+  return () => {
+    unsubscribers.forEach((unsubscribe) => unsubscribe());
+  };
 };
 
 // ==================================================
@@ -476,3 +524,13 @@ source: "WASTE",
       wasteOperationId,
     };
   };
+export const updateWasteTransaction = async (payload) => {
+  const updateWaste = httpsCallable(
+    functions,
+    "updateWaste"
+  );
+
+  const result = await updateWaste(payload);
+
+  return result.data;
+};

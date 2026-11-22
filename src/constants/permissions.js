@@ -160,7 +160,15 @@ LOGS_VIEW:
     "expenses.delete",
 
 
+// =========================
+// WASTE
+// =========================
 
+WASTE_VIEW: "waste.view",
+
+WASTE_CREATE: "waste.create",
+
+WASTE_EDIT: "waste.edit",
   // =========================
   // SETTINGS
   // =========================

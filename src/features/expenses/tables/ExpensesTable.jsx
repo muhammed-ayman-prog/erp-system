@@ -10,6 +10,9 @@ import AppButton from "../../../components/ui/AppButton";
 import AppTable from "../../../components/ui/AppTable";
 import { theme } from "../../../theme";
 import { useTranslate } from "../../../useTranslate";
+import { useAuth } from "../../../store/useAuth";
+import { PERMISSIONS } from "../../../constants/permissions";
+import { hasPermission } from "../../../utils/permissions";
 
 const getOperationDate = (row, lang) => {
   const locale = lang === "ar" ? "ar-EG" : "en-GB";
@@ -48,6 +51,7 @@ export default function ExpensesTable({
   tableSort,
   handleTableSort,
   filteredExpenses,
+  branches = [],
   sortItems,
   formatMoney,
 
@@ -58,6 +62,8 @@ export default function ExpensesTable({
   setCustomCategory,
 }) {
   const { t, lang } = useTranslate();
+  const { user } = useAuth();
+  const canEdit = hasPermission(user, PERMISSIONS.EXPENSES_EDIT);
 
   const sortIcon = (key) => {
     if (tableSort.key !== key) return "";
@@ -80,6 +86,7 @@ export default function ExpensesTable({
       key: "note",
       title: t("expenses.note"),
     },
+    { key: "branch", title: t("common.branch") },
     {
       key: "date",
       title: t("common.date") + sortIcon("date"),
@@ -144,6 +151,14 @@ export default function ExpensesTable({
               </span>
             );
 
+          case "branch":
+            return (
+              row.branchName ||
+              branches.find((branch) => branch.id === row.branchId)?.name ||
+              row.branchId ||
+              "-"
+            );
+
           case "date":
             return (
               <div
@@ -161,7 +176,7 @@ export default function ExpensesTable({
             );
 
           case "actions":
-            return (
+            return canEdit ? (
               <AppButton
                 size="sm"
                 variant="secondary"
@@ -177,7 +192,7 @@ export default function ExpensesTable({
                   setEditCategory(row.category || "");
                 }}
               />
-            );
+            ) : null;
 
           default:
             return row[col.key];

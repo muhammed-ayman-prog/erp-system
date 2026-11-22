@@ -249,6 +249,8 @@ export const translations = {
       appName: "A Perfume Story",
       erp: "Management System",
       allBranches: "All Branches",
+      allAssignedBranches: "All Assigned Branches",
+      selectBranchForOperation: "Select a specific branch to continue",
       english: "English",
       arabic: "Arabic",
       settings: "Settings",
@@ -271,6 +273,7 @@ export const translations = {
       alerts: "Alerts",
 
       noSales: "No sales data in selected period",
+      noAuthorizedBranch: "No authorized branch is available for your account.",
 
       sales: "Sales",
       orders: "Orders",
@@ -1274,6 +1277,23 @@ export const translations = {
     },
 
 
+    purchaseMovement: {
+      timeline: "Stock Movement Timeline",
+      noMovements: "No purchase movements found",
+      timelineError: "Could not load purchase movements",
+      historyError: "Could not load purchase history",
+      movementDetailsUnavailable: "Historical stock movement details are unavailable for this purchase.",
+      undoDetailsUnavailable: "This purchase's historical undo movement is not linked in the stock records.",
+      stockMovements: "Stock movements",
+      movementType: "Movement type",
+      purchaseMovement: "Purchase",
+      undoMovement: "Purchase undo",
+      reference: "Purchase reference",
+      beforeQuantity: "Before quantity",
+      afterQuantity: "After quantity",
+      unavailable: "Unavailable",
+      loadMore: "Load more",
+    },
       dir: "ltr",
     categories: {
       body: "Body",
@@ -1335,6 +1355,8 @@ export const translations = {
       appName: "A Perfume Story",
       erp: "إدارة الفروع والمبيعات",
       allBranches: "كل الفروع",
+      allAssignedBranches: "كل الفروع المخصصة",
+      selectBranchForOperation: "اختر فرعًا محددًا للمتابعة",
       english: "English",
       arabic: "العربية",
       settings: "الإعدادات",
@@ -1357,6 +1379,7 @@ export const translations = {
       alerts: "التنبيهات",
 
       noSales: "لا توجد مبيعات في الفترة المحددة",
+      noAuthorizedBranch: "لا يوجد فرع مصرح به متاح لحسابك.",
 
       sales: "المبيعات",
       orders: "مرة",
@@ -2562,5 +2585,22 @@ export const translations = {
       cashOnly: "نقداً",
       shortages: "العجز",},
 
+    purchaseMovement: {
+      timeline: "السجل الزمني لحركات المخزون",
+      noMovements: "لا توجد حركات مشتريات",
+      timelineError: "تعذر تحميل حركات المشتريات",
+      historyError: "تعذر تحميل سجل المشتريات",
+      movementDetailsUnavailable: "تفاصيل حركة المخزون التاريخية غير متاحة لهذه العملية.",
+      undoDetailsUnavailable: "حركة التراجع التاريخية عن هذا الشراء غير مرتبطة في سجلات المخزون.",
+      stockMovements: "حركات المخزون",
+      movementType: "نوع الحركة",
+      purchaseMovement: "شراء",
+      undoMovement: "تراجع عن الشراء",
+      reference: "مرجع الشراء",
+      beforeQuantity: "الكمية قبل الحركة",
+      afterQuantity: "الكمية بعد الحركة",
+      unavailable: "غير متاح",
+      loadMore: "تحميل المزيد",
+    },
       dir: "rtl",}
 };

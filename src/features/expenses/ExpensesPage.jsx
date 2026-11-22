@@ -7,7 +7,8 @@ import {
 } from "./utils/expenseHelpers";
 import {
   useState,
-  useMemo
+  useMemo,
+  useEffect
 } from "react";
 import { useAuth } from "../../store/useAuth";
 import { useApp } from "../../store/useApp";
@@ -31,6 +32,8 @@ import toast from "react-hot-toast";
 import { isDateInRange } from "../../utils/dateFilter";
 import AppFilterChips from "../../components/ui/AppFilterChips";
 import { getTodayRange } from "../../utils/dateFilter";
+import { getEffectiveBranchId, ALL_ASSIGNED_BRANCHES } from "../../utils/branchAccess";
+import { getBranchesForUser } from "../../constants/branches";
 const isBusinessDateInRange = (record, fromDate, toDate) => {
   if (!fromDate && !toDate) return true;
 
@@ -47,6 +50,8 @@ export default function Expenses() {
   const { t } = useTranslate(); 
   const { user } = useAuth();
   const { selectedBranch } = useApp();
+  const [operationBranchId, setOperationBranchId] = useState("");
+  const [authorizedBranches, setAuthorizedBranches] = useState([]);
  
 
 
@@ -58,19 +63,50 @@ const [fromDate, setFromDate] =
 
 const [toDate, setToDate] =
   useState(todayRange.toDate);
-  const branchToUse =
-    user?.role === "owner"
-  ? selectedBranch
-  : user?.branchIds?.[0];
+  const branchToUse = getEffectiveBranchId(user, selectedBranch);
+  const writeBranchId = branchToUse === ALL_ASSIGNED_BRANCHES
+    ? operationBranchId
+    : branchToUse;
+
+useEffect(() => {
+  let active = true;
+  setOperationBranchId("");
+
+  if (!user) {
+    setAuthorizedBranches([]);
+    return () => {
+      active = false;
+    };
+  }
+
+  getBranchesForUser(user)
+    .then((branches) => {
+      if (active) setAuthorizedBranches(branches);
+    })
+    .catch((error) => {
+      console.error("Failed to load authorized branches", error);
+      if (active) setAuthorizedBranches([]);
+    });
+
+  return () => {
+    active = false;
+  };
+}, [user?.uid, user?.role, user?.branchIds, branchToUse]);
+
  const expensesHook = useExpenses({
   branchId: branchToUse,
+  writeBranchId,
   role: user?.role,
+  user,
   t,
 });
 
 const loansHook = useLoans({
   branchId: branchToUse,
   role: user?.role,
+  user,
+  writeBranchId,
+  t,
 });
 const {
   expenses,
@@ -104,6 +140,9 @@ const {
 const bonusesHook = useBonuses({
   branchId: branchToUse,
   role: user?.role,
+  user,
+  writeBranchId,
+  t,
 });
 const {
   loans,
@@ -475,6 +514,31 @@ const exportToExcel = () => {
     setSelectedEmployee("all");
   }}
 />
+{((tab === "expenses" && expensesHook.loadingExpenses) ||
+  (tab === "loans" && loansHook.loadingLoans) ||
+  (tab === "bonuses" && bonusesHook.loadingBonuses)) && (
+  <div role="status" style={{ padding: 12 }}>{t("common.loading")}</div>
+)}
+{((tab === "expenses" && expensesHook.expensesError) ||
+  (tab === "loans" && loansHook.loansError) ||
+  (tab === "bonuses" && bonusesHook.bonusesError)) && (
+  <div role="alert" style={{ padding: 12, color: "#b91c1c" }}>{t("common.error")}</div>
+)}
+{branchToUse === ALL_ASSIGNED_BRANCHES && (
+  <label style={{ display: "flex", alignItems: "center", gap: 10, margin: "12px 0", color: theme.colors.text }}>
+    <span>{t("topbar.selectBranchForOperation")}</span>
+    <select
+      value={operationBranchId}
+      onChange={(event) => setOperationBranchId(event.target.value)}
+      style={{ minWidth: 220, padding: 8, borderRadius: 8 }}
+    >
+      <option value="">{t("topbar.selectBranchForOperation")}</option>
+      {authorizedBranches.map((branch) => (
+        <option key={branch.id} value={branch.id}>{branch.name || branch.id}</option>
+      ))}
+    </select>
+  </label>
+)}
 {tab === "expenses" && (
   <ExpensesSection
     totalExpenses={totalExpenses}
@@ -499,6 +563,7 @@ const exportToExcel = () => {
     tableSort={tableSort}
     handleTableSort={handleTableSort}
     filteredExpenses={filteredExpenses}
+    branches={authorizedBranches}
     sortItems={(items) =>
   sortItems(items, tableSort)
 }
@@ -541,7 +606,7 @@ const exportToExcel = () => {
   onClose={() => setEditingLoan(null)}
   employee={editEmployeeData}
   setEmployee={setEditEmployeeData}
-  employees={branchEmployees}
+  employees={loansHook.editBranchEmployees}
   amount={loanEditAmount}
   setAmount={setLoanEditAmount}
   note={loanEditNote}
@@ -556,7 +621,7 @@ const exportToExcel = () => {
   onClose={() => setEditingBonus(null)}
   employee={bonusEditEmployee}
   setEmployee={setBonusEditEmployee}
-  employees={branchEmployees}
+  employees={bonusesHook.editBranchEmployees}
   amount={bonusEditAmount}
   setAmount={setBonusEditAmount}
   note={bonusEditNote}

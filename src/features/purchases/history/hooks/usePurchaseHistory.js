@@ -1,392 +1,102 @@
 import { useEffect, useMemo, useState } from "react";
-
-import {
-  collection,
-  onSnapshot,
-  orderBy,
-  query,
-  where,
-} from "firebase/firestore";
+import { collection } from "firebase/firestore";
 
 import { db } from "../../../../firebase";
-
+import usePurchaseBranch from "../../hooks/usePurchaseBranch";
+import usePurchaseCatalog from "./usePurchaseCatalog";
 import { useAuth } from "../../../../store/useAuth";
-import { useApp } from "../../../../store/useApp";
-
+import { subscribeBranchScopedCollection } from "../../../../constants/branches";
 
 export default function usePurchaseHistory() {
-
+  const { branchId, isOwner } = usePurchaseBranch();
   const { user } = useAuth();
-
-  const { selectedBranch } = useApp();
-
-
+  const { productsMap } = usePurchaseCatalog();
   const [loading, setLoading] = useState(true);
-
-
+  const [error, setError] = useState(null);
   const [purchases, setPurchases] = useState([]);
-
-  const [stockLogs, setStockLogs] = useState([]);
-
-
   const [search, setSearch] = useState("");
-
   const [fromDate, setFromDate] = useState("");
-
   const [toDate, setToDate] = useState("");
-
-
   const [openId, setOpenId] = useState(null);
 
-
-
-  // ==========================
-  // Purchases
-  // ==========================
-
   useEffect(() => {
+    setLoading(true);
+    setError(null);
+    setPurchases([]);
 
-    if (!user) return;
-
-
-    if (
-      user.role === "owner" &&
-      !selectedBranch
-    ) {
-      return;
+    if (!branchId || (!isOwner && branchId === "all")) {
+      setLoading(false);
+      return undefined;
     }
 
-
-
-    const branchId =
-      user.role === "owner"
-        ? selectedBranch
-        : user.branchIds?.[0];
-
-
-
-    if (!branchId) return;
-
-
-
-    const purchasesQuery =
-
-      user.role === "owner" &&
-      branchId === "all"
-
-        ? query(
-            collection(db, "purchases"),
-            orderBy(
-              "createdAt",
-              "desc"
-            )
-          )
-
-        : query(
-            collection(db, "purchases"),
-            where(
-              "branchId",
-              "==",
-              branchId
-            ),
-            orderBy(
-              "createdAt",
-              "desc"
-            )
-          );
-
-
-
-    const unsubscribe =
-      onSnapshot(
-        purchasesQuery,
-        (snapshot) => {
-
-          setPurchases(
-            snapshot.docs.map(
-              (doc) => ({
-                id: doc.id,
-                ...doc.data(),
-              })
-            )
-          );
-
-
-          setLoading(false);
-
-        }
-      );
-
-
-
-    return unsubscribe;
-
-
-  }, [
-    user,
-    selectedBranch,
-  ]);
-
-
-
-
-
-  // ==========================
-  // Stock Logs
-  // ==========================
-
-  useEffect(() => {
-
-    if (!user) return;
-
-
-
-    const branchId =
-      user.role === "owner"
-        ? selectedBranch
-        : user.branchIds?.[0];
-
-
-
-    if (!branchId) return;
-
-
-
-    const stockQuery =
-
-      user.role === "owner" &&
-      branchId === "all"
-
-        ? query(
-            collection(db, "stock"),
-            orderBy(
-              "createdAt",
-              "desc"
-            )
-          )
-
-        : query(
-            collection(db, "stock"),
-            where(
-              "branchId",
-              "==",
-              branchId
-            ),
-            orderBy(
-              "createdAt",
-              "desc"
-            )
-          );
-
-
-
-    const unsubscribe =
-      onSnapshot(
-        stockQuery,
-        (snapshot) => {
-
-          setStockLogs(
-            snapshot.docs.map(
-              (doc) => ({
-                id: doc.id,
-                ...doc.data(),
-              })
-            )
-          );
-
-        }
-      );
-
-
-
-    return unsubscribe;
-
-
-  }, [
-    user,
-    selectedBranch,
-  ]);
-
-
-
-
-
-  // ==========================
-  // Filters
-  // ==========================
+    return subscribeBranchScopedCollection({
+      collectionRef: collection(db, "purchases"),
+      user,
+      selectedBranch: branchId,
+      orderByField: "createdAt",
+      onData: (rows) => {
+        setPurchases(rows);
+        setLoading(false);
+      },
+      onError: (loadError) => {
+        console.error("Failed to load purchase history", loadError);
+        setError(loadError);
+        setPurchases([]);
+        setLoading(false);
+      },
+    });
+  }, [branchId, isOwner, user]);
 
   const filteredPurchases = useMemo(() => {
+    const searchText = search.toLowerCase().trim();
 
+    return purchases.filter((purchase) => {
+      const matchesSearch = !searchText || [
+        purchase.id,
+        purchase.referenceId,
+        purchase.branchName,
+        purchase.branchId,
+        purchase.userName,
+        purchase.userId,
+        ...(purchase.items || []).flatMap((item) => [
+          item.productId,
+          item.name,
+          productsMap[item.productId]?.name,
+        ]),
+      ].some((value) => String(value || "").toLowerCase().includes(searchText));
 
-    return purchases.filter(
-      (purchase) => {
+      const createdAt = purchase.createdAt?.seconds
+        ? new Date(purchase.createdAt.seconds * 1000)
+        : purchase.createdAt?.toDate?.() || null;
 
-
-        const purchaseDate =
-          purchase.createdAt?.seconds
-
-            ? new Date(
-                purchase.createdAt.seconds *
-                1000
-              )
-
-            : null;
-
-
-
-        const searchText =
-          search
-            .toLowerCase()
-            .trim();
-
-
-
-
-        const matchesSearch =
-
-          !searchText
-
-          ||
-
-          purchase.branchName
-            ?.toLowerCase()
-            .includes(searchText)
-
-          ||
-
-          purchase.userName
-            ?.toLowerCase()
-            .includes(searchText)
-
-          ||
-
-          purchase.items?.some(
-            (item) =>
-              item.productId
-                ?.toLowerCase()
-                .includes(searchText)
-          );
-
-
-
-
-        let matchesDate = true;
-
-
-
-        if (purchaseDate) {
-
-
-          // From Date
-
-          if (fromDate) {
-
-            const startDate =
-              new Date(fromDate);
-
-
-            startDate.setHours(
-              0,
-              0,
-              0,
-              0
-            );
-
-
-            if (
-              purchaseDate <
-              startDate
-            ) {
-
-              matchesDate = false;
-
-            }
-
-          }
-
-
-
-          // To Date
-
-          if (toDate) {
-
-            const endDate =
-              new Date(toDate);
-
-
-            endDate.setHours(
-              23,
-              59,
-              59,
-              999
-            );
-
-
-            if (
-              purchaseDate >
-              endDate
-            ) {
-
-              matchesDate = false;
-
-            }
-
-          }
-
-
-        }
-
-
-
-
-        return (
-          matchesSearch &&
-          matchesDate
-        );
-
-
+      let matchesDate = true;
+      if (createdAt && fromDate) {
+        const startDate = new Date(fromDate);
+        startDate.setHours(0, 0, 0, 0);
+        if (createdAt < startDate) matchesDate = false;
       }
-    );
+      if (createdAt && toDate) {
+        const endDate = new Date(toDate);
+        endDate.setHours(23, 59, 59, 999);
+        if (createdAt > endDate) matchesDate = false;
+      }
 
-
-  }, [
-    purchases,
-    search,
-    fromDate,
-    toDate,
-  ]);
-
-
-
-
+      return matchesSearch && matchesDate;
+    });
+  }, [purchases, productsMap, search, fromDate, toDate]);
 
   return {
-
     loading,
-
-
-    purchases:
-      filteredPurchases,
-
-
-    stockLogs,
-
-
+    error,
+    purchases: filteredPurchases,
+    productsMap,
     search,
     setSearch,
-
-
     fromDate,
     setFromDate,
-
-
     toDate,
     setToDate,
-
-
     openId,
     setOpenId,
-
   };
-
 }

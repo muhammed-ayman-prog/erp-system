@@ -3,15 +3,16 @@ import { useEffect, useMemo, useState } from "react";
 import {
   collection,
   getDocs,
-  query,
-  where,
-  onSnapshot
+  onSnapshot,
 } from "firebase/firestore";
 
 import { db } from "../../../firebase";
 import { useAuth } from "../../../store/useAuth";
+import { getBranchesForUser, subscribeBranchScopedCollection } from "../../../constants/branches";
+import { getEffectiveBranchId } from "../../../utils/branchAccess";
 export function useProducts(selectedBranch) {
   const { user } = useAuth();
+  const effectiveBranch = getEffectiveBranchId(user, selectedBranch);
   const [products, setProducts] = useState([]);
   const productsMap = useMemo(() => {
 
@@ -84,94 +85,52 @@ useEffect(() => {
 
   // 🔥 Inventory
   useEffect(() => {
+    let active = true;
+    setInventoryMap({});
+    if (!user || !effectiveBranch) return undefined;
 
-    if (!selectedBranch) return;
-
-    // ALL
-    if (
-  selectedBranch === "all" &&
-  user?.role === "owner"
-) {
-
-      const unsub = onSnapshot(
-        collection(db, "inventory"),
-        (snapshot) => {
-
-          const map = {};
-
-          snapshot.forEach(doc => {
-
-            const data = doc.data();
-
-            if (!data.productId) return;
-
-            map[data.productId] =
-              (map[data.productId] || 0)
-              + data.quantity;
-          });
-
-          setInventoryMap(map);
-        }
-      );
-
-      return () => unsub();
-    }
-
-    // Branch
-    const unsub = onSnapshot(
-
-      query(
-        collection(db, "inventory"),
-        where(
-          "branchId",
-          "==",
-          selectedBranch
-        )
-      ),
-
-      (snapshot) => {
-
+    const unsubscribe = subscribeBranchScopedCollection({
+      collectionRef: collection(db, "inventory"),
+      user,
+      selectedBranch: effectiveBranch,
+      onData: (rows) => {
+        if (!active) return;
         const map = {};
-
-        snapshot.forEach(doc => {
-
-          const data = doc.data();
-
+        rows.forEach((data) => {
           if (!data.productId) return;
-
-          map[data.productId] =
-            (map[data.productId] || 0)
-            + data.quantity;
+          map[data.productId] = (map[data.productId] || 0) + Number(data.quantity || 0);
         });
-
         setInventoryMap(map);
-      }
-    );
+      },
+      onError: (error) => {
+        if (!active) return;
+        console.error("Inventory listener failed while loading products", error);
+        setInventoryMap({});
+      },
+    });
+    return () => { active = false; unsubscribe(); };
 
-    return () => unsub();
-
-  }, [selectedBranch, user]);
+  }, [effectiveBranch, user]);
 
   // 🔥 Branches
   useEffect(() => {
 
     const fetchBranches = async () => {
 
-      const snap = await getDocs(
-        collection(db, "branches")
-      );
-
-      const data = snap.docs.map(doc => ({
-        id: doc.id,
-        ...doc.data()
-      }));
-
+      const data = await getBranchesForUser(user);
       setBranches(data);
     };
 
-    fetchBranches();
+    fetchBranches().catch((error) => {
+      console.error("Sales: failed to load authorized branches", {
+        uid: user?.uid,
+        role: user?.role,
+        error,
+      });
+      setBranches([]);
+    });
 
-  }, []);
+  }, [user]);
 
   // 🔥 Memoized products
   const productsWithStock = useMemo(() => {

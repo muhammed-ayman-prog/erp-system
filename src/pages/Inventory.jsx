@@ -7,15 +7,16 @@ import {
   updateDoc,
   doc,
   serverTimestamp,
-  onSnapshot,
   increment
 } from "firebase/firestore";
 import { db } from "../firebase";
-import { useEffect, useState, useMemo } from "react";
+import { useEffect, useState, useMemo, useLayoutEffect } from "react";
 import Topbar from "../components/Topbar";
 import { useAuth } from "../store/useAuth";
 import { useApp } from "../store/useApp"
 import { theme } from "../theme";
+import { getBranchesForUser, getBranchScopedCollection, subscribeBranchScopedCollection } from "../constants/branches";
+import { getBranchScope, getEffectiveBranchId } from "../utils/branchAccess";
 export default function Inventory() {
   const { user } = useAuth();
   const [branches, setBranches] = useState([]);
@@ -26,22 +27,31 @@ export default function Inventory() {
   
   
 
+const { selectedBranch } = useApp();
+const effectiveBranch = getEffectiveBranchId(user, selectedBranch);
+const branchToUse = user?.role === "owner"
+  ? effectiveBranch || user?.branchIds?.[0] || ""
+  : effectiveBranch;
+
 useEffect(() => {
+  let active = true;
+  setBranches([]);
   const fetchBranches = async () => {
-    const snapshot = await getDocs(collection(db, "branches"));
-
-    const data = snapshot.docs.map(doc => ({
-      id: doc.id,
-      ...doc.data()
-    }));
-
-    setBranches(data);
+    const data = await getBranchesForUser(user);
+    if (active) setBranches(data);
   };
 
-  fetchBranches();
-}, []);
+  fetchBranches().catch((error) => {
+    console.error("Inventory: failed to load authorized branches", {
+      uid: user?.uid,
+      role: user?.role,
+      error,
+    });
+    if (active) setBranches([]);
+  });
+  return () => { active = false; };
+}, [user]);
   
-const { selectedBranch } = useApp();
   const [products, setProducts] = useState([]);
   const [stockData, setStockData] = useState([]);
   const [search, setSearch] = useState("");
@@ -49,14 +59,13 @@ const { selectedBranch } = useApp();
   new Date().toISOString().slice(0, 7)
 );
   const [productsList, setProductsList] = useState([]);
-  useEffect(() => {
-  if (!user) return;
-
-  const branchToUse =
-  selectedBranch ||
-  user.branchIds?.[0];
-    
-  if (!branchToUse) return;
+  useLayoutEffect(() => {
+  setProducts([]);
+  setStockData([]);
+  let active = true;
+  if (!user || !branchToUse || (user.role !== "owner" && branchToUse === "all")) {
+    return () => { active = false; };
+  }
 
   // 🟢 ALL → نسيبه زي ما هو (getDocs)
   if (
@@ -64,11 +73,13 @@ const { selectedBranch } = useApp();
   user?.role === "owner"
 ) {
     const fetchAll = async () => {
+      try {
       const [productsSnap, inventorySnap, stockSnap] = await Promise.all([
         getDocs(collection(db, "products")),
         getDocs(collection(db, "inventory")),
         getDocs(collection(db, "stock"))
       ]);
+      if (!active) return;
 
       const inventoryMap = {};
 
@@ -88,143 +99,102 @@ const { selectedBranch } = useApp();
 
       setProducts(finalProducts);
       setStockData(stockSnap.docs.map(d => d.data()));
+      } catch (error) {
+        console.error("Inventory all-branch load failed", error);
+        if (active) {
+          setProducts([]);
+          setStockData([]);
+        }
+      }
     };
 
     fetchAll();
-return () => {};
+return () => { active = false; };
   }
 
   // 🔥 BRANCH → Real-time
-  const unsubInventory = onSnapshot(
-    query(
-      collection(db, "inventory"),
-      where("branchId", "==", branchToUse)
-    ),
-    (inventorySnap) => {
-
+  const unsubInventory = subscribeBranchScopedCollection({
+    collectionRef: collection(db, "inventory"),
+    user,
+    selectedBranch: branchToUse,
+    onData: (rows) => {
+      if (!active) return;
       const inventoryMap = {};
-
-      inventorySnap.forEach(doc => {
-        const data = doc.data();
-        if (!data.productId) return;
-
-        inventoryMap[data.productId] =
-  (inventoryMap[data.productId] || 0)
-  + data.quantity;
+      rows.forEach((item) => {
+        if (!item.productId) return;
+        inventoryMap[item.productId] = (inventoryMap[item.productId] || 0) + Number(item.quantity || 0);
       });
-
-      // 🟢 نجيب products مرة واحدة بس
       if (productsList.length === 0) return;
-
-const finalProducts = productsList.map(p => ({
-  ...p,
-  quantity: inventoryMap[p.id] || 0
-}));
-
-setProducts(finalProducts);
-    }
-  );
-
-  const unsubStock = onSnapshot(
-    query(
-      collection(db, "stock"),
-      where("branchId", "==", branchToUse)
-    ),
-    (snap) => {
-      setStockData(snap.docs.map(d => d.data()));
-    }
-  );
-
+      setProducts(productsList.map((product) => ({ ...product, quantity: inventoryMap[product.id] || 0 })));
+    },
+    onError: (error) => {
+      if (!active) return;
+      console.error("Inventory listener failed", error);
+      setProducts([]);
+    },
+  });
+  const unsubStock = subscribeBranchScopedCollection({
+    collectionRef: collection(db, "stock"),
+    user,
+    selectedBranch: branchToUse,
+    onData: (rows) => { if (active) setStockData(rows); },
+    onError: (error) => {
+      if (!active) return;
+      console.error("Stock listener failed", error);
+      setStockData([]);
+    },
+  });
   return () => {
+    active = false;
     unsubInventory();
     unsubStock();
   };
 
-}, [selectedBranch, user, productsList.length]);
-useEffect(() => {
-  const fetchTransfers = async () => {
+}, [branchToUse, user?.uid, user?.role, user?.branchIds, productsList.length]);
+useLayoutEffect(() => {
+  setTransfers([]);
+  setAdjustments([]);
+  let active = true;
+  const scope = getBranchScope(user, branchToUse);
+  if (scope.type === "none") return () => { active = false; };
 
-  if (!selectedBranch) {
-    setTransfers([]);
-    return;
+  const chunks = [];
+  if (scope.type === "ownerAll") chunks.push(null);
+  else {
+    for (let index = 0; index < scope.branchIds.length; index += 30) {
+      chunks.push(scope.branchIds.slice(index, index + 30));
+    }
   }
+  if (!chunks.length) return () => { active = false; };
 
-  try {
-
-    const fromSnap = await getDocs(
-      query(
-        collection(db, "transfers"),
-        where(
-          "fromBranch",
-          "==",
-          selectedBranch
-        )
-      )
-    );
-
-    const toSnap = await getDocs(
-      query(
-        collection(db, "transfers"),
-        where(
-          "toBranch",
-          "==",
-          selectedBranch
-        )
-      )
-    );
-
-    const allTransfers = [
-
-      ...fromSnap.docs.map(doc => ({
-        id: doc.id,
-        ...doc.data()
-      })),
-
-      ...toSnap.docs.map(doc => ({
-        id: doc.id,
-        ...doc.data()
-      }))
+  const transferQueries = chunks.flatMap((ids) => {
+    if (ids === null) return [collection(db, "transfers")];
+    const operator = ids.length === 1 ? "==" : "in";
+    const value = ids.length === 1 ? ids[0] : ids;
+    return [
+      query(collection(db, "transfers"), where("fromBranch", operator, value)),
+      query(collection(db, "transfers"), where("toBranch", operator, value)),
     ];
+  });
 
-    // إزالة التكرار
-    const uniqueTransfers = Array.from(
-      new Map(
-        allTransfers.map(item => [
-          item.id,
-          item
-        ])
-      ).values()
-    );
+  Promise.all([
+    Promise.all(transferQueries.map((transferQuery) => getDocs(transferQuery))),
+    getBranchScopedCollection({ collectionRef: collection(db, "adjustments"), user, selectedBranch: branchToUse }),
+  ]).then(([transferSnapshots, adjustmentRows]) => {
+    if (!active) return;
+    const uniqueTransfers = new Map();
+    transferSnapshots.forEach((snapshot) => snapshot.docs.forEach((transferDoc) => {
+      uniqueTransfers.set(transferDoc.id, { id: transferDoc.id, ...transferDoc.data() });
+    }));
+    setTransfers([...uniqueTransfers.values()]);
+    setAdjustments(adjustmentRows);
+  }).catch((error) => {
+    console.error("Inventory transfer/adjustment load failed", error);
+    if (active) { setTransfers([]); setAdjustments([]); }
+  });
 
-    setTransfers(uniqueTransfers);
-
-  } catch (err) {
-
-    console.error(err);
-
-  }
-};
-
-  const fetchAdjustments = async () => {
-    const snap = await getDocs(
-
-  query(
-    collection(db, "adjustments"),
-
-    where(
-      "branchId",
-      "==",
-      selectedBranch
-    )
-  )
-
-);
-    setAdjustments(snap.docs.map(d => ({ id: d.id, ...d.data() })));
-  };
-
-  fetchTransfers();
-  fetchAdjustments();
-}, [selectedBranch]);
+  return () => { active = false; };
+}, [branchToUse, user?.uid, user?.role, user?.branchIds]);
 useEffect(() => {
   getDocs(collection(db, "products")).then((snap) => {
     const data = snap.docs.map(doc => ({
@@ -569,7 +539,7 @@ stockData.forEach((s) => {
       ? t.createdAt.toDate()
       : new Date(t.createdAt);
 
-    const currentBranch = selectedBranch;
+    const currentBranch = branchToUse;
 
     if (!currentBranch) return;
 
@@ -618,7 +588,7 @@ stockData.forEach((s) => {
   });
   return map;
 
-}, [stockData, transfers, adjustments, selectedMonth, selectedBranch]);
+}, [stockData, transfers, adjustments, selectedMonth, branchToUse]);
 
 
 

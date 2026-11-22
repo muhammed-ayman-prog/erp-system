@@ -4,6 +4,13 @@ import { theme } from "../../../../theme";
 import { useTranslate } from "../../../../useTranslate";
 
 import UndoButton from "./UndoButton";
+import usePurchaseStockDetails from "../hooks/usePurchaseStockDetails";
+
+const quantityIsAvailable = (value) =>
+  value !== null &&
+  value !== undefined &&
+  value !== "" &&
+  Number.isFinite(Number(value));
 
 
 export default function PurchaseDetails({
@@ -11,7 +18,13 @@ export default function PurchaseDetails({
   productsMap = {},
 }) {
 
-  const { t } = useTranslate();
+  const { t, lang } = useTranslate();
+  const {
+    movements,
+    loading: movementsLoading,
+    error: movementsError,
+    unavailable: movementsUnavailable,
+  } = usePurchaseStockDetails(purchase?.id, purchase?.branchId);
 
   const items =
     purchase?.items || [];
@@ -41,6 +54,7 @@ export default function PurchaseDetails({
 
     return (
       productsMap[productId]?.name ||
+      items.find((item) => item.productId === productId)?.name ||
       productId ||
       "-"
     );
@@ -181,6 +195,45 @@ export default function PurchaseDetails({
 
 
       {/* Summary */}
+
+      <section style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+        <div style={{ fontWeight: 800, fontSize: 16, color: theme.colors.text }}>
+          {t("purchaseMovement.stockMovements")}
+        </div>
+        {movementsLoading && <div>{t("common.loading")}</div>}
+        {movementsError && <div role="alert">{t("purchaseMovement.timelineError")}</div>}
+        {!movementsLoading && !movementsError &&
+          (movementsUnavailable || movements.length === 0) && (
+          <div style={{ color: theme.colors.textSecondary }}>
+            {t("purchaseMovement.movementDetailsUnavailable")}
+          </div>
+        )}
+        {movements.map((movement) => {
+          const isUndo = movement.type !== "purchase";
+          const before = movement.before ?? t("purchaseMovement.unavailable");
+          const after = movement.after ?? t("purchaseMovement.unavailable");
+          const quantity = Number(movement.quantity);
+          const createdAt = movement.createdAt?.toDate?.() ||
+            (movement.createdAt?.seconds ? new Date(movement.createdAt.seconds * 1000) : null);
+          return (
+            <div key={movement.id} style={{ border: `1px solid ${theme.colors.border}`, borderRadius: 10, padding: 12 }}>
+              <div>{productsMap[movement.productId]?.name || movement.productName || movement.productId || t("purchaseMovement.unavailable")}</div>
+              <div>{t(isUndo ? "purchaseMovement.undoMovement" : "purchaseMovement.purchaseMovement")} · {movement.branchName || movement.branchId || t("purchaseMovement.unavailable")}</div>
+              <div>{t("common.date")}: {createdAt ? createdAt.toLocaleString(lang === "ar" ? "ar-EG" : "en-US") : t("purchaseMovement.unavailable")}</div>
+              <div>{t("common.quantity")}: {quantityIsAvailable(movement.quantity) ? `${isUndo ? "−" : "+"}${Math.abs(quantity)}` : t("purchaseMovement.unavailable")}</div>
+              <div>{t("purchaseMovement.beforeQuantity")}: {before} · {t("purchaseMovement.afterQuantity")}: {after}</div>
+              <div>{t("common.user")}: {movement.userName || movement.userId || t("purchaseMovement.unavailable")}</div>
+            </div>
+          );
+        })}
+        {purchase.undone && !movements.some((movement) =>
+          movement.type === "undo_purchase" || movement.type === "purchase_undo"
+        ) && (
+          <div style={{ color: theme.colors.textSecondary }}>
+            {t("purchaseMovement.undoDetailsUnavailable")}
+          </div>
+        )}
+      </section>
 
       <div
         style={{

@@ -1,8 +1,106 @@
 const { onCall, HttpsError } = require("firebase-functions/v2/https");
 const admin = require("firebase-admin");
 const { withLog } = require("./utils/withLog");
+const { getCurrentUser } = require("./utils/getCurrentUser");
 const branches = require("./branches");
 admin.initializeApp();
+
+const getAuthorizedExpenseRecord = async (request, collectionName, id) => {
+  if (!request.auth?.uid) {
+    throw new HttpsError("unauthenticated", "Login first");
+  }
+
+  const caller = await getCurrentUser(request.auth.uid);
+  if (!caller || caller.status !== "active") {
+    throw new HttpsError("permission-denied", "Active user required");
+  }
+
+  if (caller.role !== "owner" && caller.role !== "supervisor") {
+    throw new HttpsError("permission-denied", "You cannot edit this record");
+  }
+
+  if (typeof id !== "string" || !id.trim()) {
+    throw new HttpsError("invalid-argument", "Record ID is required");
+  }
+
+  const db = admin.firestore();
+  const recordRef = db.collection(collectionName).doc(id);
+  const recordSnap = await recordRef.get();
+
+  if (!recordSnap.exists) {
+    throw new HttpsError("not-found", "Record not found");
+  }
+
+  const record = recordSnap.data();
+  const branchId = record?.branchId;
+  if (
+  typeof branchId !== "string" ||
+  !branchId.trim() ||
+  branchId !== branchId.trim() ||
+  branchId === "all" ||
+  branchId === "__all_assigned__"
+) {
+  throw new HttpsError(
+    "failed-precondition",
+    "Record has invalid branch data"
+  );
+}
+
+  if (
+    caller.role === "supervisor" &&
+    (!Array.isArray(caller.branchIds) || !caller.branchIds.includes(branchId))
+  ) {
+    throw new HttpsError("permission-denied", "You cannot edit records in this branch");
+  }
+
+  const branchSnap = await db.collection("branches").doc(branchId).get();
+  if (!branchSnap.exists) {
+    throw new HttpsError(
+      "failed-precondition",
+      "Record branch does not exist"
+    );
+  }
+
+  return { recordRef, recordSnap, record, branchId, branchSnap };
+};
+
+const getEmployeeForBranchRecord = (branchSnap, employeeId) => {
+  if (typeof employeeId !== "string" || !employeeId.trim()) {
+    throw new HttpsError("invalid-argument", "Employee is required");
+  }
+
+  const employees = branchSnap.data()?.employees;
+  if (!Array.isArray(employees)) {
+    throw new HttpsError(
+      "failed-precondition",
+      "Branch employee data is unavailable"
+    );
+  }
+
+  const employee = employees.find(
+    (entry) => entry && String(entry.id || "") === employeeId
+  );
+  if (!employee || typeof employee.name !== "string" || !employee.name.trim()) {
+    throw new HttpsError(
+      "failed-precondition",
+      "Employee is not registered in this record's branch"
+    );
+  }
+
+  return { id: employeeId, name: employee.name.trim() };
+};
+
+const validateConcreteBranchId = (branchId) => {
+  if (
+    typeof branchId !== "string" ||
+    !branchId.trim() ||
+    branchId !== branchId.trim() ||
+    branchId === "all" ||
+    branchId === "__all_assigned__"
+  ) {
+    throw new HttpsError("invalid-argument", "A specific branch is required");
+  }
+};
 
 const validateBusinessDate = (value) => {
   if (
@@ -600,32 +698,13 @@ exports.updateExpense = onCall(
       severity: "warning",
     },
     async (request) => {
-
+      const { id, amount, note, category, businessDate } = request.data || {};
       const {
-  id,
-  amount,
-  note,
-  category,
-  businessDate,
-} = request.data;
-
-      const expenseRef = admin
-        .firestore()
-        .collection("expenses")
-        .doc(id);
-
-      const snap =
-        await expenseRef.get();
-
-      if (!snap.exists) {
-        throw new HttpsError(
-          "not-found",
-          "Expense not found"
-        );
-      }
-
-      const before =
-        snap.data();
+        recordRef: expenseRef,
+        record: before,
+        branchId,
+        branchSnap,
+      } = await getAuthorizedExpenseRecord(request, "expenses", id);
       const updateData = {
   amount: Number(amount),
   note: note || "",
@@ -645,18 +724,10 @@ const updatedBusinessDate =
   updateData.businessDate || before.businessDate || originalBusinessDate;
       await expenseRef.update(updateData);
 
-      const branchSnap =
-        await admin
-          .firestore()
-          .collection("branches")
-          .doc(before.branchId)
-          .get();
-
       return {
         success: true,
 
-        branchId:
-          before.branchId,
+        branchId,
 
         branchName:
           branchSnap.exists
@@ -864,37 +935,23 @@ exports.updateLoan = onCall(
       severity: "warning",
     },
     async (request) => {
-
-    const {
-  id,
-  employeeId,
-  employeeName,
-  amount,
-  note,
-  businessDate,
-} = request.data;
-
-      const ref =
-        admin
-          .firestore()
-          .collection("loans")
-          .doc(id);
-
-      const snap =
-        await ref.get();
-
-      if (!snap.exists) {
-        throw new HttpsError(
-          "not-found",
-          "Loan not found"
-        );
-      }
-
-      const before =
-        snap.data();
+      const {
+        id,
+        employeeId,
+        amount,
+        note,
+        businessDate,
+      } = request.data || {};
+      const {
+        recordRef: ref,
+        record: before,
+        branchId,
+        branchSnap,
+      } = await getAuthorizedExpenseRecord(request, "loans", id);
+      const validatedEmployee = getEmployeeForBranchRecord(branchSnap, employeeId);
       const updateData = {
-  employeeId,
-  employeeName,
+  employeeId: validatedEmployee.id,
+  employeeName: validatedEmployee.name,
   amount: Number(amount),
   note: note || "",
 };
@@ -913,18 +970,10 @@ const updatedBusinessDate =
   updateData.businessDate || before.businessDate || originalBusinessDate;
 await ref.update(updateData);
 
-      const branchSnap =
-        await admin
-          .firestore()
-          .collection("branches")
-          .doc(before.branchId)
-          .get();
-
       return {
         success: true,
 
-        branchId:
-          before.branchId,
+        branchId,
 
         branchName:
           branchSnap.exists
@@ -934,7 +983,7 @@ await ref.update(updateData);
         targetId: id,
 
         targetName:
-          employeeName,
+          validatedEmployee.name,
 
         before: {
   ...before,
@@ -942,16 +991,16 @@ await ref.update(updateData);
 },
 
 after: {
-  employeeId,
-  employeeName,
+  employeeId: validatedEmployee.id,
+  employeeName: validatedEmployee.name,
   amount: Number(amount),
   note: note || "",
   businessDate: updatedBusinessDate,
 },
 
         logDetails: {
-  employeeId,
-  employee: employeeName,
+  employeeId: validatedEmployee.id,
+  employee: validatedEmployee.name,
   amount: Number(amount),
   note: note || "",
   businessDate: updatedBusinessDate,
@@ -1054,31 +1103,21 @@ exports.updateBonus = onCall(
       const {
         id,
         employeeId,
-        employeeName,
         amount,
         note,
         businessDate,
-      } = request.data;
-
-      const ref = admin
-        .firestore()
-        .collection("bonuses")
-        .doc(id);
-
-      const snap = await ref.get();
-
-      if (!snap.exists) {
-        throw new HttpsError(
-          "not-found",
-          "Bonus not found"
-        );
-      }
-
-      const before = snap.data();
+      } = request.data || {};
+      const {
+        recordRef: ref,
+        record: before,
+        branchId,
+        branchSnap,
+      } = await getAuthorizedExpenseRecord(request, "bonuses", id);
+      const validatedEmployee = getEmployeeForBranchRecord(branchSnap, employeeId);
 
       const updateData = {
-        employeeId,
-        employeeName,
+        employeeId: validatedEmployee.id,
+        employeeName: validatedEmployee.name,
         amount: Number(amount),
         note: note || "",
       };
@@ -1100,16 +1139,10 @@ exports.updateBonus = onCall(
 
       await ref.update(updateData);
 
-      const branchSnap = await admin
-        .firestore()
-        .collection("branches")
-        .doc(before.branchId)
-        .get();
-
       return {
         success: true,
 
-        branchId: before.branchId,
+        branchId,
 
         branchName: branchSnap.exists
           ? branchSnap.data().name
@@ -1117,7 +1150,7 @@ exports.updateBonus = onCall(
 
         targetId: id,
 
-        targetName: employeeName,
+        targetName: validatedEmployee.name,
 
         before: {
           ...before,
@@ -1125,16 +1158,16 @@ exports.updateBonus = onCall(
         },
 
         after: {
-          employeeId,
-          employeeName,
+          employeeId: validatedEmployee.id,
+          employeeName: validatedEmployee.name,
           amount: Number(amount),
           note: note || "",
           businessDate: updatedBusinessDate,
         },
 
         logDetails: {
-          employeeId,
-          employee: employeeName,
+          employeeId: validatedEmployee.id,
+          employee: validatedEmployee.name,
           amount: Number(amount),
           note: note || "",
           businessDate: updatedBusinessDate,
@@ -1163,13 +1196,7 @@ exports.createDailyClosing = onCall(
 
       const data = request.data || {};
       const { branchId, businessDate } = data;
-
-      if (!branchId) {
-        throw new HttpsError(
-          "invalid-argument",
-          "Branch is required"
-        );
-      }
+      validateConcreteBranchId(branchId);
 
       const validBusinessDate =
         validateBusinessDate(businessDate);
@@ -1494,9 +1521,7 @@ exports.reopenDailyClosing = onCall(
       }
 
       const { branchId, businessDate } = request.data || {};
-      if (!branchId) {
-        throw new HttpsError("invalid-argument", "Branch is required");
-      }
+      validateConcreteBranchId(branchId);
 
       const validBusinessDate = validateBusinessDate(businessDate);
       const storedBusinessDate = toStoredBusinessDateKey(validBusinessDate);
@@ -1583,7 +1608,13 @@ exports.archiveBranch =
 
 exports.restoreBranch =
   branches.restoreBranch;
-  const purchases = require("./purchases");
+const purchases = require("./purchases");
 
 exports.createPurchase =
   purchases.createPurchase;
+
+// Waste
+const waste = require("./waste");
+
+exports.updateWaste =
+  waste.updateWaste;

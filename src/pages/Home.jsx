@@ -30,11 +30,12 @@ import {
   X,
 } from "lucide-react";
 
-import { collection, onSnapshot, query, where } from "firebase/firestore";
+import { collection, where } from "firebase/firestore";
 import { db } from "../firebase";
 import { useAuth } from "../store/useAuth";
 import { useApp } from "../store/useApp";
-import { getBranchNames } from "../constants/branches";
+import { getBranchNames, subscribeBranchScopedCollection } from "../constants/branches";
+import { getEffectiveBranchId } from "../utils/branchAccess";
 import { useTranslate } from "../useTranslate";
 import { hasPermission } from "../utils/permissions";
 import { PERMISSIONS } from "../constants/permissions";
@@ -90,7 +91,7 @@ export default function Home() {
 
     const loadBranches = async () => {
       try {
-        const result = await getBranchNames();
+        const result = await getBranchNames(user);
         if (active) setBranchNames(result || {});
       } catch (error) {
         console.error("Home: failed to load branches", error);
@@ -101,13 +102,9 @@ export default function Home() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [user]);
 
-  const effectiveBranch = isOwner
-    ? selectedBranch
-    : selectedBranch && selectedBranch !== "all"
-      ? selectedBranch
-      : user?.branchIds?.[0];
+  const effectiveBranch = getEffectiveBranchId(user, selectedBranch);
 
   useEffect(() => {
     if (!user || !hasPermission(user, PERMISSIONS.SALES_VIEW) || !effectiveBranch) {
@@ -125,28 +122,16 @@ export default function Home() {
     const todayEnd = new Date(now);
     todayEnd.setHours(23, 59, 59, 999);
 
-    const salesQuery =
-      isOwner && effectiveBranch === "all"
-        ? query(
-            collection(db, "sales"),
-            where("createdAt", ">=", todayStart),
-            where("createdAt", "<=", todayEnd)
-          )
-        : query(
-            collection(db, "sales"),
-            where("branchId", "==", effectiveBranch),
-            where("createdAt", ">=", todayStart),
-            where("createdAt", "<=", todayEnd)
-          );
-
-    const unsubscribe = onSnapshot(
-      salesQuery,
-      (snapshot) => {
+    const unsubscribe = subscribeBranchScopedCollection({
+      collectionRef: collection(db, "sales"),
+      user,
+      selectedBranch: effectiveBranch,
+      constraints: [where("createdAt", ">=", todayStart), where("createdAt", "<=", todayEnd)],
+      onData: (sales) => {
         let salesTotal = 0;
         let orderCount = 0;
 
-        snapshot.docs.forEach((saleDoc) => {
-          const sale = saleDoc.data();
+        sales.forEach((sale) => {
           const status = String(sale.status || "").toLowerCase();
           if (status === "cancelled" || status === "canceled") return;
 
@@ -158,13 +143,13 @@ export default function Home() {
         setTodayOrders(orderCount);
         setSalesLoading(false);
       },
-      (error) => {
+      onError: (error) => {
         console.error("Home: today's sales listener failed", error);
         setTodaySales(0);
         setTodayOrders(0);
         setSalesLoading(false);
-      }
-    );
+      },
+    });
 
     return () => unsubscribe();
   }, [user, effectiveBranch, isOwner]);
@@ -295,7 +280,7 @@ export default function Home() {
             path: "/waste",
             icon: Trash2,
             color: "#B87354",
-            permission: PERMISSIONS.INVENTORY_ADJUST,
+            permission: PERMISSIONS.WASTE_VIEW,
           },
           {
             id: "pricing",

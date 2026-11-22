@@ -31,6 +31,7 @@ export async function undoPurchaseService(
       const inventoryRefs = [];
 
       const inventorySnapshots = [];
+      const movementValues = [];
 
 
       // ==========================
@@ -116,18 +117,17 @@ export async function undoPurchaseService(
               );
 
 
+            const after = Math.max(
+              0,
+              current - Number(entry.item.quantity || 0)
+            );
+            movementValues[index] = { before: current, after };
+
             transaction.update(
               entry.ref,
               {
 
-                quantity:
-                  Math.max(
-                    0,
-                    current -
-                    Number(
-                      entry.item.quantity || 0
-                    )
-                  ),
+                quantity: after,
 
                 updatedAt:
                   serverTimestamp(),
@@ -147,7 +147,7 @@ export async function undoPurchaseService(
       // ==========================
 
       for (
-        const item of purchase.items || []
+        const [index, item] of (purchase.items || []).entries()
       ) {
 
 
@@ -195,6 +195,9 @@ export async function undoPurchaseService(
             type:
               "purchase_undo",
 
+            referenceId:
+              purchase.id,
+
 
             createdAt:
               serverTimestamp(),
@@ -208,6 +211,8 @@ export async function undoPurchaseService(
               user?.name ||
               user?.displayName ||
               "",
+
+            ...(movementValues[index] || {}),
 
           }
         );

@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useLayoutEffect } from "react";
 import Topbar from "./Topbar";
 import {
   Outlet,
@@ -12,11 +12,8 @@ import {
 } from "framer-motion";
 import { useAuth } from "../store/useAuth";
 import { useApp } from "../store/useApp";
-import {
-  collection,
-  onSnapshot
-} from "firebase/firestore";
-import { db } from "../firebase";
+import { subscribeBranches } from "../constants/branches";
+import { getEffectiveBranchId } from "../utils/branchAccess";
 import { theme } from "../theme";
 import { useTranslate } from "../useTranslate";
 import {
@@ -53,25 +50,34 @@ export default function Layout() {
   }, []);
 
   useEffect(() => {
-  const unsubscribe = onSnapshot(
-  collection(db, "branches"),
-  (snap) => {
+    const unsubscribe = subscribeBranches(
+      user,
+      (data) => {
+        setBranches(
+          data
+            .filter((branch) => branch.isArchived !== true)
+            .sort((a, b) => (a.name || "").localeCompare(b.name || ""))
+        );
+      },
+      (error) => {
+        console.error("Layout: failed to load authorized branches", {
+          uid: user?.uid,
+          role: user?.role,
+          error,
+        });
+      }
+    );
 
-    const data = snap.docs
-      .map(doc => ({
-        id: doc.id,
-        ...doc.data()
-      }))
-      .filter(branch => branch.isArchived !== true)
-      .sort((a, b) => a.name.localeCompare(b.name));
+    return () => unsubscribe();
+  }, [user]);
 
-    setBranches(data);
-
-  }
-);
-
-  return () => unsubscribe();
-}, []);
+  useLayoutEffect(() => {
+    if (!user || user.role === "owner") return;
+    const effectiveBranch = getEffectiveBranchId(user, selectedBranch);
+    if (selectedBranch !== effectiveBranch) {
+      setSelectedBranch(effectiveBranch);
+    }
+  }, [user, selectedBranch, setSelectedBranch]);
 
   // 🔥 MENU
  

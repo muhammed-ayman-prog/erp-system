@@ -1,15 +1,12 @@
 import { useState, useEffect } from "react";
 import {
   collection,
-  onSnapshot,
-  query,
-  where,
-  orderBy,
 } from "firebase/firestore";
 
 import toast from "react-hot-toast";
 
 import { db } from "../../../firebase";
+import { subscribeBranchScopedCollection } from "../../../constants/branches";
 
 import {
   createExpenseService,
@@ -21,8 +18,10 @@ import {
   getRecordBusinessDate,
 } from "../utils/businessDate";
 
-export default function useExpenses({ branchId, role, t }) {
+export default function useExpenses({ branchId, writeBranchId = branchId, role, user, t }) {
   const [expenses, setExpenses] = useState([]);
+  const [loadingExpenses, setLoadingExpenses] = useState(true);
+  const [expensesError, setExpensesError] = useState(null);
 
   const [amount, setAmount] = useState("");
   const [note, setNote] = useState("");
@@ -48,56 +47,37 @@ export default function useExpenses({ branchId, role, t }) {
   // =========================================
 
 useEffect(() => {
-  if (!branchId) {
-    setExpenses([]);
-    return;
+  let active = true;
+  setExpenses([]);
+  setLoadingExpenses(true);
+  setExpensesError(null);
+  if (!user || !branchId) {
+    setLoadingExpenses(false);
+    return undefined;
   }
 
-  console.log("EXPENSES QUERY:", {
-    branchId,
-    role,
-    isOwner: role === "owner",
+  const unsubscribe = subscribeBranchScopedCollection({
+    collectionRef: collection(db, "expenses"),
+    user,
+    selectedBranch: branchId,
+    orderByField: "createdAt",
+    onData: (rows) => {
+      if (!active) return;
+      setExpenses(rows);
+      setLoadingExpenses(false);
+    },
+    onError: (error) => {
+      if (!active) return;
+      console.error("EXPENSES SNAPSHOT ERROR:", error);
+      setExpensesError(error);
+      setExpenses([]);
+      setLoadingExpenses(false);
+      toast.error(t("common.error"));
+    },
   });
 
-  const expensesQuery =
-    role === "owner" && branchId === "all"
-      ? query(
-          collection(db, "expenses"),
-          orderBy("createdAt", "desc")
-        )
-      : query(
-          collection(db, "expenses"),
-          where("branchId", "==", branchId),
-          orderBy("createdAt", "desc")
-        );
-
-  const unsubscribe = onSnapshot(
-    expensesQuery,
-    (snap) => {
-      const rows = snap.docs.map((item) => ({
-        id: item.id,
-        ...item.data(),
-      }));
-
-      console.log("EXPENSES SNAPSHOT:", {
-        count: rows.length,
-        branchId,
-      });
-
-      setExpenses(rows);
-    },
-    (error) => {
-      console.error("EXPENSES SNAPSHOT ERROR:", {
-        code: error.code,
-        message: error.message,
-      });
-
-      toast.error("حدث خطأ أثناء تحميل المصروفات");
-    }
-  );
-
-  return () => unsubscribe();
-}, [branchId, role]);
+  return () => { active = false; unsubscribe(); };
+}, [branchId, role, user, t]);
 
   // =========================================
   // SAVED CATEGORIES
@@ -132,7 +112,7 @@ useEffect(() => {
   const handleAddExpense = async () => {
     if (isAddingExpense) return;
 
-    if (!branchId || branchId === "all") {
+    if (!writeBranchId || writeBranchId === "all" || writeBranchId === "__all_assigned__") {
       toast.error("اختر فرع محدد أولًا");
       return;
     }
@@ -168,7 +148,7 @@ useEffect(() => {
         amount: Number(amount),
         note,
         category: finalCategory,
-        branchId,
+        branchId: writeBranchId,
         businessDate,
       });
 
@@ -176,7 +156,7 @@ useEffect(() => {
         amount: Number(amount),
         note,
         category: finalCategory,
-        branchId,
+        branchId: writeBranchId,
         businessDate,
       });
 
@@ -307,6 +287,8 @@ useEffect(() => {
 
     return {
     expenses,
+    loadingExpenses,
+    expensesError,
 
     amount,
     setAmount,

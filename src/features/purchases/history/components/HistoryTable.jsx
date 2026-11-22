@@ -11,6 +11,7 @@ import PurchaseDetails from "./PurchaseDetails";
 
 export default function HistoryTable({
   purchases,
+  productsMap,
   openId,
   setOpenId,
 }) {
@@ -21,27 +22,7 @@ export default function HistoryTable({
 
 
   if (!purchases.length) {
-    return (
-      <div
-        style={{
-          background: theme.colors.card,
-
-          border:
-            `1px solid ${theme.colors.border}`,
-
-          borderRadius: 16,
-
-          padding: 30,
-
-          textAlign: "center",
-
-          color:
-            theme.colors.textSecondary,
-        }}
-      >
-        {t("common.noData")}
-      </div>
-    );
+    return null;
   }
 
 
@@ -411,7 +392,7 @@ export default function HistoryTable({
 
                     <PurchaseDetails
                       purchase={purchase}
-                      productsMap={{}}
+                      productsMap={productsMap}
                     />
 
                   </div>
