@@ -96,6 +96,8 @@ export default function useExecutiveDashboardData() {
       const canViewSales = hasPermission(user, PERMISSIONS.SALES_VIEW);
       const canViewExpenses = hasPermission(user, PERMISSIONS.EXPENSES_VIEW);
       const canViewInventory = hasPermission(user, PERMISSIONS.INVENTORY_VIEW);
+      const canViewWaste = hasPermission(user, PERMISSIONS.WASTE_VIEW);
+      const canViewStockMovements = canViewInventory || canViewWaste;
       const canViewTargets = hasPermission(user, PERMISSIONS.TARGETS_VIEW);
       const canViewClosings = ["owner", "supervisor", "branch_manager"].includes(user.role);
 
@@ -105,7 +107,8 @@ export default function useExecutiveDashboardData() {
       const scopedCollectionNames = [
         ...(canViewSales ? ["sales", "returns"] : []),
         ...(canViewExpenses ? ["expenses", "loans", "bonuses"] : []),
-        ...(canViewInventory ? ["purchases", "stock", "inventory"] : []),
+        ...(canViewInventory ? ["purchases", "inventory"] : []),
+        ...(canViewStockMovements ? ["stock"] : []),
         ...(canViewTargets && user.role !== "sales" ? ["monthlyTargets", "monthlyEmployeeTargets"] : []),
         ...(canViewClosings ? ["dailyClosings"] : []),
       ];
@@ -146,7 +149,7 @@ export default function useExecutiveDashboardData() {
             }
           })(),
         ] : []),
-        ...(canViewInventory ? [
+        ...(canViewInventory || canViewWaste ? [
           (async () => {
             try {
               const snapshot = await getDocs(collection(db, "products"));

@@ -16,13 +16,17 @@ import {
   CircleCheck,
   Clock3,
   FileBarChart2,
+  Gift,
+  HandCoins,
   Package,
   PackageSearch,
   Percent,
+  Receipt,
   RefreshCw,
   RotateCcw,
   Target,
   TrendingUp,
+  Trash2,
   Users,
   Wallet,
   Warehouse,
@@ -44,7 +48,7 @@ import useTransferRequests from "../features/operations/hooks/useTransferRequest
 import useIsMobile from "../hooks/useIsMobile";
 import { PERMISSIONS } from "../constants/permissions";
 import { hasPermission } from "../utils/permissions";
-import { buildReportsModel, cairoDateKey, recordDateKey } from "../features/reports/utils/reportAnalytics";
+import { buildReportsModel, cairoDateKey, dateInRange, recordDateKey } from "../features/reports/utils/reportAnalytics";
 import AppButton from "../components/ui/AppButton";
 import AppBadge from "../components/ui/AppBadge";
 import AppCard from "../components/ui/AppCard";
@@ -301,6 +305,165 @@ function buildDiscountSummary(sales) {
   };
 }
 
+function buildWasteInsights(wasteRows, products, branches) {
+  const productsById = new Map((products || []).map((product) => [product.id, product]));
+  const branchesById = new Map((branches || []).map((branch) => [branch.id, branch.name]));
+  const productsByKey = new Map();
+  const branchesByIdTotals = new Map();
+  const reasons = new Map();
+  const operations = new Set();
+  let oilQuantity = 0;
+  let pieceQuantity = 0;
+
+  (wasteRows || []).forEach((movement) => {
+    const quantity = Math.max(0, Number(movement.quantity) || 0);
+    if (!movement.productId || quantity <= 0) return;
+
+    const product = productsById.get(movement.productId) || {};
+    const movementProductType = String(movement.productType || "").toUpperCase();
+    const storedProductType = String(product.type || product.productType || "").toLowerCase();
+    const isOil = movementProductType === "RAW_OIL" || storedProductType === "oil";
+    const unit = isOil ? "ML" : "PCS";
+    const productName = movement.productName || product.name || product.productName || movement.productId;
+    const productKey = `${unit}:${movement.productId}`;
+    const productRow = productsByKey.get(productKey) || {
+      productId: movement.productId,
+      name: productName,
+      quantity: 0,
+      unit,
+      entries: 0,
+    };
+    productRow.quantity += quantity;
+    productRow.entries += 1;
+    productsByKey.set(productKey, productRow);
+
+    if (unit === "ML") oilQuantity += quantity;
+    else pieceQuantity += quantity;
+
+    const operationKey = movement.wasteOperationId || `legacy:${movement.id}`;
+    operations.add(operationKey);
+
+    const branchId = movement.branchId || "unknown";
+    const branchRow = branchesByIdTotals.get(branchId) || {
+      branchId,
+      branchName: branchesById.get(branchId) || movement.branchName || "—",
+      operations: new Set(),
+      oilQuantity: 0,
+      pieceQuantity: 0,
+      entries: 0,
+    };
+    branchRow.operations.add(operationKey);
+    branchRow.entries += 1;
+    if (unit === "ML") branchRow.oilQuantity += quantity;
+    else branchRow.pieceQuantity += quantity;
+    branchesByIdTotals.set(branchId, branchRow);
+
+    const reason = String(movement.wasteType || "unknown").toLowerCase();
+    reasons.set(reason, (reasons.get(reason) || 0) + 1);
+  });
+
+  const productRows = [...productsByKey.values()];
+  const branchRows = [...branchesByIdTotals.values()]
+    .map((row) => ({ ...row, operations: row.operations.size }))
+    .sort((a, b) => b.operations - a.operations || b.entries - a.entries);
+
+  return {
+    operationCount: operations.size,
+    entryCount: (wasteRows || []).filter((row) => Number(row.quantity) > 0).length,
+    oilQuantity,
+    pieceQuantity,
+    topOils: productRows.filter((row) => row.unit === "ML").sort((a, b) => b.quantity - a.quantity).slice(0, 5),
+    topItems: productRows.filter((row) => row.unit === "PCS").sort((a, b) => b.quantity - a.quantity).slice(0, 5),
+    branchRows: branchRows.slice(0, 5),
+    reasonRows: [...reasons.entries()].map(([key, count]) => ({ key, count })).sort((a, b) => b.count - a.count),
+  };
+}
+
+function buildFinancialInsights(records, branches) {
+  const branchNames = new Map((branches || []).map((branch) => [branch.id, branch.name]));
+  const expenses = records.expenses || [];
+  const loans = records.loans || [];
+  const bonuses = records.bonuses || [];
+  const categoryTotals = new Map();
+  const branchExpenseTotals = new Map();
+
+  expenses.forEach((expense) => {
+    const category = String(expense.category || "Other").trim() || "Other";
+    const categoryRow = categoryTotals.get(category) || { name: category, amount: 0, count: 0 };
+    categoryRow.amount += Number(expense.amount) || 0;
+    categoryRow.count += 1;
+    categoryTotals.set(category, categoryRow);
+
+    const branchId = expense.branchId || "unknown";
+    const branchRow = branchExpenseTotals.get(branchId) || {
+      id: branchId,
+      name: branchNames.get(branchId) || expense.branchName || "—",
+      amount: 0,
+      count: 0,
+    };
+    branchRow.amount += Number(expense.amount) || 0;
+    branchRow.count += 1;
+    branchExpenseTotals.set(branchId, branchRow);
+  });
+
+  const groupEmployeeAmounts = (rows) => {
+    const totals = new Map();
+    rows.forEach((row) => {
+      const employeeKey = row.employeeId || row.employeeName || "unknown";
+      const employee = totals.get(employeeKey) || {
+        id: employeeKey,
+        name: row.employeeName || "—",
+        amount: 0,
+        count: 0,
+      };
+      employee.amount += Number(row.amount) || 0;
+      employee.count += 1;
+      totals.set(employeeKey, employee);
+    });
+    return [...totals.values()].sort((a, b) => b.amount - a.amount).slice(0, 5);
+  };
+
+  const groupBranchAmounts = (rows) => {
+    const totals = new Map();
+    rows.forEach((row) => {
+      const branchId = row.branchId || "unknown";
+      const branch = totals.get(branchId) || {
+        id: branchId,
+        name: branchNames.get(branchId) || row.branchName || "—",
+        amount: 0,
+        count: 0,
+      };
+      branch.amount += Number(row.amount) || 0;
+      branch.count += 1;
+      totals.set(branchId, branch);
+    });
+    return [...totals.values()].sort((a, b) => b.amount - a.amount).slice(0, 5);
+  };
+
+  return {
+    expenses: {
+      amount: expenses.reduce((sum, row) => sum + (Number(row.amount) || 0), 0),
+      count: expenses.length,
+      categories: [...categoryTotals.values()].sort((a, b) => b.amount - a.amount).slice(0, 5),
+      branches: [...branchExpenseTotals.values()].sort((a, b) => b.amount - a.amount).slice(0, 4),
+    },
+    loans: {
+      amount: loans.reduce((sum, row) => sum + (Number(row.amount) || 0), 0),
+      count: loans.length,
+      employees: new Set(loans.map((row) => row.employeeId || row.employeeName).filter(Boolean)).size,
+      topEmployees: groupEmployeeAmounts(loans),
+      branches: groupBranchAmounts(loans),
+    },
+    bonuses: {
+      amount: bonuses.reduce((sum, row) => sum + (Number(row.amount) || 0), 0),
+      count: bonuses.length,
+      employees: new Set(bonuses.map((row) => row.employeeId || row.employeeName).filter(Boolean)).size,
+      topEmployees: groupEmployeeAmounts(bonuses),
+      branches: groupBranchAmounts(bonuses),
+    },
+  };
+}
+
 function buildReorderSuggestions(coverageRows, limit = 6) {
   return (coverageRows || [])
     .filter((row) => Number.isFinite(Number(row.coverageDays)) && Number(row.coverageDays) <= 14 && Number(row.averagePerDay) > 0)
@@ -404,6 +567,19 @@ function Dashboard() {
     () => buildReportsModel(dashboard.data, range),
     [dashboard.data, range]
   );
+  const previousExpenseAmount = useMemo(
+    () => (dashboard.data.expenses || [])
+      .filter((expense) => dateInRange(expense, model.previousRange, ["businessDate", "createdAt"]))
+      .reduce((sum, expense) => sum + (Number(expense.amount) || 0), 0),
+    [dashboard.data.expenses, model.previousRange]
+  );
+  const previousWasteRows = useMemo(
+    () => (dashboard.data.stock || []).filter((movement) =>
+      (String(movement.type || "").toLowerCase() === "waste" || String(movement.movementType || "").toUpperCase() === "WASTE")
+      && dateInRange(movement, model.previousRange, ["businessDate", "createdAt"])
+    ),
+    [dashboard.data.stock, model.previousRange]
+  );
   const inventoryRange = useMemo(() => getLastThirtyDaysRange(today), [today]);
   const inventoryModel = useMemo(
     () => buildReportsModel(dashboard.data, inventoryRange),
@@ -432,6 +608,10 @@ function Dashboard() {
       activity: buildActivity(activityModel, t),
       paymentSummary: buildPaymentSummary(model.records.sales, model.records.returns),
       discountSummary,
+      financialInsights: buildFinancialInsights(model.records, dashboard.data.branches),
+      wasteInsights: buildWasteInsights(model.records.waste, dashboard.data.products, dashboard.data.branches),
+      previousExpenseAmount,
+      previousWasteInsights: buildWasteInsights(previousWasteRows, dashboard.data.products, dashboard.data.branches),
       reorderSuggestions: buildReorderSuggestions(inventoryModel.coverageRows),
       branchComparisons: model.branchRows.map((branch) => {
         const discount = discountSummary.byBranch.get(branch.id) || { amount: 0, subtotal: 0 };
@@ -445,7 +625,7 @@ function Dashboard() {
         };
       }),
     };
-  }, [dashboard.data, inventoryModel, model, t]);
+  }, [dashboard.data, inventoryModel, model, previousExpenseAmount, previousWasteRows, t]);
 
   const hasTargetsPermission = hasPermission(user, PERMISSIONS.TARGETS_VIEW);
   const branchTargetsReliable = hasTargetsPermission
@@ -454,9 +634,14 @@ function Dashboard() {
   const employeeTargetsReliable = hasTargetsPermission
     && !sourceFailed("monthlyEmployeeTargets");
   const canSeeInventory = hasPermission(user, PERMISSIONS.INVENTORY_VIEW);
+  const canSeeWaste = hasPermission(user, PERMISSIONS.WASTE_VIEW);
   const canSeeExpenses = hasPermission(user, PERMISSIONS.EXPENSES_VIEW);
   const canSeeBranchOverview = hasPermission(user, PERMISSIONS.REPORTS_VIEW) && ["owner", "supervisor", "branch_manager"].includes(user?.role);
   const inventoryReliable = canSeeInventory && !sourceFailed("inventory") && !sourceFailed("products");
+  const wasteReliable = canSeeWaste && !sourceFailed("stock") && !sourceFailed("products");
+  const expensesReliable = canSeeExpenses && !sourceFailed("expenses");
+  const loansReliable = canSeeExpenses && !sourceFailed("loans");
+  const bonusesReliable = canSeeExpenses && !sourceFailed("bonuses");
   const closingsReliable = !sourceFailed("dailyClosings");
   const canSeeDailyClosings = canSeeBranchOverview;
   const targetBranches = currentModel.branches.filter((row) => Number(row.targetAmount) > 0);
@@ -531,7 +716,16 @@ function Dashboard() {
   const declineBranches = netSalesReliable
     ? currentModel.branches.filter((branch) => Number(branch.growth) <= -20)
     : [];
+  const wasteIncreaseCount = wasteReliable
+    ? Number(currentModel.wasteInsights.oilQuantity > 0 && currentModel.previousWasteInsights.oilQuantity > 0 && currentModel.wasteInsights.oilQuantity >= currentModel.previousWasteInsights.oilQuantity * 1.25)
+      + Number(currentModel.wasteInsights.pieceQuantity > 0 && currentModel.previousWasteInsights.pieceQuantity > 0 && currentModel.wasteInsights.pieceQuantity >= currentModel.previousWasteInsights.pieceQuantity * 1.25)
+    : 0;
+  const expenseIncreaseRate = expensesReliable && currentModel.previousExpenseAmount > 0
+    ? ((currentModel.financialInsights.expenses.amount - currentModel.previousExpenseAmount) / currentModel.previousExpenseAmount) * 100
+    : null;
   const operationalAlerts = [
+    ...(wasteIncreaseCount > 0 ? [{ key: "waste-increase", tone: "warning", count: wasteIncreaseCount, title: t("dashboard.executive.alertWasteIncrease"), detail: t("dashboard.executive.alertWasteIncreaseDetail"), to: "/waste" }] : []),
+    ...(expenseIncreaseRate !== null && expenseIncreaseRate >= 25 ? [{ key: "expense-increase", tone: "warning", count: 1, title: t("dashboard.executive.alertExpenseIncrease"), detail: `${formatNumber(expenseIncreaseRate, locale, 1)}%`, to: "/expenses" }] : []),
     ...(canSeeInventory && inventoryReliable && currentModel.inventoryHealth.out > 0 ? [{ key: "out", tone: "danger", count: currentModel.inventoryHealth.out, title: t("dashboard.executive.alertOutOfStock"), detail: t("dashboard.executive.alertOutOfStockDetail"), to: "/inventory" }] : []),
     ...(canSeeInventory && inventoryReliable && currentModel.inventoryHealth.low > 0 ? [{ key: "low", tone: "warning", count: currentModel.inventoryHealth.low, title: t("dashboard.executive.alertLowStock"), detail: t("dashboard.executive.alertLowStockDetail"), to: "/inventory" }] : []),
     ...(canSeeBranchOverview && declineBranches.length ? [{ key: "decline", tone: "warning", count: declineBranches.length, title: t("dashboard.executive.alertSalesDrop"), detail: declineBranches.slice(0, 2).map((branch) => branch.name).join("، "), to: hasTargetsPermission ? "/targets" : "/" }] : []),
@@ -652,6 +846,143 @@ function Dashboard() {
         <MetricCard icon={BarChart3} tone="primary" label={t("dashboard.executive.averageInvoice")} value={netSalesReliable ? formatMoney(currentModel.summary.averageInvoice, locale, currency) : "—"} note={t("dashboard.executive.averageInvoiceNote")} />
         {canSeeExpenses && <MetricCard icon={Wallet} tone="danger" label={t("dashboard.executive.expenses")} value={sourceFailed("expenses") ? "—" : formatMoney(currentModel.summary.expenses, locale, currency)} note={t("dashboard.executive.expensesNote")} />}
       </section>
+
+      {(canSeeWaste || canSeeExpenses) && (
+        <>
+          <SectionHeading icon={Receipt} title={t("dashboard.executive.operationsOverview")} description={t("dashboard.executive.operationsOverviewDescription")} />
+          <section className="aps-exec-operations-grid">
+            {canSeeWaste && (
+              <AppCard className="aps-exec-panel aps-exec-waste-panel" padding="lg">
+                <SectionHeading icon={Trash2} title={t("dashboard.executive.wasteOverview")} description={t("dashboard.executive.wasteOverviewDescription")} action={<Link to="/waste" className="aps-exec-inline-link">{t("dashboard.executive.openWaste")}</Link>} />
+                {wasteReliable ? (
+                  <>
+                    <div className="aps-exec-waste-summary">
+                      <div><span>{t("dashboard.executive.wasteOperations")}</span><strong>{formatNumber(currentModel.wasteInsights.operationCount, locale)}</strong></div>
+                      <div><span>{t("dashboard.executive.wasteOilQuantity")}</span><strong>{formatNumber(currentModel.wasteInsights.oilQuantity, locale, 1)} <small>ML</small></strong></div>
+                      <div><span>{t("dashboard.executive.wastePieceQuantity")}</span><strong>{formatNumber(currentModel.wasteInsights.pieceQuantity, locale, 1)} <small>PCS</small></strong></div>
+                    </div>
+                    {currentModel.wasteInsights.operationCount > 0 ? (
+                      <div className="aps-exec-waste-detail-grid">
+                        <div className="aps-exec-operation-list-block">
+                          <strong>{t("dashboard.executive.wasteTopOils")}</strong>
+                          {currentModel.wasteInsights.topOils.length ? currentModel.wasteInsights.topOils.map((row) => (
+                            <div className="aps-exec-operation-row" key={`oil:${row.productId}`}><span>{row.name}</span><b>{formatNumber(row.quantity, locale, 1)} ML</b></div>
+                          )) : <p className="aps-exec-operation-empty">{t("dashboard.executive.noWasteProducts")}</p>}
+                        </div>
+                        <div className="aps-exec-operation-list-block">
+                          <strong>{t("dashboard.executive.wasteTopItems")}</strong>
+                          {currentModel.wasteInsights.topItems.length ? currentModel.wasteInsights.topItems.map((row) => (
+                            <div className="aps-exec-operation-row" key={`item:${row.productId}`}><span>{row.name}</span><b>{formatNumber(row.quantity, locale, 1)} PCS</b></div>
+                          )) : <p className="aps-exec-operation-empty">{t("dashboard.executive.noWasteProducts")}</p>}
+                        </div>
+                        <div className="aps-exec-operation-list-block">
+                          <strong>{t("dashboard.executive.wasteByBranch")}</strong>
+                          {currentModel.wasteInsights.branchRows.length ? currentModel.wasteInsights.branchRows.map((row) => (
+                            <div className="aps-exec-operation-row is-stacked" key={row.branchId}>
+                              <span>{row.branchName}<small>{formatNumber(row.operations, locale)} {t("dashboard.executive.wasteOperationsShort")}</small></span>
+                              <b>{formatNumber(row.oilQuantity, locale, 1)} ML · {formatNumber(row.pieceQuantity, locale, 1)} PCS</b>
+                            </div>
+                          )) : <p className="aps-exec-operation-empty">{t("dashboard.executive.noWasteBranches")}</p>}
+                        </div>
+                        <div className="aps-exec-operation-list-block">
+                          <strong>{t("dashboard.executive.wasteByReason")}</strong>
+                          {currentModel.wasteInsights.reasonRows.length ? currentModel.wasteInsights.reasonRows.map((row) => (
+                            <div className="aps-exec-operation-row" key={row.key}><span>{row.key === "unknown" ? t("dashboard.executive.otherWasteReason") : t(`waste.types.${row.key}`)}</span><b>{formatNumber(row.count, locale)} {t("dashboard.executive.wasteEntriesShort")}</b></div>
+                          )) : <p className="aps-exec-operation-empty">{t("dashboard.executive.noWasteReasons")}</p>}
+                        </div>
+                      </div>
+                    ) : <EmptyState>{t("dashboard.executive.noWaste")}</EmptyState>}
+                    <p className="aps-exec-discount-note">{t("dashboard.executive.wasteQuantityNote")}</p>
+                  </>
+                ) : <EmptyState>{t("dashboard.executive.wasteDataUnavailable")}</EmptyState>}
+              </AppCard>
+            )}
+
+            {canSeeExpenses && (
+              <AppCard className="aps-exec-panel" padding="lg">
+                <SectionHeading icon={Receipt} title={t("dashboard.executive.expenseBreakdown")} description={t("dashboard.executive.expenseBreakdownDescription")} action={<Link to="/expenses" className="aps-exec-inline-link">{t("dashboard.executive.openExpenses")}</Link>} />
+                {expensesReliable ? (
+                  <>
+                    <div className="aps-exec-operation-total"><strong>{formatMoney(currentModel.financialInsights.expenses.amount, locale, currency)}</strong><span>{formatNumber(currentModel.financialInsights.expenses.count, locale)} {t("dashboard.executive.expenseTransactions")}</span></div>
+                    <div className="aps-exec-finance-pair aps-exec-operation-sublist">
+                      <div>
+                        <span>{t("dashboard.executive.expenseToSalesRatio")}</span>
+                        <strong>{netSalesReliable && currentModel.summary.netSales > 0 ? `${formatNumber((currentModel.financialInsights.expenses.amount / currentModel.summary.netSales) * 100, locale, 1)}%` : "—"}</strong>
+                        <small>{t("dashboard.executive.expenseToSalesNote")}</small>
+                      </div>
+                      <div>
+                        <span>{t("dashboard.executive.expensePeriodChange")}</span>
+                        <strong>{expenseIncreaseRate !== null ? `${expenseIncreaseRate > 0 ? "+" : ""}${formatNumber(expenseIncreaseRate, locale, 1)}%` : "—"}</strong>
+                        <small>{formatMoney(currentModel.previousExpenseAmount, locale, currency)} · {t("dashboard.executive.previousPeriod")}</small>
+                      </div>
+                    </div>
+                    <div className="aps-exec-operation-list-block">
+                      <strong>{t("dashboard.executive.topExpenseCategories")}</strong>
+                      {currentModel.financialInsights.expenses.categories.length ? currentModel.financialInsights.expenses.categories.map((row) => (
+                        <div className="aps-exec-operation-row" key={row.name}><span>{row.name}<small>{formatNumber(row.count, locale)} {t("dashboard.executive.transactionsShort")}</small></span><b>{formatMoney(row.amount, locale, currency)}</b></div>
+                      )) : <p className="aps-exec-operation-empty">{t("dashboard.executive.noExpenseCategories")}</p>}
+                    </div>
+                    <div className="aps-exec-operation-list-block aps-exec-operation-sublist">
+                      <strong>{t("dashboard.executive.expensesByBranch")}</strong>
+                      {currentModel.financialInsights.expenses.branches.length ? currentModel.financialInsights.expenses.branches.map((row) => (
+                        <div className="aps-exec-operation-row" key={row.name}><span>{row.name}</span><b>{formatMoney(row.amount, locale, currency)}</b></div>
+                      )) : <p className="aps-exec-operation-empty">{t("dashboard.executive.noExpenseCategories")}</p>}
+                    </div>
+                  </>
+                ) : <EmptyState>{t("dashboard.executive.expensesDataUnavailable")}</EmptyState>}
+              </AppCard>
+            )}
+
+            {canSeeExpenses && (
+              <AppCard className="aps-exec-panel" padding="lg">
+                <SectionHeading icon={HandCoins} title={t("dashboard.executive.loansOverview")} description={t("dashboard.executive.loansOverviewDescription")} />
+                {loansReliable ? (
+                  <>
+                    <div className="aps-exec-operation-total"><strong>{formatMoney(currentModel.financialInsights.loans.amount, locale, currency)}</strong><span>{formatNumber(currentModel.financialInsights.loans.count, locale)} {t("dashboard.executive.loanTransactions")} · {formatNumber(currentModel.financialInsights.loans.employees, locale)} {t("dashboard.executive.employeesShort")}</span></div>
+                    <div className="aps-exec-operation-list-block">
+                      <strong>{t("dashboard.executive.topLoanEmployees")}</strong>
+                      {currentModel.financialInsights.loans.topEmployees.length ? currentModel.financialInsights.loans.topEmployees.map((row) => (
+                        <div className="aps-exec-operation-row" key={row.id}><span>{row.name}<small>{formatNumber(row.count, locale)} {t("dashboard.executive.transactionsShort")}</small></span><b>{formatMoney(row.amount, locale, currency)}</b></div>
+                      )) : <p className="aps-exec-operation-empty">{t("dashboard.executive.noLoans")}</p>}
+                    </div>
+                    <div className="aps-exec-operation-list-block aps-exec-operation-sublist">
+                      <strong>{t("dashboard.executive.loansByBranch")}</strong>
+                      {currentModel.financialInsights.loans.branches.length ? currentModel.financialInsights.loans.branches.map((row) => (
+                        <div className="aps-exec-operation-row" key={row.id}><span>{row.name}<small>{formatNumber(row.count, locale)} {t("dashboard.executive.transactionsShort")}</small></span><b>{formatMoney(row.amount, locale, currency)}</b></div>
+                      )) : <p className="aps-exec-operation-empty">{t("dashboard.executive.noLoans")}</p>}
+                    </div>
+                    <p className="aps-exec-discount-note">{t("dashboard.executive.loanDataNote")}</p>
+                  </>
+                ) : <EmptyState>{t("dashboard.executive.loansDataUnavailable")}</EmptyState>}
+              </AppCard>
+            )}
+
+            {canSeeExpenses && (
+              <AppCard className="aps-exec-panel" padding="lg">
+                <SectionHeading icon={Gift} title={t("dashboard.executive.bonusesOverview")} description={t("dashboard.executive.bonusesOverviewDescription")} />
+                {bonusesReliable ? (
+                  <>
+                    <div className="aps-exec-operation-total"><strong>{formatMoney(currentModel.financialInsights.bonuses.amount, locale, currency)}</strong><span>{formatNumber(currentModel.financialInsights.bonuses.count, locale)} {t("dashboard.executive.bonusTransactions")} · {formatNumber(currentModel.financialInsights.bonuses.employees, locale)} {t("dashboard.executive.employeesShort")}</span></div>
+                    <div className="aps-exec-operation-list-block">
+                      <strong>{t("dashboard.executive.topBonusEmployees")}</strong>
+                      {currentModel.financialInsights.bonuses.topEmployees.length ? currentModel.financialInsights.bonuses.topEmployees.map((row) => (
+                        <div className="aps-exec-operation-row" key={row.id}><span>{row.name}<small>{formatNumber(row.count, locale)} {t("dashboard.executive.transactionsShort")}</small></span><b>{formatMoney(row.amount, locale, currency)}</b></div>
+                      )) : <p className="aps-exec-operation-empty">{t("dashboard.executive.noBonuses")}</p>}
+                    </div>
+                    <div className="aps-exec-operation-list-block aps-exec-operation-sublist">
+                      <strong>{t("dashboard.executive.bonusesByBranch")}</strong>
+                      {currentModel.financialInsights.bonuses.branches.length ? currentModel.financialInsights.bonuses.branches.map((row) => (
+                        <div className="aps-exec-operation-row" key={row.id}><span>{row.name}<small>{formatNumber(row.count, locale)} {t("dashboard.executive.transactionsShort")}</small></span><b>{formatMoney(row.amount, locale, currency)}</b></div>
+                      )) : <p className="aps-exec-operation-empty">{t("dashboard.executive.noBonuses")}</p>}
+                    </div>
+                    <p className="aps-exec-discount-note">{t("dashboard.executive.bonusDataNote")}</p>
+                  </>
+                ) : <EmptyState>{t("dashboard.executive.bonusesDataUnavailable")}</EmptyState>}
+              </AppCard>
+            )}
+          </section>
+        </>
+      )}
 
       <section className="aps-exec-insight-grid">
         <AppCard className="aps-exec-panel aps-exec-alerts-panel" padding="lg">
