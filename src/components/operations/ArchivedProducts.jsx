@@ -23,7 +23,7 @@ export default function ArchivedProducts({
           fontWeight: 700,
         }}
       >
-        ♻️ Archived Products
+         Archived Products
       </h3>
 
       {archivedProducts.length === 0 ? (
@@ -72,7 +72,7 @@ export default function ArchivedProducts({
                     style={{
                       marginTop: "4px",
                       fontSize: "13px",
-                      color: "#64748b",
+                      color: "var(--aps-brand-600)",
                     }}
                   >
                     {product.type}
@@ -87,7 +87,7 @@ export default function ArchivedProducts({
                     handleRestoreProduct(product)
                   }
                 >
-                  ♻️ Restore
+                   Restore
                 </AppButton>
               </div>
             </AppCard>

@@ -1,6 +1,6 @@
   import { db } from "../../firebase";
   import useInvoices from "./hooks/useInvoices";
-  import { useEffect, useState, useMemo } from "react";
+  import { useEffect, useState, useMemo, useCallback } from "react";
   import printInvoice from "./utils/printInvoice";
   import AppPageHeader from "../../components/ui/AppPageHeader";
 import AppFilterBar from "../../components/ui/AppFilterBar";
@@ -16,7 +16,6 @@ import AppFilterBar from "../../components/ui/AppFilterBar";
   query,
   where,
   collection,
-  onSnapshot,
 } from "firebase/firestore";
   import {
     useNavigate,
@@ -113,8 +112,68 @@ const {
   user,
 });
 
-    const [selectedInvoice, setSelectedInvoice] = useState(null);
-    const [showInvoicePopup, setShowInvoicePopup] = useState(false);
+    const routeSelectionKey = id ? `${effectiveBranch}:${id}` : null;
+    const routeInvoice = useMemo(
+      () => (id ? sales.find((invoice) => invoice.id === id) || null : null),
+      [id, sales]
+    );
+    const [invoiceView, setInvoiceView] = useState({
+      routeKey: null,
+      invoice: null,
+      popupOpen: false,
+    });
+    const routeSelectionIsCurrent =
+      routeSelectionKey !== null && invoiceView.routeKey === routeSelectionKey;
+    const selectedInvoice = routeSelectionKey
+      ? (routeSelectionIsCurrent ? invoiceView.invoice : routeInvoice)
+      : invoiceView.invoice;
+    const showInvoicePopup = routeSelectionKey
+      ? (routeSelectionIsCurrent ? invoiceView.popupOpen : Boolean(routeInvoice))
+      : invoiceView.popupOpen;
+
+    const setSelectedInvoice = useCallback((nextInvoiceOrUpdater) => {
+      setInvoiceView((previous) => {
+        const isCurrentRoute =
+          routeSelectionKey !== null && previous.routeKey === routeSelectionKey;
+        const baseInvoice = routeSelectionKey !== null && !isCurrentRoute
+          ? routeInvoice
+          : previous.invoice;
+        const nextInvoice = typeof nextInvoiceOrUpdater === "function"
+          ? nextInvoiceOrUpdater(baseInvoice)
+          : nextInvoiceOrUpdater;
+        const popupOpen = routeSelectionKey !== null && !isCurrentRoute
+          ? Boolean(routeInvoice)
+          : previous.popupOpen;
+
+        return {
+          routeKey: routeSelectionKey,
+          invoice: nextInvoice,
+          popupOpen,
+        };
+      });
+    }, [routeSelectionKey, routeInvoice]);
+
+    const setShowInvoicePopup = useCallback((nextOpenOrUpdater) => {
+      setInvoiceView((previous) => {
+        const isCurrentRoute =
+          routeSelectionKey !== null && previous.routeKey === routeSelectionKey;
+        const invoice = routeSelectionKey !== null && !isCurrentRoute
+          ? routeInvoice
+          : previous.invoice;
+        const currentOpen = routeSelectionKey !== null && !isCurrentRoute
+          ? Boolean(routeInvoice)
+          : previous.popupOpen;
+        const popupOpen = typeof nextOpenOrUpdater === "function"
+          ? nextOpenOrUpdater(currentOpen)
+          : nextOpenOrUpdater;
+
+        return {
+          routeKey: routeSelectionKey,
+          invoice,
+          popupOpen: Boolean(popupOpen),
+        };
+      });
+    }, [routeSelectionKey, routeInvoice]);
     const todayRange = getTodayRange();
     const [fromDate,setFromDate] =
      useState(todayRange.fromDate);
@@ -135,32 +194,15 @@ const {
     const handleRowHover = (e, active) => {
     if (!active) {
       e.currentTarget.style.transform = "scale(1.01)";
-      e.currentTarget.style.boxShadow = "0 8px 20px rgba(0,0,0,0.1)";
+      e.currentTarget.style.boxShadow = "0 8px 20px color-mix(in srgb, var(--aps-text) 10%, transparent)";
     }
   };
 
   const handleRowLeave = (e) => {
     e.currentTarget.style.transform = "scale(1)";
-    e.currentTarget.style.boxShadow = "0 4px 12px rgba(0,0,0,0.06)";
+    e.currentTarget.style.boxShadow = "0 4px 12px color-mix(in srgb, var(--aps-text) 6%, transparent)";
   };
 
-    useEffect(() => {
-
-    if (!id || !sales.length)
-      return;
-
-    const invoice =
-      sales.find(
-        s => s.id === id
-      );
-
-    if (invoice) {
-
-      setSelectedInvoice(invoice);
-      setShowInvoicePopup(true);
-    }
-
-  }, [id, sales]);
     useEffect(() => {
     const fetchBranch = async () => {
       if (!selectedInvoice?.branchId) return;
@@ -376,7 +418,7 @@ const combinedRows = useMemo(() => {
     const [cancelReason, setCancelReason] = useState("");
     const [cancelReasonType, setCancelReasonType] = useState("");
 
-    // 💰 totals
+    //  totals
   const totals = useFinancialTotals({
   sales: filteredInvoices,
   returns: filteredReturns,
@@ -385,7 +427,7 @@ const combinedRows = useMemo(() => {
   
 
    
-  // 🎬 Execute Action
+  //  Execute Action
     const confirmAction = async () => {
       if (!selectedInvoice) return;
 
@@ -431,7 +473,6 @@ const combinedRows = useMemo(() => {
 const {
   loading,
 
-  refundItems,
   setRefundItems,
 
   refundMap,
@@ -587,7 +628,7 @@ const handleSelectInvoiceRow = async (row) => {
     />
   </div>
 </div>
-        {/* 💰 CARDS */}
+        {/*  CARDS */}
        <InvoiceCards
           totals={totals}
           t={t}
@@ -657,7 +698,7 @@ const handleSelectInvoiceRow = async (row) => {
               alignItems: isMobile ? "stretch" : "center",
               justifyContent: "center",
               padding: isMobile ? 0 : 16,
-              background: "rgba(0, 0, 0, 0.48)",
+              background: "color-mix(in srgb, var(--aps-text) 48%, transparent)",
               backdropFilter: "blur(3px)",
             }}
           >
@@ -675,7 +716,7 @@ const handleSelectInvoiceRow = async (row) => {
                 overflow: "hidden",
                 background: theme.colors.background,
                 borderRadius: isMobile ? 0 : 20,
-                boxShadow: "0 24px 80px rgba(0,0,0,0.25)",
+                boxShadow: "0 24px 80px color-mix(in srgb, var(--aps-text) 25%, transparent)",
               }}
             >
               {/* Popup Header */}
@@ -786,7 +827,7 @@ const handleSelectInvoiceRow = async (row) => {
   setRefundPaymentMethod={setRefundPaymentMethod}
   isFullyRefunded={isFullyRefunded}
 />
-        {/* 🔴 CONFIRM MODAL */}
+        {/*  CONFIRM MODAL */}
         <CancelModal
           showConfirm={showConfirm}
           setShowConfirm={setShowConfirm}

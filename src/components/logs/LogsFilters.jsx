@@ -62,8 +62,8 @@ export default function LogsFilters({
   return (
     <div
       style={{
-        background: "#fff",
-        border: "1px solid #e5e7eb",
+        background: "var(--aps-surface)",
+        border: "1px solid var(--aps-bg)",
         borderRadius: "18px",
         padding: "18px",
         display: "grid",
@@ -154,7 +154,7 @@ export default function LogsFilters({
 const inputStyle = {
   padding: "12px",
   borderRadius: "12px",
-  border: "1px solid #d1d5db",
+  border: "1px solid var(--aps-bg)",
   outline: "none",
   fontSize: "14px"
 };

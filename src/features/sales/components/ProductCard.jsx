@@ -26,8 +26,8 @@ function ProductCard({
     quantity > 0 &&
     quantity < 5;
 
-  const hasFixedPrice =
-    Number(p.price) > 0;
+  const displayPrice = Number(p.price ?? p.sellingPrice ?? 0);
+  const hasFixedPrice = displayPrice > 0;
 
   const handleClick =
     useCallback(() => {
@@ -120,7 +120,7 @@ function ProductCard({
 
       <div className="product-price">
 
-        <AppNumber value={p.price} />
+        <AppNumber value={displayPrice} />
 
       </div>
 
@@ -192,6 +192,7 @@ export default memo(
     prev.p.name === next.p.name &&
     prev.p.quantity === next.p.quantity &&
     prev.p.price === next.p.price &&
+    prev.p.sellingPrice === next.p.sellingPrice &&
     prev.isRTL === next.isRTL &&
     prev.theme === next.theme &&
     prev.onSelectProduct ===

@@ -1,3 +1,4 @@
+import { Plus } from "lucide-react";
 import { useTranslate } from "../../useTranslate";
 
 import AppCard from "../ui/AppCard";
@@ -87,7 +88,7 @@ const { t } = useTranslate();
     fontWeight: "700",
   }}
 >
-  <span>➕</span>
+  <span className="aps-inline-icon" aria-hidden="true"><Plus size={18} /></span>
   <span>{t("products.addProduct")}</span>
 </h3>
 

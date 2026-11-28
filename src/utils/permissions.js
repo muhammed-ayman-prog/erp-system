@@ -58,7 +58,7 @@ export const hasBranchAccess = (
     return true;
   }
 
-  return user.branchIds?.includes(
-    branchId
+  return Boolean(
+    user.branchIds?.includes(branchId) || user.branchId === branchId
   );
 };

@@ -1,3 +1,5 @@
+import { theme } from "../../../theme";
+
 export default function printInvoice() {
   const content = document.getElementById(
     "invoice-print"
@@ -46,11 +48,9 @@ body {
 
   min-height:100%;
 
-  background:#fff !important;
+  background:${theme.colors.white} !important;
 
-  font-family:
-    Arial,
-    sans-serif;
+  font-family: ${theme.typography.fontFamily};
 
 }
 
@@ -74,7 +74,7 @@ body {
 
   padding:0;
 
-  background:#fff !important;
+  background:${theme.colors.white} !important;
 
 }
 
@@ -116,7 +116,7 @@ button,
   html,
   body {
 
-    background:#fff !important;
+    background:${theme.colors.white} !important;
 
   }
 
@@ -176,8 +176,7 @@ button,
 
 
 
-  clone.style.background =
-    "#fff";
+  clone.style.background = theme.colors.white;
 
 
 

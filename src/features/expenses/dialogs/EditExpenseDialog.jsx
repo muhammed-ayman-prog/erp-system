@@ -56,7 +56,7 @@ export default function EditExpenseDialog({
         ))}
       </AppSelect>
 
-      {category === "➕ تصنيف جديد" && (
+      {category === " تصنيف جديد" && (
         <>
           <div style={{ height: 12 }} />
           <AppInput
@@ -99,6 +99,6 @@ const dateLabelStyle = {
   display: "block",
   fontSize: 13,
   fontWeight: 600,
-  color: "#64748b",
+  color: "var(--aps-brand-600)",
   marginBottom: 7,
 };

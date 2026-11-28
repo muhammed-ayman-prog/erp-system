@@ -8,7 +8,7 @@ function StatCard({ icon, title, value }) {
       whileHover={{ scale: 1.04, y: -4 }}
     >
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-        <div style={{ fontSize: 13, color: "#6b7280" }}>{title}</div>
+        <div style={{ fontSize: 13, color: "var(--aps-brand-600)" }}>{title}</div>
         <div style={{ opacity: 0.7 }}>{icon}</div>
       </div>
 

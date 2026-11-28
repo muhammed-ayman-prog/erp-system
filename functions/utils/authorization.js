@@ -1,0 +1,71 @@
+const { HttpsError } = require("firebase-functions/v2/https");
+const { getCurrentUser } = require("./getCurrentUser");
+
+function normalizeBranchIds(user) {
+  const values = Array.isArray(user?.branchIds) ? user.branchIds : [];
+  const ids = values.filter((id) => typeof id === "string" && id.trim());
+  if (typeof user?.branchId === "string" && user.branchId.trim()) ids.push(user.branchId.trim());
+  return [...new Set(ids)];
+}
+
+async function requireActiveCaller(request) {
+  const uid = request?.auth?.uid;
+  if (!uid) throw new HttpsError("unauthenticated", "Login first");
+  const caller = await getCurrentUser(uid);
+  if (!caller || caller.status !== "active") {
+    throw new HttpsError("permission-denied", "Active user account required");
+  }
+  return { uid, caller };
+}
+
+async function requireRoles(request, allowedRoles) {
+  const identity = await requireActiveCaller(request);
+  if (!allowedRoles.includes(identity.caller.role)) {
+    throw new HttpsError("permission-denied", "You are not authorized to perform this action");
+  }
+  return identity;
+}
+
+function assertBranchAccess(caller, branchId) {
+  if (typeof branchId !== "string" || !branchId.trim() || branchId !== branchId.trim() || ["all", "__all_assigned__"].includes(branchId) || branchId.includes("/")) {
+    throw new HttpsError("invalid-argument", "A specific branch is required");
+  }
+  if (caller?.role === "owner") return;
+  if (!normalizeBranchIds(caller).includes(branchId)) {
+    throw new HttpsError("permission-denied", "You are not authorized for this branch");
+  }
+}
+
+async function requireBranch(request, branchId, allowedRoles) {
+  const identity = await requireRoles(request, allowedRoles);
+  assertBranchAccess(identity.caller, branchId);
+  return identity;
+}
+
+function validatePositiveAmount(value, label = "amount", max = 10000000) {
+  const amount = Number(value);
+  if (!Number.isFinite(amount) || amount <= 0 || amount > max) {
+    throw new HttpsError("invalid-argument", `Invalid ${label}`);
+  }
+  return Math.round((amount + Number.EPSILON) * 100) / 100;
+}
+
+function validateText(value, label, max = 200, required = false) {
+  if (value == null && !required) return "";
+  if (typeof value !== "string") throw new HttpsError("invalid-argument", `Invalid ${label}`);
+  const normalized = value.trim();
+  if ((required && !normalized) || normalized.length > max) {
+    throw new HttpsError("invalid-argument", `Invalid ${label}`);
+  }
+  return normalized;
+}
+
+module.exports = {
+  normalizeBranchIds,
+  requireActiveCaller,
+  requireRoles,
+  assertBranchAccess,
+  requireBranch,
+  validatePositiveAmount,
+  validateText,
+};

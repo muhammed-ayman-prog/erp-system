@@ -1,7 +1,7 @@
 import { PackagePlus } from "lucide-react";
 
 import { theme } from "../../../theme";
-import { usePurchaseContext } from "../context/PurchaseContext";
+import { usePurchaseContext } from "../context/usePurchaseContext";
 
 export default function FloatingCartButton() {
   const {
@@ -61,7 +61,7 @@ export default function FloatingCartButton() {
         background:
           theme.colors.primary,
 
-        color: "#fff",
+        color: "var(--aps-surface)",
 
         display: "flex",
         alignItems: "center",
@@ -98,23 +98,23 @@ export default function FloatingCartButton() {
           borderRadius: 999,
 
           background:
-            "#ef4444",
+            "var(--aps-danger)",
 
           display: "flex",
           alignItems: "center",
           justifyContent: "center",
 
-          color: "#fff",
+          color: "var(--aps-surface)",
 
           fontSize: 10,
 
           fontWeight: 800,
 
           border:
-            "2px solid white",
+            "2px solid var(--aps-surface)",
 
           boxShadow:
-            "0 3px 8px rgba(239,68,68,.35)",
+            "0 3px 8px color-mix(in srgb, var(--aps-danger) 35%, transparent)",
         }}
       >
         {formattedQuantity}

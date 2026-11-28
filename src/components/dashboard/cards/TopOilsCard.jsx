@@ -17,7 +17,7 @@ function TopOilsCard({ oils }) {
         alignItems: "center",
         gap: 6
       }}>
-        🛢 {t("dashboard.mostConsumedOils")}
+         {t("dashboard.mostConsumedOils")}
       </h4>
 
       {oils.map((oil, i) => {
@@ -43,7 +43,7 @@ function TopOilsCard({ oils }) {
 
             <div style={{
               height: 6,
-              background: "#e5e7eb",
+              background: "var(--aps-bg)",
               borderRadius: 10,
               marginTop: 4,
               overflow: "hidden"
@@ -51,13 +51,13 @@ function TopOilsCard({ oils }) {
               <div style={{
                 width: `${percent}%`,
                 height: "100%",
-                background: "#f59e0b"
+                background: "var(--aps-brand-500)"
               }} />
             </div>
 
             <div style={{
               fontSize: 11,
-              color: "#6b7280",
+              color: "var(--aps-brand-600)",
               marginTop: 2
             }}>
               {percent.toFixed(1)}%

@@ -1,7 +1,6 @@
 import { useEffect, useState, useMemo } from "react";
 import { auth } from "../firebase";
 import { signOut } from "firebase/auth";
-import { useAuth } from "../store/useAuth";
 import {
   createUserService,
   updateUserService,
@@ -39,7 +38,6 @@ import {
 } from "../features/users/utils/roleLabels";
 export default function Users() {
   
-  const { user } = useAuth();
   const { t, lang } = useTranslate(); 
   const isRTL =
   lang === "ar";
@@ -89,10 +87,11 @@ const canEditUsers =
     email: "",
     password: "",
     role: "sales",
-    branchIds: []
+    branchIds: [],
+    employeeAssignments: [],
   });
 
-  // 🔥 Fetch
+  //  Fetch
   
 const {
   users,
@@ -100,27 +99,36 @@ const {
   loading,
   fetchData,
 } = useUsersData(); 
-  // 🔐 Create
+  //  Create
   const handleCreateUser = async () => {
   if (!canCreateUsers) return;
   try {
     if (!auth.currentUser) {
-      alert("لازم تعمل تسجيل دخول الأول ❗");
+      alert("لازم تعمل تسجيل دخول الأول ");
       return;
     }
     if (!newUser.name || !newUser.email || !newUser.password) {
-  alert("املأ كل البيانات ❗");
+  alert("املأ كل البيانات ");
   return;
 }
 if (
   newUser.role !== "owner" &&
   !newUser.branchIds.length
 ) {
-  alert("اختار الفرع ❗");
+  alert("اختار الفرع ");
+  return;
+}
+if (
+  newUser.role === "sales" &&
+  !(newUser.branchIds || []).every((branchId) =>
+    (newUser.employeeAssignments || []).some((assignment) => assignment.branchId === branchId && assignment.employeeId)
+  )
+) {
+  alert("اربط حساب السيلز بموظف من فريق كل فرع مخصص له قبل الحفظ.");
   return;
 }
 
-    // 🔥 أهم سطر
+    //  أهم سطر
    if (!auth.currentUser) {
   alert("اعمل Login تاني");
   return;
@@ -131,10 +139,11 @@ if (
   password: newUser.password,
   role: newUser.role,
   branchIds: newUser.branchIds,
+  employeeAssignments: newUser.employeeAssignments || [],
 });
 
 
-    alert("User created successfully ✅");
+    alert("User created successfully ");
 
     setShowModal(false);
     setNewUser({
@@ -142,14 +151,15 @@ if (
       email: "",
       password: "",
       role: "sales",
-      branchIds: []
+      branchIds: [],
+      employeeAssignments: [],
     });
 
     fetchData();
 
   } catch (err) {
     console.error(err);
-    alert(err.message || err?.details || "حصل خطأ ❌");
+    alert(err.message || err?.details || "حصل خطأ ");
   }
 };
  const toggleStatus = async (u) => {
@@ -167,23 +177,33 @@ if (!canEditUsers) return;
 
   } catch (err) {
     console.error(err);
-    alert("Error ❌");
+    alert("Error ");
   }
 };
 
-  // ✏️ Update
+  //  Update
   const handleUpdateUser = async () => {
   if (!canEditUsers) return;
   try {
+    if (
+      editingUser.role === "sales" &&
+      !(editingUser.branchIds || []).every((branchId) =>
+        (editingUser.employeeAssignments || []).some((assignment) => assignment.branchId === branchId && assignment.employeeId)
+      )
+    ) {
+      alert("اربط حساب السيلز بموظف من فريق كل فرع مخصص له قبل الحفظ.");
+      return;
+    }
     await updateUserService({
       uid: editingUser.id,
       name: editingUser.name,
       role: editingUser.role,
       branchIds: editingUser.branchIds,
+      employeeAssignments: editingUser.employeeAssignments || [],
     });
 
     
-    alert("Updated ✅");
+    alert("Updated ");
 
     setEditingUser(null);
 
@@ -195,7 +215,7 @@ if (!canEditUsers) return;
   }
 };
 
-  // 🔍 Filter
+  //  Filter
   const filteredUsers = useMemo(() => {
     return users
     .filter(u =>
@@ -229,7 +249,7 @@ if (!canEditUsers) return;
 
       {/* Header */}
       <PageHeader
-  title={`${t("users.title")} 👥`}
+  title={`${t("users.title")} `}
   subtitle={t("users.subtitle")}
   actions={
     canCreateUsers && (
@@ -272,7 +292,7 @@ if (!canEditUsers) return;
   toggleStatus={toggleStatus}
 />
 
-  {/* Create User Modal  */}
+  {/* Create User Modal */}
     <CreateUserModal
   open={showModal}
   onClose={() => {

@@ -1,64 +1,27 @@
-export default function
-calculateTopProducts(
-  salesDocs,
-  range
-) {
-
+export default function calculateTopProducts(salesDocs, range) {
   const productMap = {};
 
-  salesDocs.forEach(doc => {
+  salesDocs.forEach((doc) => {
+    const sale = doc.data();
+    const date = new Date(sale.createdAt?.seconds * 1000 || Date.now());
+    const day = date.toLocaleDateString("en-CA");
 
-    const d = doc.data();
+    if (range.from && day < range.from) return;
+    if (range.to && day > range.to) return;
+    if (!Array.isArray(sale.items)) return;
 
-    const date = new Date(
-      d.createdAt?.seconds * 1000 ||
-      Date.now()
-    );
-
-    const day =
-      date.toLocaleDateString(
-        "en-CA"
-      );
-
-    if (
-      range.from &&
-      day < range.from
-    ) return;
-
-    if (
-      range.to &&
-      day > range.to
-    ) return;
-
-    if (!d.items) return;
-
-    d.items.forEach(item => {
-
-      const name =
-        item.name || "Unknown";
-
-      const itemProfit =
-        item.profit || 0;
-
-      productMap[name] =
-        (productMap[name] || 0)
-        + itemProfit;
-
+    sale.items.forEach((item) => {
+      const name = item.name || "Unknown";
+      const quantity = Number(item.qty ?? item.quantity ?? 0);
+      if (!Number.isFinite(quantity) || quantity <= 0) return;
+      productMap[name] = (productMap[name] || 0) + quantity;
     });
-
   });
 
+  // Public sales documents are not a trusted source for profitability.
+  // This general dashboard card ranks products by units sold instead.
   return Object.entries(productMap)
-
-    .map(([name, total]) => ({
-      name,
-      total
-    }))
-
-    .sort((a, b) =>
-      b.total - a.total
-    )
-
+    .map(([name, total]) => ({ name, total }))
+    .sort((a, b) => b.total - a.total)
     .slice(0, 5);
-
 }

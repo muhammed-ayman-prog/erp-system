@@ -3,7 +3,6 @@ import { RotateCcw } from "lucide-react";
 import toast from "react-hot-toast";
 
 import { useTranslate } from "../../../../useTranslate";
-import { useAuth } from "../../../../store/useAuth";
 
 import { undoPurchaseService } from "../services/undoPurchaseService";
 
@@ -13,7 +12,6 @@ export default function UndoButton({
 }) {
 
   const { t } = useTranslate();
-  const { user } = useAuth();
 
   const [loading, setLoading] = useState(false);
 
@@ -68,8 +66,7 @@ export default function UndoButton({
 
 
                   await undoPurchaseService(
-                    purchase,
-                    user
+                    purchase
                   );
 
 
@@ -96,8 +93,8 @@ export default function UndoButton({
               }}
 
               style={{
-                background:"#ef4444",
-                color:"#fff",
+                background:"var(--aps-danger)",
+                color:"var(--aps-surface)",
                 border:"none",
                 borderRadius:8,
                 padding:"6px 14px",
@@ -118,7 +115,7 @@ export default function UndoButton({
               }
 
               style={{
-                background:"#e5e7eb",
+                background:"var(--aps-bg)",
                 border:"none",
                 borderRadius:8,
                 padding:"6px 14px",
@@ -170,9 +167,9 @@ export default function UndoButton({
             ? "not-allowed"
             : "pointer",
 
-        background:"#ef4444",
+        background:"var(--aps-danger)",
 
-        color:"#fff",
+        color:"var(--aps-surface)",
 
         fontWeight:700,
 

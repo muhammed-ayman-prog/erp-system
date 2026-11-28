@@ -210,10 +210,10 @@ export default function HistoryTable({
                           borderRadius:20,
 
                           background:
-                            "#dcfce7",
+                            "var(--aps-surface-soft)",
 
                           color:
-                            "#15803d",
+                            "var(--aps-success)",
 
                           fontSize:12,
 
@@ -353,7 +353,7 @@ export default function HistoryTable({
 
                         gap:6,
 
-                        color:"#15803d",
+                        color:"var(--aps-success)",
 
                         fontWeight:700,
                       }}

@@ -49,6 +49,42 @@ export function buildBranchScopedQueries(
     return { scope, queries: [] };
   }
 
+  // Firestore Security Rules are not filters. A salesperson query must prove
+  // that every returned invoice/return belongs to one of the employee records
+  // linked to that login, in addition to its branch scope.
+  const collectionName = String(collectionRef?.path || "").split("/").pop();
+  if (user?.role === "sales" && ["sales", "returns"].includes(collectionName)) {
+    const assignments = Array.isArray(user.employeeAssignments)
+      ? user.employeeAssignments
+      : [];
+    const employeeIdsByBranch = user.employeeIdsByBranch && typeof user.employeeIdsByBranch === "object"
+      ? user.employeeIdsByBranch
+      : Object.fromEntries(assignments
+          .filter((assignment) => assignment?.branchId && assignment?.employeeId)
+          .map((assignment) => [assignment.branchId, [assignment.employeeId]]));
+    const scopedBranchIds = scope.type === "ownerAll" ? [] : scope.branchIds;
+    if (!scopedBranchIds.length) return { scope, queries: [] };
+
+    const queries = [];
+    for (const branchId of scopedBranchIds) {
+      const employeeIds = [...new Set(
+        (Array.isArray(employeeIdsByBranch[branchId]) ? employeeIdsByBranch[branchId] : [])
+          .filter((id) => typeof id === "string" && id.trim())
+      )];
+      if (!employeeIds.length) continue;
+      for (const employeeChunk of splitIntoChunks(employeeIds, 30)) {
+        queries.push(query(
+          collectionRef,
+          where("branchId", "==", branchId),
+          where("employeeId", "in", employeeChunk),
+          ...constraints,
+          ...orderConstraint
+        ));
+      }
+    }
+    return { scope, queries };
+  }
+
   if (scope.type === "ownerAll") {
     return { scope, queries: [addOrdering(collectionRef)] };
   }

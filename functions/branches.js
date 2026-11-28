@@ -1,7 +1,9 @@
 const { onCall, HttpsError } = require("firebase-functions/v2/https");
 const admin = require("firebase-admin");
+const { FieldValue } = require("firebase-admin/firestore");
 const { withLog } = require("./utils/withLog");
 const { randomUUID } = require("crypto");
+const { requireRoles, validateText } = require("./utils/authorization");
 exports.createBranch = onCall(
   withLog(
     {
@@ -10,15 +12,7 @@ exports.createBranch = onCall(
       severity: "success",
     },
     async (request) => {
-
-      const auth = request.auth;
-
-      if (!auth) {
-        throw new HttpsError(
-          "unauthenticated",
-          "Login first"
-        );
-      }
+      await requireRoles(request, ["owner"]);
 
       const {
         name,
@@ -28,42 +22,45 @@ exports.createBranch = onCall(
         manager,
         employees
       } = request.data;
-      const normalizedEmployees = (employees || []).map(employee => ({
-        id: employee.id || randomUUID(),
-        name: employee.name,
-        role: employee.role
-      }));
-      const branchRef =
-        await admin
-          .firestore()
-          .collection("branches")
-          .add({
-            name,
-            code,
-            phone: phone || "",
-            address: address || "",
-            manager: manager || "",
-            employees: normalizedEmployees,
-            status: "active",
-            isArchived: false,
-            createdAt:
-              admin.firestore.FieldValue.serverTimestamp()
-          });
-
-      await admin
-        .firestore()
-        .collection("counters")
-        .doc(branchRef.id)
-        .set({
-          lastNumber: 0
-        });
+      const safeName = validateText(name, "branch name", 100, true);
+      const safeCode = validateText(code, "branch code", 30, true);
+      if (!Array.isArray(employees) || employees.length > 500) throw new HttpsError("invalid-argument", "Invalid employee list");
+      const normalizedEmployees = employees.map((employee) => {
+        if (!employee || typeof employee !== "object" || Array.isArray(employee)) {
+          throw new HttpsError("invalid-argument", "Invalid employee record");
+        }
+        const id = validateText(employee.id, "employee ID", 150) || randomUUID();
+        return {
+          id,
+          name: validateText(employee.name, "employee name", 150, true),
+          role: validateText(employee.role, "employee role", 80),
+        };
+      });
+      const db = admin.firestore();
+      const branchRef = db.collection("branches").doc();
+      const counterRef = db.collection("counters").doc(branchRef.id);
+      const branchData = {
+        name: safeName,
+        code: safeCode,
+        phone: validateText(phone, "phone", 40),
+        address: validateText(address, "address", 300),
+        manager: validateText(manager, "manager", 100),
+        employees: normalizedEmployees,
+        status: "active",
+        isArchived: false,
+        createdAt: FieldValue.serverTimestamp(),
+      };
+      const batch = db.batch();
+      batch.create(branchRef, branchData);
+      batch.create(counterRef, { lastNumber: 0 });
+      await batch.commit();
 
       return {
         success: true,
 
         branchId: branchRef.id,
 
-        branchName: name,
+        branchName: safeName,
 
         targetId: branchRef.id,
 
@@ -72,11 +69,11 @@ exports.createBranch = onCall(
         before: null,
 
         after: {
-          name,
-          code,
-          phone,
-          address,
-          manager,
+          name: safeName,
+          code: safeCode,
+          phone: validateText(phone, "phone", 40),
+          address: validateText(address, "address", 300),
+          manager: validateText(manager, "manager", 100),
           employees: normalizedEmployees
         },
 
@@ -97,6 +94,7 @@ exports.updateBranch = onCall(
       severity: "warning",
     },
     async (request) => {
+      await requireRoles(request, ["owner"]);
 
       const {
         id,
@@ -107,7 +105,10 @@ exports.updateBranch = onCall(
         manager,
         employees
       } = request.data;
-
+      if (typeof id !== "string" || !id.trim() || id.includes("/")) throw new HttpsError("invalid-argument", "Invalid branch ID");
+      if (!Array.isArray(employees) || employees.length > 500) throw new HttpsError("invalid-argument", "Invalid employee list");
+      const safeName = validateText(name, "branch name", 100, true);
+      const safeCode = validateText(code, "branch code", 30, true);
       const ref =
         admin
           .firestore()
@@ -128,33 +129,31 @@ exports.updateBranch = onCall(
         snap.data();
       const previousEmployees = before.employees || [];
 
-const normalizedEmployees = (employees || []).map(employee => {
-
-  if (employee.id) {
-    return employee;
+const normalizedEmployees = employees.map((employee) => {
+  if (!employee || typeof employee !== "object" || Array.isArray(employee)) {
+    throw new HttpsError("invalid-argument", "Invalid employee record");
   }
-
-  const oldEmployee = previousEmployees.find(
-    e =>
-      e.name === employee.name &&
-      e.role === employee.role
+  const employeeName = validateText(employee.name, "employee name", 150, true);
+  const employeeRole = validateText(employee.role, "employee role", 80);
+  const suppliedId = validateText(employee.id, "employee ID", 150);
+  const oldEmployee = previousEmployees.find((entry) =>
+    entry && entry.name === employeeName && entry.role === employeeRole
   );
-
-  return {
-    id: oldEmployee?.id || randomUUID(),
-    name: employee.name,
-    role: employee.role
-  };
-
+  const employeeId = suppliedId || oldEmployee?.id || randomUUID();
+  return { id: employeeId, name: employeeName, role: employeeRole };
 });
+const uniqueEmployeeIds = new Set(normalizedEmployees.map((employee) => employee.id));
+if (uniqueEmployeeIds.size !== normalizedEmployees.length) {
+  throw new HttpsError("invalid-argument", "Duplicate employee IDs are not allowed");
+}
       await ref.update({
-        name,
-        code,
-        phone,
-        address,
-        manager,
+        name: safeName,
+        code: safeCode,
+        phone: validateText(phone, "phone", 40),
+        address: validateText(address, "address", 300),
+        manager: validateText(manager, "manager", 100),
         employees: normalizedEmployees,
-        updatedAt: admin.firestore.FieldValue.serverTimestamp()
+        updatedAt: FieldValue.serverTimestamp()
       });
 
       return {
@@ -162,7 +161,7 @@ const normalizedEmployees = (employees || []).map(employee => {
 
         branchId: id,
 
-        branchName: name,
+        branchName: safeName,
 
         targetId: id,
 
@@ -171,11 +170,11 @@ const normalizedEmployees = (employees || []).map(employee => {
         before,
 
         after: {
-          name,
-          code,
-          phone,
-          address,
-          manager,
+          name: safeName,
+          code: safeCode,
+          phone: validateText(phone, "phone", 40),
+          address: validateText(address, "address", 300),
+          manager: validateText(manager, "manager", 100),
           employees: normalizedEmployees
         },
 
@@ -200,9 +199,11 @@ exports.archiveBranch = onCall(
       severity: "warning",
     },
     async (request) => {
+      await requireRoles(request, ["owner"]);
 
       const { id } = request.data;
 
+      if (typeof id !== "string" || !id.trim() || id.includes("/")) throw new HttpsError("invalid-argument", "Invalid branch ID");
       const ref = admin
         .firestore()
         .collection("branches")
@@ -260,9 +261,11 @@ exports.restoreBranch = onCall(
       severity: "success",
     },
     async (request) => {
+      await requireRoles(request, ["owner"]);
 
       const { id } = request.data;
 
+      if (typeof id !== "string" || !id.trim() || id.includes("/")) throw new HttpsError("invalid-argument", "Invalid branch ID");
       const ref = admin
         .firestore()
         .collection("branches")

@@ -1,3 +1,16 @@
+import {
+  Activity,
+  ArrowDownRight,
+  ArrowLeftRight,
+  ArrowUpRight,
+  Archive,
+  BarChart3,
+  Package,
+  Pencil,
+  Plus,
+  RotateCcw,
+  Scale,
+} from "lucide-react";
 import AppCard from "../ui/AppCard";
 import AppInput from "../ui/AppInput";
 import AppSelect from "../ui/AppSelect";
@@ -92,7 +105,7 @@ export default function LogsSection({
                 fontWeight: 700,
               }}
             >
-              {t("operations.activityLog")} 📊
+              <BarChart3 size={18} style={{ verticalAlign: "-3px", marginInlineStart: 6 }} /> {t("operations.activityLog")}
             </h3>
 
             {/* Tabs */}
@@ -118,8 +131,9 @@ export default function LogsSection({
                   flex: 1,
                   minWidth: "140px",
                 }}
+                leftIcon={<Activity size={16} />}
               >
-                📊 {t("logs.activity")}
+                {t("logs.activity")}
               </AppButton>
 
               <AppButton
@@ -136,8 +150,9 @@ export default function LogsSection({
                   flex: 1,
                   minWidth: "140px",
                 }}
+                leftIcon={<Package size={16} />}
               >
-                📦 {t("logs.products")}
+                {t("logs.products")}
               </AppButton>
             </div>
 
@@ -176,7 +191,7 @@ export default function LogsSection({
                             "translateY(-2px)";
 
                           e.currentTarget.style.boxShadow =
-                            "0 10px 24px rgba(15,23,42,.08)";
+                            "0 10px 24px color-mix(in srgb, var(--aps-brand-800) 8%, transparent)";
                         }}
                         onMouseLeave={(e) => {
                           e.currentTarget.style.transform =
@@ -193,16 +208,14 @@ export default function LogsSection({
                             fontWeight: 700,
                           }}
                         >
-                          {item.actionType ===
-                          "transfer"
-                            ? "🔄 " +
-                              t(
-                                "operations.transfer"
-                              )
-                            : "⚖️ " +
-                              t(
-                                "operations.adjust"
-                              )}
+                          <span style={{ display: "inline-flex", alignItems: "center", gap: 7 }}>
+                            {item.actionType === "transfer"
+                              ? <ArrowLeftRight size={15} aria-hidden="true" />
+                              : <Scale size={15} aria-hidden="true" />}
+                            {item.actionType === "transfer"
+                              ? t("operations.transfer")
+                              : t("operations.adjust")}
+                          </span>
 
                           {/* Reversed */}
                           {item.reversed && (
@@ -213,7 +226,7 @@ export default function LogsSection({
                                 fontWeight: 700,
                                 fontSize: "12px",
                                 background:
-                                  "#fee2e2",
+                                  "var(--aps-surface-soft)",
                                 padding:
                                   "3px 8px",
                                 borderRadius:
@@ -294,16 +307,10 @@ export default function LogsSection({
                                 :
                               </strong>{" "}
                               {(
-                                item.adjustType ||
-                                item.type
-                              ) ===
-                              "increase"
-                                ? `${t(
-                                    "operations.increase"
-                                  )} ➕`
-                                : `${t(
-                                    "operations.decrease"
-                                  )} ➖`}
+                                item.adjustType || item.type
+                              ) === "increase"
+                                ? <><ArrowUpRight size={14} style={{ verticalAlign: "-2px" }} /> {t("operations.increase")}</>
+                                : <><ArrowDownRight size={14} style={{ verticalAlign: "-2px" }} /> {t("operations.decrease")}</>}
                             </p>
 
                             {item.reason && (
@@ -341,7 +348,7 @@ export default function LogsSection({
                             marginBottom: 0,
                             fontSize: "13px",
                             color:
-                              "#6b7280",
+                              "var(--aps-brand-600)",
                           }}
                         >
                           {item.createdAt
@@ -366,10 +373,10 @@ export default function LogsSection({
                       marginTop: "20px",
                     }}
                   >
-                    {t(
-                      "operations.noResults"
-                    )}{" "}
-                    ❌
+                    <div style={{ display: "grid", justifyItems: "center", gap: 8, color: "var(--aps-text-muted)" }}>
+                      <Activity size={22} strokeWidth={1.6} aria-hidden="true" />
+                      <span>{t("operations.noResults")}</span>
+                    </div>
                   </div>
                 )}
               </>
@@ -405,33 +412,13 @@ export default function LogsSection({
                     {t("common.all")}
                   </option>
 
-                  <option value="create">
-                    ➕{" "}
-                    {t(
-                      "logs.productCreated"
-                    )}
-                  </option>
+                  <option value="create">{t("logs.productCreated")}</option>
 
-                  <option value="edit">
-                    ✏️{" "}
-                    {t(
-                      "logs.productEdited"
-                    )}
-                  </option>
+                  <option value="edit">{t("logs.productEdited")}</option>
 
-                  <option value="archive">
-                    📦{" "}
-                    {t(
-                      "logs.productArchived"
-                    )}
-                  </option>
+                  <option value="archive">{t("logs.productArchived")}</option>
 
-                  <option value="restore">
-                    ♻️{" "}
-                    {t(
-                      "logs.productRestored"
-                    )}
-                  </option>
+                  <option value="restore">{t("logs.productRestored")}</option>
                 </AppSelect>
 
                 <div
@@ -483,24 +470,16 @@ export default function LogsSection({
                             fontWeight: 700,
                           }}
                         >
-                          {log.action ===
-                          "create"
-                            ? `➕ ${t(
-                                "logs.productCreated"
-                              )}`
-                            : log.action ===
-                              "archive"
-                            ? `📦 ${t(
-                                "logs.productArchived"
-                              )}`
-                            : log.action ===
-                              "restore"
-                            ? `♻️ ${t(
-                                "logs.productRestored"
-                              )}`
-                            : `✏️ ${t(
-                                "logs.productEdited"
-                              )}`}
+                          <span style={{ display: "inline-flex", alignItems: "center", gap: 7 }}>
+                            {log.action === "create" ? <Plus size={15} />
+                              : log.action === "archive" ? <Archive size={15} />
+                              : log.action === "restore" ? <RotateCcw size={15} />
+                              : <Pencil size={15} />}
+                            {log.action === "create" ? t("logs.productCreated")
+                              : log.action === "archive" ? t("logs.productArchived")
+                              : log.action === "restore" ? t("logs.productRestored")
+                              : t("logs.productEdited")}
+                          </span>
                         </p>
 
                         <p>
@@ -535,7 +514,7 @@ export default function LogsSection({
                             marginBottom: 0,
                             fontSize: "13px",
                             color:
-                              "#6b7280",
+                              "var(--aps-brand-600)",
                           }}
                         >
                           {log.createdAt

@@ -57,7 +57,7 @@ export default function AppNumber({
 
   const textColor =
     negativeColor && number < 0
-      ? "#dc2626"
+      ? "var(--aps-danger)"
       : color;
 
   return (

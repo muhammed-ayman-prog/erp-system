@@ -1,10 +1,11 @@
+import { ShoppingCart } from "lucide-react";
 import {
   useCartContext
-} from "../../context/CartContext";
+} from "../../context/useCartContext";
 
 import {
   useSalesContext
-} from "../../context/SalesContext";
+} from "../../context/useSalesContext";
 export default function FloatingCart() {
  const {
   cart,
@@ -70,7 +71,7 @@ const {
         background:
           theme.colors.primary,
 
-        color: "#fff",
+        color: "var(--aps-surface)",
 
         border: "none",
 
@@ -102,14 +103,9 @@ const {
       }}
     >
 
-      <div style={{
-        fontSize:
-          isMobile
-            ? "22px"
-            : "26px"
-      }}>
-        🛒
-      </div>
+      <span aria-hidden="true" style={{ display: "inline-flex" }}>
+        <ShoppingCart size={isMobile ? 23 : 27} strokeWidth={2} />
+      </span>
 
       <div style={{
         position: "absolute",
@@ -127,7 +123,7 @@ const {
 
         borderRadius: "999px",
 
-        background: "#ef4444",
+        background: "var(--aps-danger)",
 
         display: "flex",
 
@@ -139,9 +135,9 @@ const {
 
         fontWeight: "700",
 
-        color: "#fff",
+        color: "var(--aps-surface)",
 
-        border: "2px solid white"
+        border: "2px solid var(--aps-surface)"
       }}>
         {cartCount}
       </div>

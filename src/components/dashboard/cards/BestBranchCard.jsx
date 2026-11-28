@@ -15,7 +15,7 @@ function BestBranchCard({
       style={{
         ...card,
         border:
-          "2px solid #22c55e"
+          "2px solid var(--aps-success)"
       }}
 
       whileHover={{
@@ -26,9 +26,9 @@ function BestBranchCard({
       <div style={{
         marginBottom: 10,
         fontSize: 13,
-        color: "#6b7280"
+        color: "var(--aps-brand-600)"
       }}>
-        🏆 {t("dashboard.bestBranch")}
+         {t("dashboard.bestBranch")}
       </div>
 
       <div style={{
@@ -51,7 +51,7 @@ function BestBranchCard({
 
       <div style={{
         height: 8,
-        background: "#e5e7eb",
+        background: "var(--aps-bg)",
         borderRadius: 10,
         marginTop: 12,
         overflow: "hidden"
@@ -64,7 +64,7 @@ function BestBranchCard({
           height: "100%",
 
           background:
-            "#22c55e",
+            "var(--aps-success)",
 
           transition: "0.4s"
         }} />
@@ -74,7 +74,7 @@ function BestBranchCard({
       <div style={{
         marginTop: 6,
         fontSize: 12,
-        color: "#6b7280"
+        color: "var(--aps-brand-600)"
       }}>
 
         {(percent || 0)

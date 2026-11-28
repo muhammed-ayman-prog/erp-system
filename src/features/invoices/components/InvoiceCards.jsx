@@ -21,7 +21,7 @@ export default function InvoiceCards({
       {/* ================= SALES ================= */}
 
       <InvoiceStatsSection
-        title={`💰 ${t("sales.totalSales")}`}
+        title={` ${t("sales.totalSales")}`}
       >
         <AppStatsGrid>
           <AppStatCard
@@ -65,7 +65,7 @@ export default function InvoiceCards({
       {/* ================= REFUNDS ================= */}
 
       <InvoiceStatsSection
-        title={`↩️ ${t("returns.totalRefunds")}`}
+        title={`↩ ${t("returns.totalRefunds")}`}
       >
         <AppStatsGrid>
           <AppStatCard
@@ -109,7 +109,7 @@ export default function InvoiceCards({
       {/* ================= NET ================= */}
 
       <InvoiceStatsSection
-        title={`💎 ${t("reports.netRevenue")}`}
+        title={` ${t("reports.netRevenue")}`}
       >
         <AppStatsGrid>
           <AppStatCard

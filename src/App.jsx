@@ -1,9 +1,11 @@
 import {
   lazy,
-  Suspense
+  Suspense,
+  useLayoutEffect,
 } from "react";
 import { BrowserRouter as Router, Routes, Route, Navigate } from "react-router-dom";
 import { useAuth } from "./store/useAuth";
+import { useTranslate } from "./useTranslate";
 
 import Login from "./pages/Login";
 import SalesPage from "./features/sales/pages/SalesPage";;
@@ -34,6 +36,10 @@ const Reports = lazy(() =>
   import("./pages/Reports")
 );
 
+const TargetsPage = lazy(() =>
+  import("./features/targets/TargetsPage")
+);
+
 const Inventory = lazy(() =>
   import("./pages/Inventory")
 );
@@ -61,25 +67,45 @@ const Logs = lazy(() =>
 const Pricing = lazy(() =>
   import("./pages/Pricing")
 );
+function AppLoading() {
+  const { t } = useTranslate();
+
+  return (
+    <div className="aps-app-loading" role="status" aria-live="polite">
+      <span className="aps-loading-mark">APS</span>
+      <span>{t("common.loading")}</span>
+    </div>
+  );
+}
+
 function App() {
   const { user, loading } = useAuth();
-  if (loading) return <div>Loading...</div>;
+  const { lang } = useTranslate();
+
+  // Keep the document and portal-based UI (menus, dialogs, and toasts)
+  // in sync with the selected application language.
+  useLayoutEffect(() => {
+    const direction = lang === "ar" ? "rtl" : "ltr";
+    document.documentElement.setAttribute("dir", direction);
+    document.documentElement.setAttribute("lang", lang === "ar" ? "ar" : "en");
+  }, [lang]);
+
+  if (loading) return <AppLoading />;
 
   return (
     <>
-      <div className="global-bg-logo"></div>
-
       <Router
   future={{
-    v7_relativeSplatPath: true
+    v7_relativeSplatPath: true,
+    v7_startTransition: true,
   }}
 >
 
-        <Suspense fallback={<div>Loading...</div>}>
+        <Suspense fallback={<AppLoading />}>
 
           <Routes>
 
-          {/* 🔓 Login */}
+          {/*  Login */}
           <Route
             path="/login"
             element={!user ? <Login /> : <Navigate to="/home" />}
@@ -91,7 +117,7 @@ function App() {
             element={<Splash />}
           />
 
-          {/* 🔐 Protected App */}
+          {/*  Protected App */}
           <Route element={<ProtectedRoute />}>
             <Route element={<Layout />}>
 
@@ -148,15 +174,17 @@ function App() {
               {/* Invoices */}
               <Route element={<ProtectedRoute permissions={[PERMISSIONS.SALES_VIEW]} />}>
                 <Route path="/invoices" element={<Invoices />} />
+                <Route path="/invoices/:id" element={<Invoices />} />
               </Route>
-              <Route
-                path="/invoices/:id"
-                element={<Invoices />}
-              />
 
-              {/* Reports */}
-              <Route element={<ProtectedRoute permissions={[PERMISSIONS.REPORTS_VIEW]} />}>
+              {/* Consolidated monthly reports include cross-branch financial data. */}
+              <Route element={<ProtectedRoute ownerOnly />}>
                 <Route path="/reports" element={<Reports />} />
+              </Route>
+
+              {/* Targets & Performance */}
+              <Route element={<ProtectedRoute permissions={[PERMISSIONS.TARGETS_VIEW]} />}>
+                <Route path="/targets" element={<TargetsPage />} />
               </Route>
 
               {/* Inventory */}
@@ -228,8 +256,8 @@ function App() {
               >
                 <Route path="/operations" element={<Operations />} />
               </Route>
-              {/* Pricing */}
-              <Route element={<ProtectedRoute permissions={[PERMISSIONS.PRICING_VIEW]} />}>
+              {/* Pricing management is Owner-only. Other roles still read product prices through POS services. */}
+              <Route element={<ProtectedRoute ownerOnly />}>
                 <Route path="/pricing" element={<Pricing />} />
               </Route>
 

@@ -43,7 +43,7 @@ export default function ExpenseToolbar({
     (category) =>
       typeof category === "string" &&
       category.trim() !== "" &&
-      category !== "➕ تصنيف جديد"
+      category !== " تصنيف جديد"
   );
 
   // ضمان ظهور اسم كل التصنيفات

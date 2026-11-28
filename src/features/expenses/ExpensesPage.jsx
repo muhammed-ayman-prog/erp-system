@@ -14,8 +14,11 @@ import { useAuth } from "../../store/useAuth";
 import { useApp } from "../../store/useApp";
 import { theme } from "../../theme";
 import { useTranslate } from "../../useTranslate";
-import * as XLSX from "xlsx";
-import { saveAs } from "file-saver";
+import {
+  createExcelWorkbook,
+  addJsonWorksheet,
+  downloadExcelWorkbook,
+} from "../../utils/excelExport";
 import ExpenseHeader from "./components/ExpenseHeader";
 import ExpenseTabs from "./components/ExpenseTabs";
 import ExpenseToolbar from "./components/ExpenseToolbar"; 
@@ -50,8 +53,34 @@ export default function Expenses() {
   const { t } = useTranslate(); 
   const { user } = useAuth();
   const { selectedBranch } = useApp();
-  const [operationBranchId, setOperationBranchId] = useState("");
-  const [authorizedBranches, setAuthorizedBranches] = useState([]);
+  const [operationBranchSelection, setOperationBranchSelection] = useState({
+    scopeKey: "",
+    branchId: "",
+  });
+  const operationScopeKey = [
+    user?.uid || "",
+    user?.role || "",
+    Array.isArray(user?.branchIds) ? [...user.branchIds].sort().join(",") : "",
+    getEffectiveBranchId(user, selectedBranch) || "",
+  ].join("::");
+  const operationBranchId = operationBranchSelection.scopeKey === operationScopeKey
+    ? operationBranchSelection.branchId
+    : "";
+  const setOperationBranchId = (branchId) => {
+    setOperationBranchSelection({ scopeKey: operationScopeKey, branchId });
+  };
+  const authorizedBranchesScopeKey = [
+    user?.uid || "",
+    user?.role || "",
+    Array.isArray(user?.branchIds) ? [...user.branchIds].sort().join(",") : "",
+  ].join("::");
+  const [authorizedBranchesState, setAuthorizedBranchesState] = useState({
+    scopeKey: "",
+    branches: [],
+  });
+  const authorizedBranches = user && authorizedBranchesState.scopeKey === authorizedBranchesScopeKey
+    ? authorizedBranchesState.branches
+    : [];
  
 
 
@@ -69,29 +98,33 @@ const [toDate, setToDate] =
     : branchToUse;
 
 useEffect(() => {
-  let active = true;
-  setOperationBranchId("");
+  if (!user) return undefined;
 
-  if (!user) {
-    setAuthorizedBranches([]);
-    return () => {
-      active = false;
-    };
-  }
+  let active = true;
 
   getBranchesForUser(user)
     .then((branches) => {
-      if (active) setAuthorizedBranches(branches);
+      if (active) {
+        setAuthorizedBranchesState({
+          scopeKey: authorizedBranchesScopeKey,
+          branches,
+        });
+      }
     })
     .catch((error) => {
       console.error("Failed to load authorized branches", error);
-      if (active) setAuthorizedBranches([]);
+      if (active) {
+        setAuthorizedBranchesState({
+          scopeKey: authorizedBranchesScopeKey,
+          branches: [],
+        });
+      }
     });
 
   return () => {
     active = false;
   };
-}, [user?.uid, user?.role, user?.branchIds, branchToUse]);
+}, [user, authorizedBranchesScopeKey]);
 
  const expensesHook = useExpenses({
   branchId: branchToUse,
@@ -146,7 +179,6 @@ const bonusesHook = useBonuses({
 });
 const {
   loans,
-  employeeLoans,
   branchEmployees,
 
   selectedLoanEmployee,
@@ -327,7 +359,7 @@ const filteredBonuses = getFilteredBonuses({
 
 
 
-const exportToExcel = () => {
+const exportToExcel = async () => {
 
   let data = [];
 
@@ -382,42 +414,17 @@ const exportToExcel = () => {
   }));
 }
 
-  const worksheet =
-    XLSX.utils.json_to_sheet(data);
+  const workbook = createExcelWorkbook();
+  addJsonWorksheet(workbook, tab, data);
 
-  const workbook =
-    XLSX.utils.book_new();
-
-  XLSX.utils.book_append_sheet(
+  const saved = await downloadExcelWorkbook(
     workbook,
-    worksheet,
-    tab
+    `${tab}-${new Date().toISOString().slice(0, 10)}`
   );
 
-  const excelBuffer = XLSX.write(
-    workbook,
-    {
-      bookType: "xlsx",
-      type: "array"
-    }
-  );
-
-  const fileData = new Blob(
-    [excelBuffer],
-    {
-      type:
-        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-    }
-  );
-
-  saveAs(
-    fileData,
-    `${tab}-${new Date()
-  .toISOString()
-  .slice(0,10)}.xlsx`
-  );
-
-  toast.success("تم تصدير التقرير");
+  if (saved) {
+    toast.success("تم تصدير التقرير");
+  }
 };
 
 
@@ -522,7 +529,7 @@ const exportToExcel = () => {
 {((tab === "expenses" && expensesHook.expensesError) ||
   (tab === "loans" && loansHook.loansError) ||
   (tab === "bonuses" && bonusesHook.bonusesError)) && (
-  <div role="alert" style={{ padding: 12, color: "#b91c1c" }}>{t("common.error")}</div>
+  <div role="alert" style={{ padding: 12, color: "var(--aps-danger)" }}>{t("common.error")}</div>
 )}
 {branchToUse === ALL_ASSIGNED_BRANCHES && (
   <label style={{ display: "flex", alignItems: "center", gap: 10, margin: "12px 0", color: theme.colors.text }}>
@@ -575,14 +582,14 @@ const exportToExcel = () => {
   />
 )}
 
-      {/* ⚠️ اختار فرع */}
+      {/*  اختار فرع */}
       {user?.role === "owner" && !selectedBranch && (
         <p style={{ color: theme.colors.muted }}>
           {t("branches.select")}
         </p>
       )}
 
-      {/* ➕ Add */}
+      {/*  Add */}
       
 <EditExpenseDialog
   open={!!editingExpense}
@@ -710,7 +717,7 @@ const exportToExcel = () => {
 
 
 const page = {
-  background: "#f8fafc",
+  background: "var(--aps-surface)",
   minHeight: "100vh",
   padding: "20px"
 };

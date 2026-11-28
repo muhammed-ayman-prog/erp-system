@@ -59,7 +59,7 @@ const [open, setOpen] =
 
           top: 0,
 
-          background: "rgba(255,255,255,0.9)",
+          background: "color-mix(in srgb, var(--aps-surface) 90%, transparent)",
           backdropFilter: "blur(6px)",
 
           zIndex: 10,
@@ -67,11 +67,11 @@ const [open, setOpen] =
           paddingBottom: 10,
 
           borderBottom:
-            "1px solid #f3f4f6"
+            "1px solid var(--aps-surface-soft)"
         }}
       >
         <span>
-          🚀 {t("dashboard.fastMoving")}
+           {t("dashboard.fastMoving")}
         </span>
 
         <span>
@@ -81,7 +81,7 @@ const [open, setOpen] =
 
       <div style={{
         marginTop: 20,
-        color: "#6b7280",
+        color: "var(--aps-brand-600)",
         textAlign: "center"
       }}>
         {t("dashboard.noSales")}
@@ -141,7 +141,7 @@ const [open, setOpen] =
 
           top: 0,
 
-          background: "rgba(255,255,255,0.9)",
+          background: "color-mix(in srgb, var(--aps-surface) 90%, transparent)",
 
           backdropFilter: "blur(6px)",
 
@@ -150,11 +150,11 @@ const [open, setOpen] =
           paddingBottom: 10,
 
           borderBottom:
-            "1px solid #f3f4f6"
+            "1px solid var(--aps-surface-soft)"
         }}
       >
         <span>
-          🚀 {t("dashboard.fastMoving")}
+           {t("dashboard.fastMoving")}
         </span>
 
         <span>
@@ -203,7 +203,7 @@ const [open, setOpen] =
             <div style={{
               height: 6,
               background:
-                "#e5e7eb",
+                "var(--aps-bg)",
 
               borderRadius: 10,
 
@@ -219,7 +219,7 @@ const [open, setOpen] =
                 height: "100%",
 
                 background:
-                  "#22c55e"
+                  "var(--aps-success)"
               }} />
 
             </div>

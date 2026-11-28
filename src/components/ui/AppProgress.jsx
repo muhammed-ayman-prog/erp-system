@@ -47,8 +47,8 @@ export default function AppProgress({
                   45deg,
                   ${color},
                   ${color} 10px,
-                  rgba(255,255,255,.18) 10px,
-                  rgba(255,255,255,.18) 20px
+                  color-mix(in srgb, var(--aps-surface) 18%, transparent) 10px,
+                  color-mix(in srgb, var(--aps-surface) 18%, transparent) 20px
                 )`
               : color,
 

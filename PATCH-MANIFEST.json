@@ -1,0 +1,15 @@
+{
+  "patch": "APS ESLint Cleanup Batch 2",
+  "version": "1.0.0",
+  "files": [
+    "src/features/invoices/hooks/usePagination.js",
+    "src/features/sales/hooks/useProducts.js",
+    "src/features/operations/hooks/useTransferRequests.js",
+    "src/features/waste/Waste.jsx"
+  ],
+  "targeted_warnings": 4,
+  "design": "Replace effect-driven synchronous resets with state scoped to the current data/user identity.",
+  "lint_rules_disabled": false,
+  "production_data_changed": false,
+  "deploy_performed": false
+}

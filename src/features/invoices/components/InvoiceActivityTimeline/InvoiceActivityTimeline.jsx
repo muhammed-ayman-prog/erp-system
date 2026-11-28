@@ -102,7 +102,7 @@ export default function InvoiceActivityTimeline({
                 marginTop: 3,
               }}
             >
-              {langText(activityCount, t)}
+              {langText(activityCount)}
             </div>
           </div>
         </div>
@@ -153,6 +153,6 @@ export default function InvoiceActivityTimeline({
   );
 }
 
-function langText(count, t) {
+function langText(count) {
   return `${count} ${count === 1 ? "عملية" : "عمليات"}`;
 }

@@ -1,24 +1,32 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { httpsCallable } from "firebase/functions";
+import { functions } from "../../../firebase";
 
-import {
-  collection,
-  getDocs,
-  query,
-  where
-} from "firebase/firestore";
-
-import { db } from "../../../firebase";
-
-export function useCustomerLookup() {
+export function useCustomerLookup(branchId) {
 
   const [customerName, setCustomerName] =
     useState("");
 
-  const [customerPhone, setCustomerPhone] =
+  const [customerPhone, setCustomerPhoneState] =
     useState("");
 
-  const [customerData, setCustomerData] =
-    useState(null);
+  const setCustomerPhone = useCallback((nextPhone) => {
+    const nextValue = typeof nextPhone === "function"
+      ? nextPhone(customerPhone)
+      : nextPhone;
+    setCustomerPhoneState(nextValue);
+
+    const normalized = String(nextValue || "")
+      .replace(/\s/g, "")
+      .replace(/^\+2/, "")
+      .trim();
+    if (normalized.length < 10) setCustomerName("");
+  }, [customerPhone]);
+
+  const [customerDataState, setCustomerDataState] = useState({
+    lookupKey: "",
+    customer: null,
+  });
 
   const [debouncedPhone, setDebouncedPhone] =
     useState("");
@@ -36,67 +44,49 @@ export function useCustomerLookup() {
 
   }, [customerPhone]);
 
-  // fetch customer
+  // Fetch only the minimum customer information needed by POS.
+  // The request is debounced and cancelled logically to prevent stale results
+  // from overwriting a newer phone/branch selection.
+  const normalizedPhone = String(debouncedPhone || "")
+    .replace(/\s/g, "")
+    .replace(/^\+2/, "")
+    .trim();
+  const canLookupCustomer = normalizedPhone.length >= 10
+    && Boolean(branchId)
+    && !["all", "__all_assigned__"].includes(branchId);
+  const lookupKey = `${branchId || ""}::${normalizedPhone}`;
+  const customerData = canLookupCustomer && customerDataState.lookupKey === lookupKey
+    ? customerDataState.customer
+    : null;
+
+  const requestSequence = useRef(0);
   useEffect(() => {
+    const sequence = ++requestSequence.current;
+    let active = true;
+
+    if (!canLookupCustomer) {
+      return () => { active = false; };
+    }
 
     const fetchCustomer = async () => {
-
-      const normalizedPhone =
-        customerPhone
-          .replace(/\s/g, "")
-          .replace("+2", "")
-          .trim();
-
-      if (
-        !normalizedPhone ||
-        normalizedPhone.length < 10
-      ) {
-
-        setCustomerData(null);
-
-        return;
-      }
-
       try {
+        const lookupCustomer = httpsCallable(functions, "lookupCustomerForSale");
+        const response = await lookupCustomer({ phone: normalizedPhone, branchId });
+        if (!active || sequence !== requestSequence.current) return;
 
-        const q = query(
-          collection(db, "customers"),
-          where(
-            "phone",
-            "==",
-            normalizedPhone
-          )
-        );
-
-        const snapshot =
-          await getDocs(q);
-
-        if (!snapshot.empty) {
-
-          const data =
-            snapshot.docs[0].data();
-
-          setCustomerName(
-            data.name || ""
-          );
-
-          setCustomerData(data);
-
-        } else {
-
-          setCustomerData(null);
-
-          setCustomerName("");
-        }
-
+        const customer = response.data?.customer || null;
+        setCustomerDataState({ lookupKey, customer });
+        setCustomerName(customer?.name || "");
       } catch (err) {
-
+        if (!active || sequence !== requestSequence.current) return;
+        console.warn("Customer lookup unavailable:", err);
+        setCustomerDataState({ lookupKey, customer: null });
       }
     };
 
     fetchCustomer();
-
-  }, [debouncedPhone]);
+    return () => { active = false; };
+  }, [canLookupCustomer, lookupKey, normalizedPhone, branchId]);
 
   const getCustomerTier = (
     customer
@@ -114,8 +104,8 @@ export function useCustomerLookup() {
     ) {
 
       return {
-        label: "Elite 👑",
-        background: "#ede9fe"
+        label: "Elite ",
+        background: "var(--aps-surface-soft)"
       };
     }
 
@@ -125,8 +115,8 @@ export function useCustomerLookup() {
     ) {
 
       return {
-        label: "VIP 💎",
-        background: "#fef3c7"
+        label: "VIP ",
+        background: "var(--aps-brand-100)"
       };
     }
 
@@ -136,14 +126,14 @@ export function useCustomerLookup() {
     ) {
 
       return {
-        label: "Loyal 🔁",
-        background: "#dbeafe"
+        label: "Loyal ",
+        background: "var(--aps-surface-soft)"
       };
     }
 
     return {
-      label: "New 🆕",
-      background: "#e2e8f0"
+      label: "New",
+      background: "var(--aps-surface-soft)"
     };
   };
 

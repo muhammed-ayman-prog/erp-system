@@ -93,7 +93,7 @@ export default function AppDialog({
                 background: theme.colors.card,
                 border: `1px solid ${theme.colors.cardBorder}`,
                 borderRadius: 24,
-                boxShadow: theme.colors.shadow,
+                boxShadow: theme.shadow.xl,
               }}
             >
               {(title || subtitle) && (

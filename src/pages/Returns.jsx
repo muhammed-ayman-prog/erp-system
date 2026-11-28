@@ -1,3 +1,5 @@
+import { isInvoiceCancellationRecord } from "../utils/invoiceCancellation";
+import { PackageSearch, ClipboardList } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { collection } from "firebase/firestore";
 
@@ -94,10 +96,11 @@ useEffect(() => {
   const key = search.trim().toLowerCase();
 
   return data.filter(r =>
+  !isInvoiceCancellationRecord(r) && (
   (r.productName || "").toLowerCase().includes(key) ||
   (r.invoiceId || "").toLowerCase().includes(key) ||
   (r.branchName || "").toLowerCase().includes(key)
-);
+  ));
 }, [data, search]);
 
 const totalPages = Math.max(
@@ -150,7 +153,7 @@ const thStyle = {
   return (
     
     <div style={{ padding: "20px" }}>
-      {loadError && <div role="alert" style={{ color: "#b91c1c", marginBottom: 12 }}>{t("common.error")}</div>}
+      {loadError && <div role="alert" style={{ color: "var(--aps-danger)", marginBottom: 12 }}>{t("common.error")}</div>}
       
       {/* Header */}
 
@@ -291,7 +294,7 @@ const thStyle = {
     minWidth: 0,
     background: theme.colors.card,
     borderRadius: 16,
-    boxShadow: "0 8px 24px rgba(0,0,0,.06)",
+    boxShadow: "0 8px 24px color-mix(in srgb, var(--aps-text) 6%, transparent)",
     overflowX: "auto",
     WebkitOverflowScrolling: "touch"
   }}
@@ -339,7 +342,7 @@ const thStyle = {
     color: theme.colors.textSecondary
   }}
 >
-  <div style={{ fontSize: 40 }}>📦</div>
+  <PackageSearch size={36} strokeWidth={1.6} aria-hidden="true" />
 
   <div
     style={{
@@ -377,21 +380,21 @@ outlineOffset: -2,
   transition: "all .2s ease",
 
   boxShadow: isSelected
-  ? "0 10px 24px rgba(37,99,235,.18)"
-  : "0 4px 12px rgba(0,0,0,.05)"
+  ? "0 10px 24px color-mix(in srgb, var(--aps-brand-600) 18%, transparent)"
+  : "0 4px 12px color-mix(in srgb, var(--aps-text) 5%, transparent)"
 }}
 onMouseEnter={(e) => {
   if (!isSelected) {
     e.currentTarget.style.transform = "translateY(-2px)";
     e.currentTarget.style.boxShadow =
-      "0 10px 24px rgba(0,0,0,.10)";
+      "0 10px 24px color-mix(in srgb, var(--aps-text) 10%, transparent)";
   }
 }}
 
 onMouseLeave={(e) => {
   e.currentTarget.style.transform = "translateY(0)";
   e.currentTarget.style.boxShadow =
-    "0 4px 12px rgba(0,0,0,.05)";
+    "0 4px 12px color-mix(in srgb, var(--aps-text) 5%, transparent)";
 }}
                   
                 >
@@ -450,12 +453,12 @@ onMouseLeave={(e) => {
       fontWeight: 600,
       background:
         r.type === "refund"
-          ? "#fee2e2"
-          : "#dbeafe",
+          ? "var(--aps-surface-soft)"
+          : "var(--aps-surface-soft)",
       color:
         r.type === "refund"
-          ? "#dc2626"
-          : "#2563eb"
+          ? "var(--aps-danger)"
+          : "var(--aps-brand-600)"
     }}
   >
     {t(`returns.${r.type}`)}
@@ -484,12 +487,12 @@ onMouseLeave={(e) => {
       fontWeight: 600,
       background:
         r.status === "sold"
-          ? "#dcfce7"
-          : "#fef3c7",
+          ? "var(--aps-surface-soft)"
+          : "var(--aps-brand-100)",
       color:
         r.status === "sold"
-          ? "#166534"
-          : "#92400e"
+          ? "var(--aps-success)"
+          : "var(--aps-brand-700)"
     }}
   >
     {r.status === "sold"
@@ -531,7 +534,7 @@ onMouseLeave={(e) => {
   padding: "10px 18px",
   borderRadius: 12,
   border: `1px solid ${theme.colors.border}`,
-  background: page === 1 ? "#f3f4f6" : theme.colors.card,
+  background: page === 1 ? "var(--aps-surface-soft)" : theme.colors.card,
   cursor: page === 1 ? "not-allowed" : "pointer",
   fontWeight: 600,
   transition: ".2s"
@@ -559,7 +562,7 @@ onMouseLeave={(e) => {
   border: `1px solid ${theme.colors.border}`,
  background:
   page === totalPages
-    ? "#f3f4f6"
+    ? "var(--aps-surface-soft)"
     : theme.colors.card,
   cursor:
   page === totalPages
@@ -579,7 +582,7 @@ onMouseLeave={(e) => {
         background: theme.colors.card,
         borderRadius: 16,
         padding: 20,
-        boxShadow: "0 8px 24px rgba(0,0,0,.06)",
+        boxShadow: "0 8px 24px color-mix(in srgb, var(--aps-text) 6%, transparent)",
         position: isMobile ? "static" : "sticky",
         top: 20,
         alignSelf: "start",
@@ -593,7 +596,7 @@ onMouseLeave={(e) => {
             padding: "60px 20px"
           }}
         >
-          <div style={{ fontSize: 42 }}>📄</div>
+          <ClipboardList size={38} strokeWidth={1.6} aria-hidden="true" />
           <div
             style={{
               marginTop: 12,
@@ -731,7 +734,7 @@ const Card = ({
   display: "flex",
   flexDirection: "column",
   justifyContent: "center",
-  boxShadow: "0 8px 20px rgba(0,0,0,.05)"
+  boxShadow: "0 8px 20px color-mix(in srgb, var(--aps-text) 5%, transparent)"
 }}
   >
     <div

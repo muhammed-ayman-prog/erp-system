@@ -18,11 +18,11 @@ export default function CancelModal(props) {
     left: 0,
     right: 0,
     bottom: 0,
-    background: "rgba(0,0,0,0.5)",
+    background: "color-mix(in srgb, var(--aps-text) 50%, transparent)",
     display: "flex",
     justifyContent: "center",
     alignItems: "center",
-    zIndex: 1000   // 👈 مهم
+    zIndex: 1000 //  مهم
   };
   const modalBoxStyle = {
   background: theme.colors.card,
@@ -31,7 +31,7 @@ export default function CancelModal(props) {
   width: "100%",
   maxWidth: "380px",
   textAlign: "center",
-  boxShadow: "0 20px 40px rgba(0,0,0,0.2)",
+  boxShadow: "0 20px 40px color-mix(in srgb, var(--aps-text) 20%, transparent)",
   position: "relative",
 };
   return (
@@ -76,31 +76,31 @@ export default function CancelModal(props) {
         </option>
       
         <option value="طلب العميل">
-          👤 طلب العميل
+           طلب العميل
         </option>
       
         <option value="خطأ في إدخال الفاتورة">
-          📝 خطأ في إدخال الفاتورة
+           خطأ في إدخال الفاتورة
         </option>
       
         <option value="خطأ في المنتج">
-          📦 خطأ في المنتج
+           خطأ في المنتج
         </option>
       
         <option value="خطأ في السعر">
-          💰 خطأ في السعر
+           خطأ في السعر
         </option>
       
         <option value="خطأ في طريقة الدفع">
-          💳 خطأ في طريقة الدفع
+           خطأ في طريقة الدفع
         </option>
       
         <option value="فاتورة مكررة">
-          📄 فاتورة مكررة
+           فاتورة مكررة
         </option>
       
         <option value="other">
-          ✍️ أخرى...
+           أخرى...
         </option>
       </select>
       {cancelReasonType === "other" && (
@@ -147,7 +147,7 @@ export default function CancelModal(props) {
           padding: "8px 12px",
           borderRadius: "8px",
           background: theme.colors.danger,
-          color: "#fff",
+          color: "var(--aps-surface)",
           border: "none",
           opacity:
         !cancelReasonType ||

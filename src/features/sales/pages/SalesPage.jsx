@@ -62,6 +62,7 @@ const ProductPopup = lazy(() =>
   import("../components/ProductPopup")
 );
 import { hasPermission } from "../../../utils/permissions";
+import { getCustomProductCategories } from "../../../utils/productCategories";
 import { PERMISSIONS } from "../../../constants/permissions";
 const branchMap = {
   "Abbas Akkad 1": "abbasAkkad1",
@@ -73,7 +74,7 @@ const branchMap = {
 };
 
 export default function SalesPage() {
-  const { t,  lang } = useTranslate();
+  const { t, tt, lang } = useTranslate();
   const getBranchName = (id) => {
 
   if (
@@ -112,6 +113,14 @@ export default function SalesPage() {
   branches,
   pricing
 } = useProducts(selectedBranch);
+
+// Custom ready-product categories are derived from active product documents.
+// This avoids introducing a new collection or changing Firestore permissions.
+const customSalesCategories = useMemo(
+  () => getCustomProductCategories(productsWithStock, lang === "ar" ? "ar" : "en"),
+  [productsWithStock, lang]
+);
+
 const selectedBranchData =
   branches.find(
     branch => branch.id === selectedBranch
@@ -141,14 +150,6 @@ const isMusk = useMemo(() => {
 
 }, [selectedProduct]);
 
-// ✅ وده effect لوحده
-useEffect(() => {
-  if (isMusk) {
-  setContainerType("sample");
-  setSelectedSize(null);
-}
-}, [selectedProduct, isMusk]);
- 
 
   const [search, setSearch] = useState("");
   const popupState =
@@ -245,11 +246,15 @@ const {
   const [loadingCheckout, setLoadingCheckout] = useState(false);
 
   const navigate = useNavigate();
-  const [showCart, setShowCart] = useState(false);
-  useReturnedCart({
-  setCart,
-  setShowCart
-});
+  const [showCart, setShowCart] = useState(() => {
+    try {
+      const returned = JSON.parse(localStorage.getItem("returnedCart") || "[]");
+      return Array.isArray(returned) && returned.length > 0;
+    } catch {
+      return false;
+    }
+  });
+  useReturnedCart();
   const [showReturned, setShowReturned] = useState(false);
 const [returnedSearch, setReturnedSearch] = useState("");
 const { isMobile } = useResponsive();
@@ -285,28 +290,22 @@ const {
  
 
 const {
-  popupStep,
   setPopupStep,
-
-  showPopup,
   setShowPopup,
-
-  containerType,
   setContainerType,
-
-  selectedSize,
   setSelectedSize,
-
-  oilQty,
   setOilQty,
-  secondOil,
-setSecondOil,
-secondOilQty,
-setSecondOilQty,
-
-  editingItem,
-  setEditingItem
+  setSecondOil,
+  setSecondOilQty,
+  setEditingItem,
 } = popupState;
+
+useEffect(() => {
+  if (isMusk) {
+    setContainerType("sample");
+    setSelectedSize(null);
+  }
+}, [isMusk, setContainerType, setSelectedSize]);
 const customerState = useMemo(() => ({
   customerName,
   setCustomerName,
@@ -319,7 +318,9 @@ const customerState = useMemo(() => ({
   getCustomerTier
 }), [
   customerName,
+  setCustomerName,
   customerPhone,
+  setCustomerPhone,
   customerData,
   getCustomerTier
 ]);
@@ -343,10 +344,14 @@ const checkoutState = useMemo(() => ({
 }), [
   subtotal,
   discount,
+  setDiscount,
   total,
   paymentMethod,
+  setPaymentMethod,
   isSplitPayment,
+  setIsSplitPayment,
   splitPayments,
+  setSplitPayments,
   loadingCheckout
 ]);
 const handleStartSecondOilSelection = () => {
@@ -375,9 +380,14 @@ const popupActions = useMemo(() => ({
   setShowPopup,
   setEditingItem
 }), [
-  setEditingItem,
+  setSelectedProduct,
+  setSelectedSize,
+  setContainerType,
+  setOilQty,
   setSecondOil,
-  setSecondOilQty
+  setSecondOilQty,
+  setShowPopup,
+  setEditingItem
 ]);
 const {
   handleSelectProduct
@@ -475,13 +485,16 @@ const salesContextValue = useMemo(() => ({
  customerState,
  checkoutState,
  handleCheckoutAction,
+ selectedSeller,
  user,
  loading,
  inventoryMap,
  addToCart,
  updateCartItem,
  getPrice,
- saleDate
+ saleDate,
+ setToastText,
+ setShowToast
 ]);
 
 const cartContextValue = useMemo(() => ({
@@ -498,6 +511,7 @@ const cartContextValue = useMemo(() => ({
   removeItem
 }), [
   cart,
+  setCart,
   cartCount,
   subtotal,
   total,
@@ -571,7 +585,7 @@ return (
   >
     {!isMobile && (
       <div className="cat-title">
-        📦 {t("products.categoriesLabel")}
+        {t("products.categoriesLabel")}
       </div>
     )}
 
@@ -582,6 +596,7 @@ return (
       setSubTab={setSubTab}
       setPopupStep={setPopupStep}
       setShowPopup={setShowPopup}
+      customCategories={customSalesCategories}
       t={t}
     />
   </div>
@@ -674,6 +689,9 @@ return (
     visibleProducts={visibleProducts}
     theme={theme}
     t={t}
+    tt={tt}
+    search={search}
+    customCategories={customSalesCategories}
   />
 )}
   

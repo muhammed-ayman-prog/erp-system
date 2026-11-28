@@ -4,7 +4,7 @@ export default function AccordionGroup({
   onToggle,
   children,
 
-  background = "#f3f4f6",
+  background = "var(--aps-surface-soft)",
 
   contentStyle = {},
 
@@ -15,7 +15,7 @@ export default function AccordionGroup({
 
   return (
 
-    <div>
+    <div className={className}>
 
       <button
         onClick={onToggle}

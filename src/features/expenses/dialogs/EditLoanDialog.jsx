@@ -95,6 +95,6 @@ const dateLabelStyle = {
   display: "block",
   fontSize: 13,
   fontWeight: 600,
-  color: "#64748b",
+  color: "var(--aps-brand-600)",
   marginBottom: 7,
 };

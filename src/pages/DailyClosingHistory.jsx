@@ -27,13 +27,7 @@ import {
   Wallet,
 } from "lucide-react";
 
-import {
-  collection,
-  onSnapshot,
-  orderBy,
-  query,
-  where,
-} from "firebase/firestore";
+import { collection } from "firebase/firestore";
 
 import { exportClosingPDF } from "../utils/exportClosingPDF";
 import { db } from "../firebase";
@@ -48,11 +42,13 @@ import { subscribeBranchScopedCollection } from "../constants/branches";
 // HELPERS
 // ======================================================
 
+const EMPTY_CLOSINGS = [];
+
 const cardStyle = {
   background: theme.colors.card,
   border: `1px solid ${theme.colors.border}`,
   borderRadius: 22,
-  boxShadow: "0 8px 24px rgba(15, 23, 42, 0.045)",
+  boxShadow: "0 8px 24px color-mix(in srgb, var(--aps-brand-800) 4.5%, transparent)",
 };
 
 const formatMoney = (num, lang = "en") => {
@@ -102,21 +98,21 @@ const formatDate = (timestamp, lang) => {
 const getStatusConfig = (status, lang) => {
   const config = {
     matched: {
-      bg: "#F0FDF4",
-      color: "#15803D",
-      border: "#BBF7D0",
+      bg: "var(--aps-surface)",
+      color: "var(--aps-success)",
+      border: "var(--aps-olive-soft)",
       label: lang === "ar" ? "مطابق" : "Matched",
     },
     over: {
-      bg: "#FFFBEB",
-      color: "#B45309",
-      border: "#FDE68A",
+      bg: "var(--aps-surface-soft)",
+      color: "var(--aps-brand-700)",
+      border: "var(--aps-warning-soft)",
       label: lang === "ar" ? "زيادة" : "Over", 
     },
     short: {
-      bg: "#FEF2F2",
-      color: "#B91C1C",
-      border: "#FECACA",
+      bg: "var(--aps-surface)",
+      color: "var(--aps-danger)",
+      border: "var(--aps-danger-soft)",
       label: lang === "ar" ? "عجز" : "Shortage",
     },
   };
@@ -146,8 +142,10 @@ export default function DailyClosingHistory() {
     typeof window !== "undefined" &&
     window.matchMedia("(max-width: 768px)").matches;
 
-  const [loading, setLoading] = useState(true);
-  const [closings, setClosings] = useState([]);
+  const [loadedScope, setLoadedScope] = useState("");
+  const loading = Boolean(branchToUse) && loadedScope !== branchToUse;
+  const [closingsState, setClosingsState] = useState({ scope: "", rows: [] });
+  const closings = closingsState.scope === branchToUse ? closingsState.rows : EMPTY_CLOSINGS;
   const [search, setSearch] = useState("");
   const [expandedRow, setExpandedRow] = useState(null);
   const [sortBy, setSortBy] = useState("latest");
@@ -158,14 +156,8 @@ export default function DailyClosingHistory() {
 
   useEffect(() => {
     if (!branchToUse) {
-      setClosings([]);
-      setLoading(false);
       return undefined;
     }
-
-    setLoading(true);
-setClosings([]);
-setExpandedRow(null);
 
     const unsubscribe = subscribeBranchScopedCollection({
       collectionRef: collection(db, "dailyClosings"),
@@ -173,14 +165,14 @@ setExpandedRow(null);
       selectedBranch: branchToUse,
       orderByField: "createdAt",
       onData: (rows) => {
-        setClosings(rows);
+        setClosingsState({ scope: branchToUse, rows });
         setExpandedRow(null);
         setSearch("");
-        setLoading(false);
+        setLoadedScope(branchToUse);
       },
       onError: (error) => {
         console.error("Daily Closing History Error:", error);
-        setLoading(false);
+        setLoadedScope(branchToUse);
       },
     });
 
@@ -279,7 +271,7 @@ setExpandedRow(null);
             style={{
               height: 150,
               borderRadius: 22,
-              background: "#E8EEF6",
+              background: "var(--aps-surface-soft)",
               animation: "closingHistoryPulse 1.3s ease-in-out infinite",
             }}
           />
@@ -313,15 +305,15 @@ setExpandedRow(null);
           from { opacity: 0; transform: translateY(6px); }
           to { opacity: 1; transform: translateY(0); }
         }
-        .closing-history-row:hover { background: #F8FAFC !important; }
+        .closing-history-row:hover { background: var(--aps-surface) !important; }
         .closing-history-search:focus,
         .closing-history-sort:focus {
-          border-color: #93C5FD !important;
-          box-shadow: 0 0 0 3px rgba(37, 99, 235, .09);
+          border-color: var(--aps-brand-100) !important;
+          box-shadow: 0 0 0 3px color-mix(in srgb, var(--aps-brand-600) 9%, transparent);
         }
         .closing-history-pdf:hover {
           transform: translateY(-2px);
-          background: #DBEAFE !important;
+          background: var(--aps-surface-soft) !important;
         }
         .closing-history-pdf:active { transform: translateY(0); }
       `}</style>
@@ -340,8 +332,8 @@ setExpandedRow(null);
           flexWrap: "wrap",
           gap: 18,
           marginBottom: 24,
-          background: "linear-gradient(135deg, #EFF6FF 0%, #FFFFFF 72%)",
-          borderColor: "#DBEAFE",
+          background: "linear-gradient(135deg, var(--aps-surface) 0%, var(--aps-surface) 72%)",
+          borderColor: "var(--aps-surface-soft)",
         }}
       >
         <div
@@ -361,8 +353,8 @@ setExpandedRow(null);
               display: "flex",
               alignItems: "center",
               justifyContent: "center",
-              background: "#DBEAFE",
-              color: "#2563EB",
+              background: "var(--aps-surface-soft)",
+              color: "var(--aps-brand-600)",
             }}
           >
             <FileText size={isMobile ? 23 : 27} />
@@ -372,7 +364,7 @@ setExpandedRow(null);
             <h1
               style={{
                 margin: 0,
-                color: "#0F172A",
+                color: "var(--aps-brand-800)",
                 fontSize: isMobile ? 21 : 27,
                 lineHeight: 1.3,
                 fontWeight: 900,
@@ -383,7 +375,7 @@ setExpandedRow(null);
             <div
               style={{
                 marginTop: 6,
-                color: "#64748B",
+                color: "var(--aps-brand-600)",
                 fontSize: isMobile ? 12 : 14,
                 lineHeight: 1.6,
               }}
@@ -400,9 +392,9 @@ setExpandedRow(null);
             gap: 9,
             padding: "10px 14px",
             borderRadius: 14,
-            background: "#FFFFFF",
-            border: "1px solid #DBEAFE",
-            color: "#1D4ED8",
+            background: "var(--aps-surface)",
+            border: "1px solid var(--aps-surface-soft)",
+            color: "var(--aps-brand-600)",
             fontSize: 13,
             fontWeight: 800,
             whiteSpace: "nowrap",
@@ -433,25 +425,25 @@ setExpandedRow(null);
           title={t("dailyClosing.closings")}
           value={stats.total}
           icon={<CalendarDays size={19} />}
-          color="#2563EB"
+          color="var(--aps-brand-600)"
         />
         <StatCard
           title={t("dailyClosing.matchedCount")}
           value={stats.matched}
           icon={<CheckCircle2 size={19} />}
-          color="#16A34A"
+          color="var(--aps-success)"
         />
         <StatCard
           title={t("dailyClosing.cashOver")}
           value={stats.over}
           icon={<AlertTriangle size={19} />}
-          color="#D97706"
+          color="var(--aps-brand-700)"
         />
         <StatCard
           title={t("dailyClosing.shortages")}
           value={stats.shortage}
           icon={<TrendingDown size={19} />}
-          color="#DC2626"
+          color="var(--aps-danger)"
         />
       </div>
 
@@ -503,7 +495,7 @@ setExpandedRow(null);
             style={{
               padding: "7px 11px",
               borderRadius: 10,
-              background: "#F8FAFC",
+              background: "var(--aps-surface)",
               border: `1px solid ${theme.colors.border}`,
               color: theme.colors.textSecondary,
               fontSize: 12,
@@ -532,7 +524,7 @@ setExpandedRow(null);
                 transform: "translateY(-50%)",
                 right: lang === "ar" ? 15 : "auto",
                 left: lang === "en" ? 15 : "auto",
-                color: "#94A3B8",
+                color: "var(--aps-brand-600)",
                 pointerEvents: "none",
               }}
             />
@@ -548,7 +540,7 @@ setExpandedRow(null);
                 borderRadius: 13,
                 border: `1px solid ${theme.colors.border}`,
                 padding: lang === "ar" ? "0 44px 0 14px" : "0 14px 0 44px",
-                background: "#FFFFFF",
+                background: "var(--aps-surface)",
                 color: theme.colors.text,
                 fontSize: 14,
                 outline: "none",
@@ -567,7 +559,7 @@ setExpandedRow(null);
               borderRadius: 13,
               border: `1px solid ${theme.colors.border}`,
               padding: "0 13px",
-              background: "#FFFFFF",
+              background: "var(--aps-surface)",
               color: theme.colors.text,
               fontSize: 13,
               fontWeight: 700,
@@ -590,8 +582,8 @@ setExpandedRow(null);
               padding: "0 17px",
               borderRadius: 13,
               border: `1px solid ${theme.colors.border}`,
-              background: search ? "#EFF6FF" : "#F8FAFC",
-              color: search ? "#2563EB" : "#94A3B8",
+              background: search ? "var(--aps-surface)" : "var(--aps-surface)",
+              color: search ? "var(--aps-brand-600)" : "var(--aps-brand-600)",
               fontSize: 13,
               fontWeight: 800,
               cursor: search ? "pointer" : "not-allowed",
@@ -624,8 +616,8 @@ setExpandedRow(null);
               display: "flex",
               alignItems: "center",
               justifyContent: "center",
-              background: "#EFF6FF",
-              color: "#2563EB",
+              background: "var(--aps-surface)",
+              color: "var(--aps-brand-600)",
             }}
           >
             <FileText size={31} />
@@ -672,7 +664,7 @@ setExpandedRow(null);
               flexWrap: "wrap",
               gap: 10,
               borderBottom: `1px solid ${theme.colors.border}`,
-              background: "linear-gradient(180deg, #FFFFFF 0%, #FAFCFF 100%)",
+              background: "linear-gradient(180deg, var(--aps-surface) 0%, var(--aps-surface) 100%)",
             }}
           >
             <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
@@ -684,8 +676,8 @@ setExpandedRow(null);
                   display: "flex",
                   alignItems: "center",
                   justifyContent: "center",
-                  background: "#EFF6FF",
-                  color: "#2563EB",
+                  background: "var(--aps-surface)",
+                  color: "var(--aps-brand-600)",
                 }}
               >
                 <CalendarDays size={18} />
@@ -716,9 +708,9 @@ setExpandedRow(null);
               style={{
                 padding: "7px 11px",
                 borderRadius: 10,
-                background: "#F8FAFC",
-                color: "#475569",
-                border: "1px solid #E2E8F0",
+                background: "var(--aps-surface)",
+                color: "var(--aps-brand-600)",
+                border: "1px solid var(--aps-surface-soft)",
                 fontSize: 12,
                 fontWeight: 800,
               }}
@@ -734,7 +726,7 @@ setExpandedRow(null);
                   padding: "10px 15px",
                   fontSize: 11,
                   color: theme.colors.textSecondary,
-                  background: "#F8FAFC",
+                  background: "var(--aps-surface)",
                   borderBottom: `1px solid ${theme.colors.border}`,
                 }}
               >
@@ -787,7 +779,7 @@ setExpandedRow(null);
                         onClick={() => setExpandedRow(isExpanded ? null : item.id)}
                         style={{
                           cursor: "pointer",
-                          background: isExpanded ? "#F8FAFC" : "#FFFFFF",
+                          background: isExpanded ? "var(--aps-surface)" : "var(--aps-surface)",
                           transition: "background .18s ease",
                         }}
                       >
@@ -800,8 +792,8 @@ setExpandedRow(null);
                               alignItems: "center",
                               justifyContent: "center",
                               borderRadius: 9,
-                              background: isExpanded ? "#DBEAFE" : "#F1F5F9",
-                              color: isExpanded ? "#2563EB" : "#64748B",
+                              background: isExpanded ? "var(--aps-surface-soft)" : "var(--aps-surface-soft)",
+                              color: isExpanded ? "var(--aps-brand-600)" : "var(--aps-brand-600)",
                             }}
                           >
                             {isExpanded ? <ChevronUp size={17} /> : <ChevronDown size={17} />}
@@ -813,7 +805,7 @@ setExpandedRow(null);
                         </Td>
 
                         <Td>
-                          <span style={{ fontWeight: 750, color: "#334155" }}>
+                          <span style={{ fontWeight: 750, color: "var(--aps-brand-800)" }}>
                             {item.businessDate || "-"}
                           </span>
                         </Td>
@@ -862,9 +854,9 @@ setExpandedRow(null);
                               width: 39,
                               height: 39,
                               borderRadius: 11,
-                              border: "1px solid #BFDBFE",
-                              background: "#EFF6FF",
-                              color: "#2563EB",
+                              border: "1px solid var(--aps-brand-100)",
+                              background: "var(--aps-surface)",
+                              color: "var(--aps-brand-600)",
                               display: "inline-flex",
                               alignItems: "center",
                               justifyContent: "center",
@@ -883,7 +875,7 @@ setExpandedRow(null);
                             colSpan={10}
                             style={{
                               padding: 0,
-                              background: "#F8FAFC",
+                              background: "var(--aps-surface)",
                               borderBottom: `1px solid ${theme.colors.border}`,
                             }}
                           >
@@ -904,8 +896,8 @@ setExpandedRow(null);
                                   flexWrap: "wrap",
                                   gap: 13,
                                   marginBottom: 17,
-                                  background: "linear-gradient(135deg, #EFF6FF 0%, #FFFFFF 100%)",
-                                  borderColor: "#DBEAFE",
+                                  background: "linear-gradient(135deg, var(--aps-surface) 0%, var(--aps-surface) 100%)",
+                                  borderColor: "var(--aps-surface-soft)",
                                   boxShadow: "none",
                                 }}
                               >
@@ -919,21 +911,21 @@ setExpandedRow(null);
                                       display: "flex",
                                       alignItems: "center",
                                       justifyContent: "center",
-                                      background: "#DBEAFE",
-                                      color: "#2563EB",
+                                      background: "var(--aps-surface-soft)",
+                                      color: "var(--aps-brand-600)",
                                     }}
                                   >
                                     <BadgeDollarSign size={21} />
                                   </div>
                                   <div>
-                                    <div style={{ fontSize: 13, color: "#64748B", marginBottom: 4 }}>
+                                    <div style={{ fontSize: 13, color: "var(--aps-brand-600)", marginBottom: 4 }}>
                                       {t("dailyClosing.summary")}
                                     </div>
                                     <div
                                       dir="ltr"
                                       style={{
                                         fontSize: isMobile ? 19 : 23,
-                                        color: "#0F172A",
+                                        color: "var(--aps-brand-800)",
                                         fontWeight: 900,
                                         fontVariantNumeric: "tabular-nums",
                                       }}
@@ -948,9 +940,9 @@ setExpandedRow(null);
                                     style={{
                                       padding: "8px 11px",
                                       borderRadius: 10,
-                                      background: "#FFFFFF",
-                                      border: "1px solid #DBEAFE",
-                                      color: "#475569",
+                                      background: "var(--aps-surface)",
+                                      border: "1px solid var(--aps-surface-soft)",
+                                      color: "var(--aps-brand-600)",
                                       fontSize: 12,
                                       fontWeight: 750,
                                     }}
@@ -983,7 +975,7 @@ setExpandedRow(null);
                                     actual={item.actualCash}
                                     difference={item.difference}
                                     status={item.differenceStatus}
-                                    color="#16A34A"
+                                    color="var(--aps-success)"
                                     icon={<Wallet size={18} />}
                                     lang={lang}
                                   />
@@ -995,7 +987,7 @@ setExpandedRow(null);
                                       actual={item.actualVisa}
                                       difference={item.visaDifference}
                                       status={item.visaDifferenceStatus}
-                                      color="#7C3AED"
+                                      color="var(--aps-brand-600)"
                                       icon={<CreditCard size={18} />}
                                       lang={lang}
                                     />
@@ -1008,7 +1000,7 @@ setExpandedRow(null);
                                       actual={item.actualInstapay}
                                       difference={item.instapayDifference}
                                       status={item.instapayDifferenceStatus}
-                                      color="#0F766E"
+                                      color="var(--aps-brand-800)"
                                       icon={<Landmark size={18} />}
                                       lang={lang}
                                     />
@@ -1036,63 +1028,63 @@ setExpandedRow(null);
                                     title={t("dailyClosing.salesTotal")}
                                     value={item.totalSales}
                                     lang={lang}
-                                    color="#2563EB"
+                                    color="var(--aps-brand-600)"
                                     icon={<BadgeDollarSign size={18} />}
                                   />
                                   <BreakdownCard
                                     title={t("dailyClosing.cashOnly")}
                                     value={item.cashSales}
                                     lang={lang}
-                                    color="#16A34A"
+                                    color="var(--aps-success)"
                                     icon={<Wallet size={18} />}
                                   />
                                   <BreakdownCard
                                     title={t("dailyClosing.visa")}
                                     value={item.visaSales}
                                     lang={lang}
-                                    color="#7C3AED"
+                                    color="var(--aps-brand-600)"
                                     icon={<CreditCard size={18} />}
                                   />
                                   <BreakdownCard
                                     title={t("dailyClosing.instapay")}
                                     value={item.instapaySales}
                                     lang={lang}
-                                    color="#0F766E"
+                                    color="var(--aps-brand-800)"
                                     icon={<Landmark size={18} />}
                                   />
                                   <BreakdownCard
                                     title={t("dailyClosing.refundsOnly")}
                                     value={item.refunds}
                                     lang={lang}
-                                    color="#DC2626"
+                                    color="var(--aps-danger)"
                                     icon={<RotateCcw size={18} />}
                                   />
                                   <BreakdownCard
                                     title={t("dailyClosing.expensesOnly")}
                                     value={item.expenses}
                                     lang={lang}
-                                    color="#EA580C"
+                                    color="var(--aps-brand-500)"
                                     icon={<Receipt size={18} />}
                                   />
                                   <BreakdownCard
                                     title={t("dailyClosing.loansOnly")}
                                     value={item.loans}
                                     lang={lang}
-                                    color="#D97706"
+                                    color="var(--aps-brand-700)"
                                     icon={<Landmark size={18} />}
                                   />
                                   <BreakdownCard
                                     title={t("dailyClosing.bonusesOnly")}
                                     value={item.bonuses}
                                     lang={lang}
-                                    color="#22A06B"
+                                    color="var(--aps-success)"
                                     icon={<Gift size={18} />}
                                   />
                                   <BreakdownCard
                                     title={t("dailyClosing.invoiceCount")}
                                     value={item.invoices}
                                     lang={lang}
-                                    color="#475569"
+                                    color="var(--aps-brand-600)"
                                     icon={<FileText size={18} />}
                                     isMoney={false}
                                   />
@@ -1105,7 +1097,7 @@ setExpandedRow(null);
                                   style={{
                                     borderRadius: 16,
                                     padding: 17,
-                                    background: "#FFFFFF",
+                                    background: "var(--aps-surface)",
                                     border: `1px solid ${theme.colors.border}`,
                                     display: "flex",
                                     alignItems: "flex-start",
@@ -1118,8 +1110,8 @@ setExpandedRow(null);
                                       height: 34,
                                       minWidth: 34,
                                       borderRadius: 10,
-                                      background: "#F1F5F9",
-                                      color: "#475569",
+                                      background: "var(--aps-surface-soft)",
+                                      color: "var(--aps-brand-600)",
                                       display: "flex",
                                       alignItems: "center",
                                       justifyContent: "center",
@@ -1183,7 +1175,7 @@ function StatCard({ title, value, icon, color }) {
         minHeight: 126,
         padding: 17,
         borderRadius: 18,
-        boxShadow: "0 3px 12px rgba(15, 23, 42, .035)",
+        boxShadow: "0 3px 12px color-mix(in srgb, var(--aps-brand-800) 3.5%, transparent)",
         display: "flex",
         flexDirection: "column",
         justifyContent: "space-between",
@@ -1312,7 +1304,7 @@ function PaymentReconciliationCard({
         minWidth: 0,
         padding: 16,
         borderRadius: 17,
-        boxShadow: "0 2px 8px rgba(15, 23, 42, .025)",
+        boxShadow: "0 2px 8px color-mix(in srgb, var(--aps-brand-800) 2.5%, transparent)",
       }}
     >
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, marginBottom: 15 }}>
@@ -1405,7 +1397,7 @@ function BreakdownCard({ title, value, color, icon, lang, isMoney = true }) {
         minHeight: isMoney ? 112 : 100,
         padding: 15,
         borderRadius: 16,
-        boxShadow: "0 2px 8px rgba(15, 23, 42, .025)",
+        boxShadow: "0 2px 8px color-mix(in srgb, var(--aps-brand-800) 2.5%, transparent)",
         display: "flex",
         flexDirection: "column",
         justifyContent: "space-between",
@@ -1453,8 +1445,8 @@ function BreakdownCard({ title, value, color, icon, lang, isMoney = true }) {
 function CellWithIcon({ icon, text }) {
   return (
     <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}>
-      <span style={{ display: "inline-flex", color: "#94A3B8", flexShrink: 0 }}>{icon}</span>
-      <span style={{ color: "#334155", fontWeight: 650 }}>{text}</span>
+      <span style={{ display: "inline-flex", color: "var(--aps-brand-600)", flexShrink: 0 }}>{icon}</span>
+      <span style={{ color: "var(--aps-brand-800)", fontWeight: 650 }}>{text}</span>
     </div>
   );
 }
@@ -1468,9 +1460,9 @@ function Th({ children, width }) {
         top: 0,
         zIndex: 2,
         padding: "14px 15px",
-        background: "#F8FAFC",
+        background: "var(--aps-surface)",
         borderBottom: `1px solid ${theme.colors.border}`,
-        color: "#64748B",
+        color: "var(--aps-brand-600)",
         whiteSpace: "nowrap",
         textAlign: "start",
         fontSize: 11,

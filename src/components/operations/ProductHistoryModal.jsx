@@ -23,55 +23,55 @@ export default function ProductHistoryModal({
     switch (action) {
       case "CREATE_PRODUCT":
         return {
-          label: "➕ Product Created",
+          label: " Product Created",
           color: theme.colors.success,
         };
 
       case "UPDATE_PRODUCT":
         return {
-          label: "✏️ Product Updated",
+          label: " Product Updated",
           color: theme.colors.warning,
         };
 
       case "ARCHIVE_PRODUCT":
         return {
-          label: "📦 Product Archived",
+          label: " Product Archived",
           color: theme.colors.danger,
         };
 
       case "RESTORE_PRODUCT":
         return {
-          label: "♻️ Product Restored",
+          label: " Product Restored",
           color: theme.colors.info,
         };
 
       case "TRANSFER_STOCK":
         return {
-          label: "🔄 Stock Transfer",
+          label: " Stock Transfer",
           color: theme.colors.primary,
         };
 
       case "ADJUST_STOCK":
         return {
-          label: "⚖️ Stock Adjustment",
+          label: " Stock Adjustment",
           color: theme.colors.purple,
         };
 
       case "UNDO_TRANSFER":
         return {
-          label: "↩️ Transfer Reversed",
+          label: "↩ Transfer Reversed",
           color: theme.colors.danger,
         };
 
       case "UNDO_ADJUSTMENT":
         return {
-          label: "↩️ Adjustment Reversed",
+          label: "↩ Adjustment Reversed",
           color: theme.colors.danger,
         };
 
       case "EDIT_ACTIVITY":
         return {
-          label: "✏️ Activity Edited",
+          label: " Activity Edited",
           color: theme.colors.warning,
         };
 
@@ -322,7 +322,7 @@ const getFieldValue = (field, value) => {
             fontSize: 13,
           }}
         >
-          📦 <strong>Qty:</strong>{" "}
+           <strong>Qty:</strong>{" "}
           {formatValue(details.qty)}
         </p>
 
@@ -333,7 +333,7 @@ const getFieldValue = (field, value) => {
             fontSize: 13,
           }}
         >
-          📤 <strong>From:</strong>{" "}
+           <strong>From:</strong>{" "}
           {formatValue(details.fromBranchName)}
         </p>
 
@@ -344,7 +344,7 @@ const getFieldValue = (field, value) => {
             fontSize: 13,
           }}
         >
-          📥 <strong>To:</strong>{" "}
+           <strong>To:</strong>{" "}
           {formatValue(details.toBranchName)}
         </p>
       </div>
@@ -374,7 +374,7 @@ const getFieldValue = (field, value) => {
             fontSize: 13,
           }}
         >
-          🏢 <strong>Branch:</strong>{" "}
+           <strong>Branch:</strong>{" "}
           {formatValue(item.branchName)}
         </p>
 
@@ -385,7 +385,7 @@ const getFieldValue = (field, value) => {
             fontSize: 13,
           }}
         >
-          📦 <strong>Qty:</strong>{" "}
+           <strong>Qty:</strong>{" "}
           {formatValue(details.qty)}
         </p>
 
@@ -396,11 +396,11 @@ const getFieldValue = (field, value) => {
             fontSize: 13,
           }}
         >
-          ⚖️ <strong>Type:</strong>{" "}
+           <strong>Type:</strong>{" "}
           {details.adjustType === "increase"
-            ? "Increase ➕"
+            ? "Increase "
             : details.adjustType === "decrease"
-            ? "Decrease ➖"
+            ? "Decrease "
             : "-"}
         </p>
 
@@ -412,7 +412,7 @@ const getFieldValue = (field, value) => {
               fontSize: 13,
             }}
           >
-            📝 <strong>Reason:</strong>{" "}
+             <strong>Reason:</strong>{" "}
             {details.reason}
           </p>
         )}
@@ -469,7 +469,7 @@ const getFieldValue = (field, value) => {
               color: theme.colors.text,
             }}
           >
-            🕘 Product History
+             Product History
           </h3>
 
           <div
@@ -592,7 +592,7 @@ const getFieldValue = (field, value) => {
                       fontSize: 13,
                     }}
                   >
-                    👤{" "}
+                    {" "}
                     {item.performedByName ||
                       "Unknown"}
                   </p>
@@ -606,7 +606,7 @@ const getFieldValue = (field, value) => {
                         fontSize: 13,
                       }}
                     >
-                      🏢 {item.branchName}
+                       {item.branchName}
                     </p>
                   )}
 
@@ -619,7 +619,7 @@ const getFieldValue = (field, value) => {
                         fontSize: 13,
                       }}
                     >
-                      📦 {item.targetName}
+                       {item.targetName}
                     </p>
                   )}
 
@@ -682,7 +682,7 @@ const getFieldValue = (field, value) => {
                       color: theme.colors.textSecondary,
                     }}
                   >
-                    🕒{" "}
+                    {" "}
                     {item.createdAt?.toDate
                       ? item.createdAt
                           .toDate()

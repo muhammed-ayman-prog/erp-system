@@ -1,4 +1,5 @@
 const admin = require("firebase-admin");
+const { FieldValue } = require("firebase-admin/firestore");
 
 function getInventoryRef(branchId, productId) {
   return admin
@@ -45,7 +46,7 @@ function writeInventory(
       productId,
       quantity,
       updatedAt:
-        admin.firestore.FieldValue.serverTimestamp(),
+        FieldValue.serverTimestamp(),
     },
     { merge: true }
   );

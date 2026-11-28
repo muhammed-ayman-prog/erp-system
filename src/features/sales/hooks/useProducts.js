@@ -10,26 +10,39 @@ import { db } from "../../../firebase";
 import { useAuth } from "../../../store/useAuth";
 import { getBranchesForUser, subscribeBranchScopedCollection } from "../../../constants/branches";
 import { getEffectiveBranchId } from "../../../utils/branchAccess";
+
+const EMPTY_COSTS = Object.freeze({});
+const EMPTY_INVENTORY_MAP = Object.freeze({});
 export function useProducts(selectedBranch) {
   const { user } = useAuth();
   const effectiveBranch = getEffectiveBranchId(user, selectedBranch);
   const [products, setProducts] = useState([]);
+  const [productCostsState, setProductCostsState] = useState({
+    ownerUid: null,
+    costs: EMPTY_COSTS,
+  });
+  // Never expose cached owner-only costs when another account/role is active.
+  const productCosts = user?.role === "owner" && productCostsState.ownerUid === user?.uid
+    ? productCostsState.costs
+    : EMPTY_COSTS;
+  const productsWithAuthorizedCosts = useMemo(() => products.map((product) => {
+    if (user?.role !== "owner") return product;
+    const cost = productCosts[product.id];
+    return cost ? { ...product, ...cost } : product;
+  }), [products, productCosts, user?.role]);
   const productsMap = useMemo(() => {
-
-  return products.reduce((acc, product) => {
-
-    acc[product.id] = product;
-
-    return acc;
-
-  }, {});
-
-}, [products]);
+    return productsWithAuthorizedCosts.reduce((acc, product) => {
+      acc[product.id] = product;
+      return acc;
+    }, {});
+  }, [productsWithAuthorizedCosts]);
   const [loadingProducts, setLoadingProducts] =
     useState(true);
 
-  const [inventoryMap, setInventoryMap] =
-    useState({});
+  const [inventoryState, setInventoryState] = useState({ scope: "", map: {} });
+  const inventoryMap = inventoryState.scope === effectiveBranch
+    ? inventoryState.map
+    : EMPTY_INVENTORY_MAP;
 
   const [branches, setBranches] = useState([]);
 
@@ -57,6 +70,27 @@ export function useProducts(selectedBranch) {
   }, []);
 
  // 🔥 Products Realtime
+useEffect(() => {
+  if (user?.role !== "owner" || !user?.uid) return undefined;
+
+  const ownerUid = user.uid;
+  const unsubscribe = onSnapshot(
+    collection(db, "productCosts"),
+    (snapshot) => {
+      const nextCosts = {};
+      snapshot.docs.forEach((costDoc) => {
+        nextCosts[costDoc.id] = costDoc.data() || {};
+      });
+      setProductCostsState({ ownerUid, costs: nextCosts });
+    },
+    (error) => {
+      console.error("Unable to load protected product costs", error);
+      setProductCostsState({ ownerUid, costs: EMPTY_COSTS });
+    }
+  );
+  return () => unsubscribe();
+}, [user?.role, user?.uid]);
+
 useEffect(() => {
 
   const unsub = onSnapshot(
@@ -86,7 +120,6 @@ useEffect(() => {
   // 🔥 Inventory
   useEffect(() => {
     let active = true;
-    setInventoryMap({});
     if (!user || !effectiveBranch) return undefined;
 
     const unsubscribe = subscribeBranchScopedCollection({
@@ -100,12 +133,12 @@ useEffect(() => {
           if (!data.productId) return;
           map[data.productId] = (map[data.productId] || 0) + Number(data.quantity || 0);
         });
-        setInventoryMap(map);
+        setInventoryState({ scope: effectiveBranch, map });
       },
       onError: (error) => {
         if (!active) return;
         console.error("Inventory listener failed while loading products", error);
-        setInventoryMap({});
+        setInventoryState({ scope: effectiveBranch, map: {} });
       },
     });
     return () => { active = false; unsubscribe(); };
@@ -150,7 +183,7 @@ useEffect(() => {
 ]);
 
   return {
-    products,
+    products: productsWithAuthorizedCosts,
     productsMap,
     productsWithStock,
     loadingProducts,

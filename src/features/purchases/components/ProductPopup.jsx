@@ -1,5 +1,5 @@
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Minus,
   Plus,
@@ -16,7 +16,7 @@ import AppBadge from "../../../components/ui/AppBadge";
 
 import { theme } from "../../../theme";
 import { useTranslate } from "../../../useTranslate";
-import { usePurchaseContext } from "../context/PurchaseContext";
+import { usePurchaseContext } from "../context/usePurchaseContext";
 
 const getIcon = (category) => {
   const cat = (category || "").toLowerCase();
@@ -50,58 +50,45 @@ export default function ProductPopup() {
   const [quantity, setQuantity] = useState("");
   const quantityInputRef = useRef(null);
 
-  useEffect(() => {
-    if (!popupOpen) return;
-
-    setQuantity("");
-
-    // التركيز على خانة الكمية بعد فتح الـ Popup
-    const timer = setTimeout(() => {
-      quantityInputRef.current?.focus();
-    }, 100);
-
-    return () => clearTimeout(timer);
-  }, [popupOpen, selectedProduct]);
-
-  useEffect(() => {
-    if (!popupOpen) return;
-
-    const handleKeyDown = (e) => {
-      if (e.key === "Enter") {
-        e.preventDefault();
-        handleAdd();
-      }
-    };
-
-    window.addEventListener("keydown", handleKeyDown);
-
-    return () =>
-      window.removeEventListener("keydown", handleKeyDown);
-  }, [popupOpen, quantity, selectedProduct]);
-
-  const close = () => {
+  const close = useCallback(() => {
     setPopupOpen(false);
     setSelectedProduct(null);
     setQuantity("");
-  };
+  }, [setPopupOpen, setSelectedProduct]);
 
-  const handleAdd = () => {
+  const handleAdd = useCallback(() => {
     if (!selectedProduct) return;
 
     const parsedQuantity = Number(quantity);
-
-    if (
-      !Number.isInteger(parsedQuantity) ||
-      parsedQuantity < 1
-    ) {
+    if (!Number.isInteger(parsedQuantity) || parsedQuantity < 1) {
       quantityInputRef.current?.focus();
       return;
     }
 
     addToCart(selectedProduct, parsedQuantity);
-
     close();
-  };
+  }, [selectedProduct, quantity, addToCart, close]);
+
+  useEffect(() => {
+    if (!popupOpen) return;
+
+    const timer = setTimeout(() => quantityInputRef.current?.focus(), 100);
+    return () => clearTimeout(timer);
+  }, [popupOpen, selectedProduct]);
+
+  useEffect(() => {
+    if (!popupOpen) return undefined;
+
+    const handleKeyDown = (event) => {
+      if (event.key === "Enter") {
+        event.preventDefault();
+        handleAdd();
+      }
+    };
+
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [popupOpen, handleAdd]);
 
   if (!selectedProduct) {
     return null;
@@ -241,7 +228,7 @@ export default function ProductPopup() {
                   ? theme.colors.primary
                   : theme.colors.secondary,
                 color: isSelected
-                  ? "#fff"
+                  ? "var(--aps-surface)"
                   : theme.colors.text,
                 fontSize: 13,
                 fontWeight: 700,

@@ -191,7 +191,7 @@ export default function InvoiceTable(props) {
                       ? `2px solid ${theme.colors.primary}`
                       : "2px solid transparent",
                     transition: "all 0.2s ease",
-                    boxShadow: "0 4px 12px rgba(0,0,0,0.06)",
+                    boxShadow: "0 4px 12px color-mix(in srgb, var(--aps-text) 6%, transparent)",
                     borderRadius: "12px",
                     overflow: "hidden",
                     opacity:
@@ -282,7 +282,7 @@ export default function InvoiceTable(props) {
                       padding: "12px",
                       fontWeight: "600",
                       textAlign: "center",
-                      color: isReturn ? "#DC2626" : "inherit",
+                      color: isReturn ? "var(--aps-danger)" : "inherit",
                     }}
                   >
                     {isReturn ? "-" : ""}

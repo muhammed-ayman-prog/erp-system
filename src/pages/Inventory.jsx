@@ -1,13 +1,9 @@
+import { Package, AlertTriangle, CircleX, Search } from "lucide-react";
 import {
   collection,
   getDocs,
   query,
   where,
-  addDoc,
-  updateDoc,
-  doc,
-  serverTimestamp,
-  increment
 } from "firebase/firestore";
 import { db } from "../firebase";
 import { useEffect, useState, useMemo, useLayoutEffect } from "react";
@@ -15,59 +11,39 @@ import Topbar from "../components/Topbar";
 import { useAuth } from "../store/useAuth";
 import { useApp } from "../store/useApp"
 import { theme } from "../theme";
-import { getBranchesForUser, getBranchScopedCollection, subscribeBranchScopedCollection } from "../constants/branches";
+import { getBranchScopedCollection, subscribeBranchScopedCollection } from "../constants/branches";
 import { getBranchScope, getEffectiveBranchId } from "../utils/branchAccess";
+import { getCustomProductCategories } from "../utils/productCategories";
+
+const EMPTY_ROWS = [];
 export default function Inventory() {
   const { user } = useAuth();
-  const [branches, setBranches] = useState([]);
-  const [collapsed, setCollapsed] = useState(false);
-  const [sortType, setSortType] = useState("newest");
-  const [transfers, setTransfers] = useState([]);
-  const [adjustments, setAdjustments] = useState([]);
-  
-  
-
 const { selectedBranch } = useApp();
 const effectiveBranch = getEffectiveBranchId(user, selectedBranch);
 const branchToUse = user?.role === "owner"
   ? effectiveBranch || user?.branchIds?.[0] || ""
   : effectiveBranch;
+const [operationsState, setOperationsState] = useState({ scope: "", transfers: [], adjustments: [] });
+const transfers = operationsState.scope === branchToUse ? operationsState.transfers : EMPTY_ROWS;
+const adjustments = operationsState.scope === branchToUse ? operationsState.adjustments : EMPTY_ROWS;
 
-useEffect(() => {
-  let active = true;
-  setBranches([]);
-  const fetchBranches = async () => {
-    const data = await getBranchesForUser(user);
-    if (active) setBranches(data);
-  };
-
-  fetchBranches().catch((error) => {
-    console.error("Inventory: failed to load authorized branches", {
-      uid: user?.uid,
-      role: user?.role,
-      error,
-    });
-    if (active) setBranches([]);
-  });
-  return () => { active = false; };
-}, [user]);
   
-  const [products, setProducts] = useState([]);
-  const [stockData, setStockData] = useState([]);
+  const [productsState, setProductsState] = useState({ scope: "", rows: [] });
+  const products = productsState.scope === branchToUse ? productsState.rows : EMPTY_ROWS;
+  const [stockState, setStockState] = useState({ scope: "", rows: [] });
+  const stockData = stockState.scope === branchToUse ? stockState.rows : EMPTY_ROWS;
   const [search, setSearch] = useState("");
   const [selectedMonth, setSelectedMonth] = useState(
   new Date().toISOString().slice(0, 7)
 );
   const [productsList, setProductsList] = useState([]);
   useLayoutEffect(() => {
-  setProducts([]);
-  setStockData([]);
   let active = true;
   if (!user || !branchToUse || (user.role !== "owner" && branchToUse === "all")) {
     return () => { active = false; };
   }
 
-  // 🟢 ALL → نسيبه زي ما هو (getDocs)
+  //  ALL → نسيبه زي ما هو (getDocs)
   if (
   branchToUse === "all" &&
   user?.role === "owner"
@@ -97,13 +73,13 @@ useEffect(() => {
         quantity: inventoryMap[doc.id] || 0
       }));
 
-      setProducts(finalProducts);
-      setStockData(stockSnap.docs.map(d => d.data()));
+      setProductsState({ scope: branchToUse, rows: finalProducts });
+      setStockState({ scope: branchToUse, rows: stockSnap.docs.map(d => d.data()) });
       } catch (error) {
         console.error("Inventory all-branch load failed", error);
         if (active) {
-          setProducts([]);
-          setStockData([]);
+          setProductsState({ scope: branchToUse, rows: [] });
+          setStockState({ scope: branchToUse, rows: [] });
         }
       }
     };
@@ -112,7 +88,7 @@ useEffect(() => {
 return () => { active = false; };
   }
 
-  // 🔥 BRANCH → Real-time
+  //  BRANCH → Real-time
   const unsubInventory = subscribeBranchScopedCollection({
     collectionRef: collection(db, "inventory"),
     user,
@@ -125,23 +101,23 @@ return () => { active = false; };
         inventoryMap[item.productId] = (inventoryMap[item.productId] || 0) + Number(item.quantity || 0);
       });
       if (productsList.length === 0) return;
-      setProducts(productsList.map((product) => ({ ...product, quantity: inventoryMap[product.id] || 0 })));
+      setProductsState({ scope: branchToUse, rows: productsList.map((product) => ({ ...product, quantity: inventoryMap[product.id] || 0 })) });
     },
     onError: (error) => {
       if (!active) return;
       console.error("Inventory listener failed", error);
-      setProducts([]);
+      setProductsState({ scope: branchToUse, rows: [] });
     },
   });
   const unsubStock = subscribeBranchScopedCollection({
     collectionRef: collection(db, "stock"),
     user,
     selectedBranch: branchToUse,
-    onData: (rows) => { if (active) setStockData(rows); },
+    onData: (rows) => { if (active) setStockState({ scope: branchToUse, rows }); },
     onError: (error) => {
       if (!active) return;
       console.error("Stock listener failed", error);
-      setStockData([]);
+      setStockState({ scope: branchToUse, rows: [] });
     },
   });
   return () => {
@@ -150,10 +126,8 @@ return () => { active = false; };
     unsubStock();
   };
 
-}, [branchToUse, user?.uid, user?.role, user?.branchIds, productsList.length]);
+}, [branchToUse, user, productsList]);
 useLayoutEffect(() => {
-  setTransfers([]);
-  setAdjustments([]);
   let active = true;
   const scope = getBranchScope(user, branchToUse);
   if (scope.type === "none") return () => { active = false; };
@@ -186,15 +160,14 @@ useLayoutEffect(() => {
     transferSnapshots.forEach((snapshot) => snapshot.docs.forEach((transferDoc) => {
       uniqueTransfers.set(transferDoc.id, { id: transferDoc.id, ...transferDoc.data() });
     }));
-    setTransfers([...uniqueTransfers.values()]);
-    setAdjustments(adjustmentRows);
+    setOperationsState({ scope: branchToUse, transfers: [...uniqueTransfers.values()], adjustments: adjustmentRows });
   }).catch((error) => {
     console.error("Inventory transfer/adjustment load failed", error);
-    if (active) { setTransfers([]); setAdjustments([]); }
+    if (active) setOperationsState({ scope: branchToUse, transfers: [], adjustments: [] });
   });
 
   return () => { active = false; };
-}, [branchToUse, user?.uid, user?.role, user?.branchIds]);
+}, [branchToUse, user]);
 useEffect(() => {
   getDocs(collection(db, "products")).then((snap) => {
     const data = snap.docs.map(doc => ({
@@ -213,17 +186,31 @@ useEffect(() => {
   );
 }, [products, search]);
 
+// Custom ready-product categories are stored on product documents, so the
+// Inventory page can render them dynamically without a separate collection.
+const customInventoryCategories = useMemo(
+  () => getCustomProductCategories(products, "en"),
+  [products]
+);
+
 const emptyStats = {
   opening: 0,
   inQty: 0,
   outQty: 0,
   closing: 0
 }; 
-const renderSection = (title, type, isSub = false) => {
+const renderSection = (title, type, isSub = false, customCategoryKey = null) => {
   const items = filtered
   .filter(p => {
     const sub = (p.subCategory || "").toLowerCase().trim();
     const cat = (p.category || "").toLowerCase().trim();
+
+    if (customCategoryKey) {
+      return String(p.type || "").toLowerCase() === "product" &&
+        p.isArchived !== true &&
+        p.archived !== true &&
+        String(p.customCategoryKey || "") === String(customCategoryKey);
+    }
 
     return isSub
       ? sub === type.toLowerCase()
@@ -242,6 +229,7 @@ const renderSection = (title, type, isSub = false) => {
 
       const isReadyOrContainer =
         ["cream", "makhmaria", "original"].includes(category) ||
+        Boolean(p.customCategoryKey) ||
         ["bottle", "box", "samples"].includes(sub);
 
       const isLowStock =
@@ -251,13 +239,13 @@ const renderSection = (title, type, isSub = false) => {
           (isReadyOrContainer && p.quantity <= 5)
         );
 
-      // ✅ Out of stock آخر حاجة
+      //  Out of stock آخر حاجة
       if (p.quantity === 0) return 3;
 
-      // ✅ Low stock قبل الـ out
+      //  Low stock قبل الـ out
       if (isLowStock) return 2;
 
-      // ✅ الباقي الطبيعي
+      //  الباقي الطبيعي
       return 1;
     };
 
@@ -276,7 +264,10 @@ const renderSection = (title, type, isSub = false) => {
   if (items.length === 0) return null;
 
   return (
-    <div style={{ marginBottom: "30px" }}>
+  <div
+    key={customCategoryKey ? `custom-${customCategoryKey}` : type}
+    style={{ marginBottom: "30px" }}
+  >
       <div style={{ display: "inline-block" }}>
   <h2 style={{
     marginBottom: "6px",
@@ -306,18 +297,18 @@ const renderSection = (title, type, isSub = false) => {
         const category = (p.category || "").toLowerCase();
 const sub = (p.subCategory || "").toLowerCase();
 
-// 🟣 French / Oriental / Musk
+//  French / Oriental / Musk
 const isComposed =
   category.includes("french") ||
   category.includes("oriental") ||
   category.includes("musk");
 
-// 🟢 Ready + Containers
+//  Ready + Containers
 const isReadyOrContainer =
   ["cream", "makhmaria", "original"].includes(category) ||
   ["bottle", "box", "samples"].includes(sub);
 
-// 🔥 condition النهائي
+//  condition النهائي
 const isLowStock =
   p.quantity > 0 &&
   (
@@ -335,9 +326,9 @@ const isLowStock =
     gap: "8px",
     background:
   p.quantity === 0
-    ? "rgba(239,68,68,0.05)"
+    ? "color-mix(in srgb, var(--aps-danger) 5%, transparent)"
     : isLowStock
-    ? "rgba(245,158,11,0.05)"
+    ? "color-mix(in srgb, var(--aps-brand-500) 5%, transparent)"
     : theme.colors.card,
 
 border:
@@ -349,7 +340,7 @@ border:
     padding: isMobile ? "12px" : "16px",
     borderRadius: "20px",
     margin: "10px 0",
-    boxShadow: "0 6px 16px rgba(0,0,0,0.05)",
+    boxShadow: "0 6px 16px color-mix(in srgb, var(--aps-text) 5%, transparent)",
     transition: "0.2s",
     cursor: "pointer"
   }}
@@ -357,7 +348,7 @@ border:
   onMouseEnter={(e) => {
   if (window.innerWidth > 768) {
     e.currentTarget.style.transform = "translateY(-6px)";
-    e.currentTarget.style.boxShadow = "0 12px 30px rgba(0,0,0,0.12)";
+    e.currentTarget.style.boxShadow = "0 12px 30px color-mix(in srgb, var(--aps-text) 12%, transparent)";
   }
 }}
 
@@ -378,7 +369,7 @@ onMouseLeave={(e) => {
 
 
               <div style={{ fontSize: "12px", opacity: 0.7 }}>
-                {(p.category || "")} {p.size && `- ${p.size}`}
+                {(p.customCategoryName || p.category || "")} {p.size && `- ${p.size}`}
               </div>
             </div>
 
@@ -390,10 +381,10 @@ onMouseLeave={(e) => {
   borderRadius: "999px",
   background:
   p.quantity === 0
-    ? "rgba(239,68,68,0.1)"
+    ? "color-mix(in srgb, var(--aps-danger) 10%, transparent)"
     : isLowStock
-    ? "rgba(245,158,11,0.1)"
-    : "rgba(34,197,94,0.1)",
+    ? "color-mix(in srgb, var(--aps-brand-500) 10%, transparent)"
+    : "color-mix(in srgb, var(--aps-success) 10%, transparent)",
 
 color:
   p.quantity === 0
@@ -407,13 +398,13 @@ color:
 </span>
 {p.quantity === 0 && (
   <div style={{ color: theme.colors.danger, fontSize: "12px" }}>
-    ❌ Out of stock
+     Out of stock
   </div>
 )}
 
 {isLowStock && (
   <div style={{ color: theme.colors.warning, fontSize: "12px" }}>
-    ⚠️ Low stock
+     Low stock
   </div>
 )}
 <div style={{
@@ -436,7 +427,7 @@ color:
     </div>
   );
 };
-const statsMap = useMemo(() => {
+const statsMap = (() => {
 
   const map = {};
 
@@ -525,7 +516,7 @@ stockData.forEach((s) => {
     stat.outQty;
 });
 
-    // 🔄 TRANSFERS
+    //  TRANSFERS
   transfers.forEach(t => {
     if (!t.productId) return;
 
@@ -558,7 +549,7 @@ stockData.forEach((s) => {
     stat.closing = stat.opening + stat.inQty - stat.outQty;
   });
 
-  // ⚖️ ADJUSTMENTS
+  //  ADJUSTMENTS
   adjustments.forEach(a => {
     if (!a.productId) return;
 
@@ -588,7 +579,7 @@ stockData.forEach((s) => {
   });
   return map;
 
-}, [stockData, transfers, adjustments, selectedMonth, branchToUse]);
+})();
 
 
 
@@ -606,16 +597,13 @@ useEffect(() => {
     document.head.removeChild(style);
   };
 }, []);
-const getBranchName = (id) => {
-  return branches.find(b => b.id === id)?.name || "Unknown";
-};
 const isMobile = window.innerWidth < 768;
 return (
   <div style={{ padding: isMobile ? "10px" : "20px" }}>
 
     
 
-    <h1>Inventory 📦</h1>
+    <h1>Inventory</h1>
     
     <input
   type="month"
@@ -634,19 +622,19 @@ return (
 
 {user?.role === "owner" && !selectedBranch && (
   <p style={{ marginBottom: "20px", opacity: 0.6,color: theme.colors.muted }}>
-    اختار فرع من فوق 👆
+    اختار فرع من فوق 
   </p>
 )}
 
-{/* 🔥 Stats */}
+{/*  Stats */}
 <div style={{
   display: "flex",
-  flexWrap: "wrap", // 🔥 مهم
+  flexWrap: "wrap", //  مهم
   gap: "10px",
   marginBottom: "25px"
 }}>
   {[
-    { label: "Products", value: products.length, icon: "📦" },
+    { label: "Products", value: products.length, icon: <Package size={18} />, color: theme.colors.primary },
     {
   label: "Low Stock",
   value: products.filter(p => {
@@ -659,6 +647,7 @@ return (
 
     const isReadyOrContainer =
       ["cream", "makhmaria", "original"].includes(category) ||
+      Boolean(p.customCategoryKey) ||
       ["bottle", "box", "samples"].includes(sub);
 
     return (
@@ -669,9 +658,10 @@ return (
       )
     );
   }).length,
-  icon: "⚠️"
+  icon: <AlertTriangle size={18} />,
+  color: theme.colors.warning
 },
-    { label: "Out", value: products.filter(p => p.quantity === 0).length, icon: "❌" }
+    { label: "Out", value: products.filter(p => p.quantity === 0).length, icon: <CircleX size={18} />, color: theme.colors.danger }
   ].map((card, i) => (
     <div
       key={i} 
@@ -682,7 +672,7 @@ return (
         backdropFilter: "blur(10px)",
         padding: "18px",
         borderRadius: "16px",
-        boxShadow: "0 8px 20px rgba(0,0,0,0.05)",
+        boxShadow: "0 8px 20px color-mix(in srgb, var(--aps-text) 5%, transparent)",
         transition: "0.2s"
       }}
       onMouseEnter={(e) => {
@@ -693,8 +683,9 @@ return (
         e.currentTarget.style.transform = "translateY(0)";
       }}
     >
-      <div style={{ fontSize: "13px", opacity: 0.6 }}>
-        {card.icon} {card.label}
+      <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: "13px", color: theme.colors.textSecondary }}>
+        <span style={{ display: "inline-flex", color: card.color || theme.colors.primary }}>{card.icon}</span>
+        {card.label}
       </div>
       <div style={{
         fontSize: "22px",
@@ -706,16 +697,21 @@ return (
     </div>
   ))}
 </div>
-{/* 🔍 Search */}
+{/*  Search */}
 <div style={{ position: "relative", marginBottom: "20px" }}>
-  <span style={{
-    position: "absolute",
-    left: "12px",
-    top: "50%",
-    transform: "translateY(-50%)",
-    opacity: 0.5
-  }}>
-    🔍
+  <span
+    aria-hidden="true"
+    style={{
+      position: "absolute",
+      left: "12px",
+      top: "50%",
+      transform: "translateY(-50%)",
+      color: "var(--aps-text-muted)",
+      display: "inline-flex",
+      pointerEvents: "none",
+    }}
+  >
+    <Search size={17} strokeWidth={1.9} />
   </span>
 
   <input
@@ -725,14 +721,14 @@ return (
     style={{
       padding: "14px 18px 14px 35px",
       width: "100%",
-      maxWidth: "100%", // 🔥 ضيف دي
+      maxWidth: "100%", //  ضيف دي
       borderRadius: "16px",
       border: `1px solid ${theme.colors.border}`,
       background: theme.colors.card,
       color: theme.colors.text,
       outline: "none",
       fontSize: "14px",
-      boxShadow: "0 6px 16px rgba(0,0,0,0.04)"
+      boxShadow: "0 6px 16px color-mix(in srgb, var(--aps-text) 4%, transparent)"
     }}
   />
 </div>
@@ -752,18 +748,21 @@ return (
   <>
     
     {renderSection("French", "French")}
-    {renderSection("Oriental A 🟤", "Oriental-A")}
-    {renderSection("Oriental B 🟤", "Oriental-B")}
-    {renderSection("Oriental C 🟤", "Oriental-C")}
+    {renderSection("Oriental A", "Oriental-A")}
+    {renderSection("Oriental B", "Oriental-B")}
+    {renderSection("Oriental C", "Oriental-C")}
 
-    {renderSection("Musk 🟢", "Musk")}
-    {renderSection("Cream 🧴", "Cream")}
-    {renderSection("Makhmaria 🌸", "Makhmaria")}
+    {renderSection("Musk", "Musk")}
+    {renderSection("Cream", "Cream")}
+    {renderSection("Makhmaria", "Makhmaria")}
 
-    {renderSection("Bottles 🧴", "Bottle", true)}
-    {renderSection("Samples 🧪", "samples", true)}
-    {renderSection("Boxes 🎁", "Box", true)}
-    {renderSection("Original 🔴", "Original")}
+    {renderSection("Bottles", "Bottle", true)}
+    {renderSection("Samples", "samples", true)}
+    {renderSection("Boxes", "Box", true)}
+    {renderSection("Original", "Original")}
+    {customInventoryCategories.map((category) =>
+      renderSection(category.name, `custom:${category.key}`, false, category.key)
+    )}
   </>
 )}
     

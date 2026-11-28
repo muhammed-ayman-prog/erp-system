@@ -1,3 +1,4 @@
+import { Search } from "lucide-react";
 import { theme } from "../../../theme";
 
 export default function SearchInput({
@@ -23,6 +24,7 @@ export default function SearchInput({
     >
 
       <span
+        aria-hidden="true"
         style={{
           position: "absolute",
 
@@ -42,7 +44,7 @@ export default function SearchInput({
           pointerEvents: "none",
         }}
       >
-        🔍
+        <Search size={17} strokeWidth={1.9} />
       </span>
 
       <input

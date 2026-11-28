@@ -52,6 +52,12 @@ export const PERMISSIONS = {
   INVENTORY_TRANSFER:
     "inventory.transfer",
 
+  INVENTORY_TRANSFER_REQUEST:
+    "inventory.transfer.request",
+
+  INVENTORY_TRANSFER_APPROVE:
+    "inventory.transfer.approve",
+
   INVENTORY_ADJUST:
     "inventory.adjust",
 
@@ -130,8 +136,18 @@ export const PERMISSIONS = {
   REPORTS_VIEW:
     "reports.view",
 
+  REPORTS_OWNER_VIEW:
+    "reports.owner.view",
+
   REPORTS_EXPORT:
     "reports.export",
+
+  // =========================
+  // TARGETS & PERFORMANCE
+  // =========================
+
+  TARGETS_VIEW: "targets.view",
+  TARGETS_MANAGE: "targets.manage",
 
 
 // =========================

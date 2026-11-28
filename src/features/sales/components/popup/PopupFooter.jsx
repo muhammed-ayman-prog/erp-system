@@ -293,8 +293,8 @@ export default function PopupFooter({
           if (name) {
             setToastText(
               editingItem
-                ? `${name} updated 🔥`
-                : `${name} added 🔥`
+                ? `${name} updated `
+                : `${name} added `
             );
 
             setShowToast(true);
@@ -307,7 +307,7 @@ export default function PopupFooter({
             ? theme.colors.primary
             : theme.colors.secondary,
           color: isValid
-            ? "#fff"
+            ? "var(--aps-surface)"
             : theme.colors.text
         }}
       >

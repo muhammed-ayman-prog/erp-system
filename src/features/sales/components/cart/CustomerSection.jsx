@@ -79,12 +79,12 @@ useEffect(() => {
 
           border:
             showErrors && !customerPhone
-              ? "2px solid #ef4444"
+              ? "2px solid var(--aps-danger)"
               : `1px solid ${theme.colors.border}`,
 
           boxShadow:
             showErrors && !customerPhone
-              ? "0 0 0 2px rgba(239,68,68,0.2)"
+              ? "0 0 0 2px color-mix(in srgb, var(--aps-danger) 20%, transparent)"
               : "none"
         }}
       />
@@ -108,12 +108,12 @@ useEffect(() => {
 
           border:
             showErrors && !customerName
-              ? "2px solid #ef4444"
+              ? "2px solid var(--aps-danger)"
               : `1px solid ${theme.colors.border}`,
 
           boxShadow:
             showErrors && !customerName
-              ? "0 0 0 2px rgba(239,68,68,0.2)"
+              ? "0 0 0 2px color-mix(in srgb, var(--aps-danger) 20%, transparent)"
               : "none"
         }}
       />
@@ -136,7 +136,7 @@ useEffect(() => {
             background:
               getCustomerTier(customerData).background,
 
-            border: "1px solid rgba(0,0,0,0.05)"
+            border: "1px solid color-mix(in srgb, var(--aps-text) 5%, transparent)"
           }}>
 
             <span>
@@ -145,7 +145,7 @@ useEffect(() => {
 
             <span style={{
               fontSize: "10px",
-              color: "#64748b",
+              color: "var(--aps-brand-600)",
               fontWeight: "500"
             }}>
               {(customerData.ordersCount || 0)} Orders •{" "}
@@ -185,13 +185,13 @@ useEffect(() => {
       transition: "0.2s ease",
       boxShadow:
         showSellerMenu
-          ? "0 0 0 4px rgba(59,130,246,0.12)"
+          ? "0 0 0 4px color-mix(in srgb, var(--aps-brand-600) 12%, transparent)"
           : "none",
       borderRadius: "12px",
 
       border:
         showErrors && !selectedSeller
-          ? "2px solid #ef4444"
+          ? "2px solid var(--aps-danger)"
           : `1px solid ${theme.colors.border}`,
 
       background: theme.colors.card,
@@ -254,7 +254,7 @@ useEffect(() => {
         backdropFilter: "blur(12px)",
 
         boxShadow:
-          "0 20px 50px rgba(0,0,0,0.12)"
+          "0 20px 50px color-mix(in srgb, var(--aps-text) 12%, transparent)"
       }}
     >
 
@@ -287,7 +287,7 @@ useEffect(() => {
 
             background:
               selectedSeller?.id === employee.id
-                ? "rgba(59,130,246,0.12)"
+                ? "color-mix(in srgb, var(--aps-brand-600) 12%, transparent)"
                 : "transparent",
 
             color: theme.colors.text,
@@ -306,13 +306,13 @@ useEffect(() => {
 
             if (window.innerWidth <= 768) return;
             e.currentTarget.style.background =
-              "rgba(59,130,246,0.08)";
+              "color-mix(in srgb, var(--aps-brand-600) 8%, transparent)";
           }}
 
           onMouseLeave={(e) => {
             e.currentTarget.style.background =
               selectedSeller?.id === employee.id
-                ? "rgba(59,130,246,0.12)"
+                ? "color-mix(in srgb, var(--aps-brand-600) 12%, transparent)"
                 : "transparent";
           }}
         >
@@ -325,7 +325,7 @@ useEffect(() => {
             borderRadius: "999px",
 
             background:
-              "rgba(139,92,246,0.12)",
+              "color-mix(in srgb, var(--aps-brand-600) 12%, transparent)",
 
             display: "flex",
             alignItems: "center",
@@ -333,7 +333,7 @@ useEffect(() => {
 
             fontSize: "13px",
             fontWeight: "700",
-            color: "#7c3aed"
+            color: "var(--aps-brand-600)"
           }}>
             {employee.name?.charAt(0)}
           </div>
@@ -352,7 +352,7 @@ useEffect(() => {
 
             <span style={{
               fontSize: "11px",
-              color: "#64748b"
+              color: "var(--aps-brand-600)"
             }}>
               {t(`roles.${employee.role || "seller"}`)}
             </span>

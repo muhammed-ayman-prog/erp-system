@@ -36,7 +36,7 @@ export default function UsersTable({
         >
           <thead
             style={{
-              background: "#f9f9fb",
+              background: "var(--aps-surface)",
             }}
           >
             <tr>
@@ -90,7 +90,7 @@ export default function UsersTable({
                   key={u.id}
                   style={{
                     borderTop:
-                      "1px solid #eee",
+                      "1px solid var(--aps-surface-soft)",
                   }}
                 >
                   <td
@@ -109,7 +109,7 @@ export default function UsersTable({
                     <div
                       style={{
                         fontSize: "12px",
-                        color: "#777",
+                        color: "var(--aps-text-secondary)",
                       }}
                     >
                       {u.email}
@@ -159,8 +159,8 @@ export default function UsersTable({
                         background:
                           u.status ===
                           "active"
-                            ? "#ecfdf3"
-                            : "#fef2f2",
+                            ? "var(--aps-surface-soft)"
+                            : "var(--aps-surface)",
                       }}
                     >
                       {(u.status ||

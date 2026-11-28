@@ -37,15 +37,15 @@ export default function AppToast({
 
         borderRadius: "12px",
 
-        color: "#fff",
+        color: "var(--aps-surface)",
 
         fontSize: "14px",
 
         boxShadow:
-          "0 10px 30px rgba(0,0,0,0.4)",
+          "0 10px 30px color-mix(in srgb, var(--aps-text) 40%, transparent)",
 
         border:
-          "1px solid rgba(255,255,255,0.2)",
+          "1px solid color-mix(in srgb, var(--aps-surface) 20%, transparent)",
 
         zIndex: 9999,
 

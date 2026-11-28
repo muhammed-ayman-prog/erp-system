@@ -1,3 +1,4 @@
+import { isCancelledInvoice } from "../utils/invoiceCancellation";
 import { useEffect, useState } from "react";
 import { useParams } from "react-router-dom";
 import {
@@ -21,8 +22,10 @@ import {
 import { useTranslate } from "../useTranslate";
 import { useAuth } from "../store/useAuth";
 import toast from "react-hot-toast";
+
+const CUSTOMER_PROFILE_INITIAL_TIME = Date.now();
 export default function CustomerProfile() {
-  const { t, tt, lang } = useTranslate();
+  const { t } = useTranslate();
   const { id } = useParams();
   const saveCustomerNotes = async () => {
 
@@ -156,8 +159,8 @@ const date = new Date(
 
   return true;
 });
-  
-  
+
+
   if (loading)
     return <div className="card" style={{
   padding: "30px",
@@ -169,9 +172,10 @@ const date = new Date(
   if (!customer)
     return <p style={{ padding: "20px" }}>{t("common.notFound")}</p>;
 
+  const salesForMetrics = filteredSales.filter((sale) => !isCancelledInvoice(sale));
   const productStats = {};
 
-filteredSales.forEach(s => {
+salesForMetrics.forEach(s => {
   s.items?.forEach(item => {
     if (!productStats[item.name]) {
       productStats[item.name] = 0;
@@ -183,38 +187,38 @@ filteredSales.forEach(s => {
 const topProducts = Object.entries(productStats)
   .sort((a, b) => b[1] - a[1])
   .slice(0, 5);
-  const chartData = filteredSales.map(s => ({
+  const chartData = salesForMetrics.map(s => ({
   date: new Date(s.createdAt.seconds * 1000).toLocaleDateString(),
   net:
 (s.total || 0) -
 (s.refundedAmount || 0)
 }));
-// 💰 Gross Revenue
-const grossRevenue = filteredSales.reduce(
+//  Gross Revenue
+const grossRevenue = salesForMetrics.reduce(
   (sum, s) =>
     sum + (s.total || 0),
   0
 );
 
-// ↩️ Total Refunded
-const refundedAmount = filteredSales.reduce(
+// ↩ Total Refunded
+const refundedAmount = salesForMetrics.reduce(
   (sum, s) =>
     sum + (s.refundedAmount || 0),
   0
 );
 
-// ✅ Net Spending
+//  Net Spending
 const netSpent =
   grossRevenue - refundedAmount;
 
-// 📊 Average Order
+//  Average Order
 const avgSpend =
-  netSpent / (filteredSales.length || 1);
+  netSpent / (salesForMetrics.length || 1);
 
 
 
 let customerType =
-`${t("customer.new")} 🆕`;
+`${t("customer.new")}`;
 
 if (
   netSpent >= 50000 &&
@@ -222,7 +226,7 @@ if (
 ) {
 
   customerType =
-`${t("customer.elite")} 👑`;
+`${t("customer.elite")} `;
 
 } else if (
   netSpent >= 15000 &&
@@ -230,7 +234,7 @@ if (
 ) {
 
   customerType =
-`${t("customer.vip")} 💎`;
+`${t("customer.vip")} `;
 
 } else if (
   (customer.ordersCount || 0) >= 5 ||
@@ -238,21 +242,21 @@ if (
 ) {
 
   customerType =
-`${t("customer.loyal")} 🔁`;
+`${t("customer.loyal")} `;
 
 }
 
 const lastVisitDays = customer.lastPurchase
-  ? (Date.now() - customer.lastPurchase.seconds * 1000) / (1000 * 60 * 60 * 24)
+  ? (CUSTOMER_PROFILE_INITIAL_TIME - customer.lastPurchase.seconds * 1000) / (1000 * 60 * 60 * 24)
   : null;
   return (
     <div style={{ flex: 1 }}>
 
-      {/* 👤 Header */}
- 
+      {/*  Header */}
+
       <div className="card" style={{ marginBottom: "20px" }}>
         <h2 style={{
-  color: "#0f172a",
+  color: "var(--aps-brand-800)",
   fontSize: "20px",
   fontWeight: "600",
   marginBottom: "5px",
@@ -261,9 +265,9 @@ const lastVisitDays = customer.lastPurchase
   gap: "8px",
   flexWrap: "wrap"
 }}>
-  👤 {customer.name || t("customer.noName")}
+   {customer.name || t("customer.noName")}
 </h2>
-        <p style={{ color: "#64748b", fontSize: "14px" }}>
+        <p style={{ color: "var(--aps-brand-600)", fontSize: "14px" }}>
           {customer.phone}
         </p>
         <a
@@ -283,22 +287,22 @@ const lastVisitDays = customer.lastPurchase
 
             borderRadius: "12px",
 
-            background: "#25D366",
+            background: "var(--aps-success)",
 
-            color: "#fff",
+            color: "var(--aps-surface)",
 
             textDecoration: "none",
 
             fontWeight: "600"
           }}
         >
-          📲 {t("customer.whatsapp")}
+           {t("customer.whatsapp")}
         </a>
       </div>
       <div className="card" style={{ marginBottom: "20px" }}>
 
   <h3 style={{ marginBottom: "10px" }}>
-    📝 {t("customer.notesTags")}
+     {t("customer.notesTags")}
   </h3>
 
   <textarea
@@ -320,7 +324,7 @@ const lastVisitDays = customer.lastPurchase
     }}
   />
 
-  {/* ➕ Add Tag */}
+  {/*  Add Tag */}
 <div style={{
  display: "flex",
   gap: "10px",
@@ -350,8 +354,8 @@ const lastVisitDays = customer.lastPurchase
       padding: "10px 14px",
       borderRadius: "10px",
       border: "none",
-      background: "#0f172a",
-      color: "#fff",
+      background: "var(--aps-brand-800)",
+      color: "var(--aps-surface)",
       cursor: "pointer"
     }}
   >
@@ -360,7 +364,7 @@ const lastVisitDays = customer.lastPurchase
 
 </div>
 
-{/* 🏷️ Tags */}
+{/*  Tags */}
 <div style={{
   display: "flex",
   gap: "8px",
@@ -380,7 +384,7 @@ const lastVisitDays = customer.lastPurchase
 
         borderRadius: "999px",
 
-        background: "#e2e8f0",
+        background: "var(--aps-surface-soft)",
 
         fontSize: "12px"
       }}
@@ -394,7 +398,7 @@ const lastVisitDays = customer.lastPurchase
           border: "none",
           background: "transparent",
           cursor: "pointer",
-          color: "red",
+          color: "var(--aps-danger)",
           fontWeight: "bold"
         }}
       >
@@ -407,7 +411,7 @@ const lastVisitDays = customer.lastPurchase
 
 </div>
 
-{/* 💾 Save */}
+{/*  Save */}
 <button
   onClick={saveCustomerNotes}
   style={{
@@ -419,9 +423,9 @@ const lastVisitDays = customer.lastPurchase
 
     border: "none",
 
-    background: "#0f172a",
+    background: "var(--aps-brand-800)",
 
-    color: "#fff",
+    color: "var(--aps-surface)",
 
     cursor: "pointer",
 
@@ -433,15 +437,15 @@ const lastVisitDays = customer.lastPurchase
 
 </div>
 
-      {/* 📊 Stats */}
+      {/*  Stats */}
       <div className="card" style={{ marginBottom: "20px" }}>
-  <h3 style={{ marginBottom: "10px" }}>{t("reports.insights")} 🧠</h3>
+  <h3 style={{ marginBottom: "10px" }}>{t("reports.insights")} </h3>
 
   <p>{t("customer.type")} <b>{customerType}</b></p>
   <p>{t("customer.avgOrder")} <b>{Math.round(avgSpend)} EGP</b></p>
 
   {lastVisitDays && lastVisitDays > 30 && (
-    <p style={{ color: "red" }}>⚠️ {t("customer.inactive")}</p>
+    <p style={{ color: "var(--aps-danger)" }}> {t("customer.inactive")}</p>
   )}
 </div>
      <div style={{ display: "flex",
@@ -470,39 +474,39 @@ const lastVisitDays = customer.lastPurchase
           marginBottom: "20px"
         }}
       >
-        {/* 💰 Total */}
+        {/*  Total */}
         <div className="card">
-          <p style={{ color: "#64748b", fontSize: "13px" }}>
+          <p style={{ color: "var(--aps-brand-600)", fontSize: "13px" }}>
             {t("customer.grossRevenue")}
           </p>
 
-          <h2 style={{ color: "#0f172a", fontWeight: "bold" }}>
+          <h2 style={{ color: "var(--aps-brand-800)", fontWeight: "bold" }}>
             {grossRevenue.toLocaleString()} EGP
           </h2>
         </div>
 
-        {/* 📦 Orders */}
+        {/*  Orders */}
         <div className="card">
-          <p style={{ color: "#64748b", fontSize: "13px" }}>
+          <p style={{ color: "var(--aps-brand-600)", fontSize: "13px" }}>
             {t("customer.orders")}
           </p>
 
-          <h2 style={{ color: "#0f172a", fontWeight: "bold" }}>
+          <h2 style={{ color: "var(--aps-brand-800)", fontWeight: "bold" }}>
             {filteredSales.length}
           </h2>
         </div>
-        {/* ↩️ Refunded */}
+        {/* ↩ Refunded */}
         <div className="card">
 
           <p style={{
-            color: "#64748b",
+            color: "var(--aps-brand-600)",
             fontSize: "13px"
           }}>
             {t("customer.refunded")}
           </p>
 
           <h2 style={{
-            color: "#dc2626",
+            color: "var(--aps-danger)",
             fontWeight: "bold"
           }}>
             {refundedAmount.toLocaleString()} EGP
@@ -510,31 +514,31 @@ const lastVisitDays = customer.lastPurchase
 
         </div>
 
-        {/* 💵 Net */}
+        {/*  Net */}
         <div className="card">
 
           <p style={{
-            color: "#64748b",
+            color: "var(--aps-brand-600)",
             fontSize: "13px"
           }}>
             {t("customer.netSpending")}
           </p>
 
           <h2 style={{
-            color: "#16a34a",
+            color: "var(--aps-success)",
             fontWeight: "bold"
           }}>
             {netSpent.toLocaleString()} EGP
           </h2>
 
         </div>
-        {/* 📅 Last Visit */}
+        {/*  Last Visit */}
         <div className="card">
-          <p style={{ color: "#64748b", fontSize: "13px" }}>
+          <p style={{ color: "var(--aps-brand-600)", fontSize: "13px" }}>
             {t("customer.lastVisit")}
           </p>
 
-          <h2 style={{ color: "#0f172a", fontWeight: "bold" }}>
+          <h2 style={{ color: "var(--aps-brand-800)", fontWeight: "bold" }}>
             {customer.lastPurchase
               ? new Date(
                   customer.lastPurchase.seconds * 1000
@@ -546,7 +550,7 @@ const lastVisitDays = customer.lastPurchase
 
       <div className="card" style={{ marginBottom: "20px" }}>
   <h3 style={{ marginBottom: "10px" }}>
-    {t("reports.topProducts")} 🧠
+    {t("reports.topProducts")}
   </h3>
 
   {topProducts.length === 0 ? (
@@ -572,7 +576,7 @@ const lastVisitDays = customer.lastPurchase
   )}
 </div>
 <div className="card" style={{ marginBottom: "20px" }}>
-  <h3 style={{ marginBottom: "10px" }}>{t("reports.spendingTrend")} 📊</h3>
+  <h3 style={{ marginBottom: "10px" }}>{t("reports.spendingTrend")} </h3>
 
   <ResponsiveContainer width="100%" height={200}>
   <LineChart data={chartData}>
@@ -595,19 +599,19 @@ const lastVisitDays = customer.lastPurchase
   </LineChart>
 </ResponsiveContainer>
 </div>
-      {/* 🧾 Purchases */}
+      {/*  Purchases */}
       <div className="card">
         <h3 style={{
-  color: "#0f172a",
+  color: "var(--aps-brand-800)",
   fontWeight: "600",
   fontSize: "16px",
   marginBottom: "10px"
 }}>
-  {t("customer.purchases")} 🧾
+  {t("customer.purchases")}
 </h3>
 
         {filteredSales.length === 0 ? (
-          <p style={{ color: "#64748b" }}>
+          <p style={{ color: "var(--aps-brand-600)" }}>
             {t("customer.noPurchases")}
           </p>
         ) : (
@@ -623,23 +627,23 @@ const lastVisitDays = customer.lastPurchase
     cursor: "pointer",
     transition: "0.2s",
     border: "1px solid var(--border)",
-    boxShadow: "0 1px 3px rgba(0,0,0,0.05)"
+    boxShadow: "0 1px 3px color-mix(in srgb, var(--aps-text) 5%, transparent)"
   }}
   onClick={() => setOpenIndex(openIndex === i ? null : i)}
 
   onMouseEnter={(e) => {
     e.currentTarget.style.transform = "translateY(-2px)";
     e.currentTarget.style.boxShadow =
-      "0 10px 20px rgba(0,0,0,0.06)";
+      "0 10px 20px color-mix(in srgb, var(--aps-text) 6%, transparent)";
   }}
 
   onMouseLeave={(e) => {
     e.currentTarget.style.transform = "translateY(0)";
     e.currentTarget.style.boxShadow =
-      "0 1px 3px rgba(0,0,0,0.05)";
+      "0 1px 3px color-mix(in srgb, var(--aps-text) 5%, transparent)";
   }}
 >
-    {/* 🔝 Header */}
+    {/*  Header */}
     <div style={{
   display: "flex",
   justifyContent: "space-between",
@@ -660,18 +664,18 @@ const lastVisitDays = customer.lastPurchase
 
     <div style={{
       fontSize: "12px",
-      color: "#64748b",
+      color: "var(--aps-brand-600)",
       marginTop: "3px"
     }}>
-      🏢 {s.branchName || t("common.unknown")}
+       {s.branchName || t("common.unknown")}
     </div>
 
     <div style={{
       fontSize: "12px",
-      color: "#64748b",
+      color: "var(--aps-brand-600)",
       marginTop: "3px"
     }}>
-      👨‍💼 {s.employeeName || t("common.unknown")}
+       {s.employeeName || t("common.unknown")}
     </div>
   </div>
 
@@ -699,8 +703,8 @@ const lastVisitDays = customer.lastPurchase
 
 </div>
 
-    {/* 📦 Items */}
-    <div style={{ fontSize: "12px", color: "#64748b" }}>
+    {/*  Items */}
+    <div style={{ fontSize: "12px", color: "var(--aps-brand-600)" }}>
   {t(`payment.${t(`payment.${s.paymentMethod}`)}`)}
 </div>
 
@@ -711,32 +715,32 @@ const lastVisitDays = customer.lastPurchase
     padding: "4px 10px",
     borderRadius: "999px",
     fontSize: "11px",
-    background: "#fee2e2",
-    color: "#b91c1c",
+    background: "var(--aps-surface-soft)",
+    color: "var(--aps-danger)",
     fontWeight: "600"
   }}>
-    ↩️ Refunded:
+    ↩ Refunded:
     {s.refundedAmount.toLocaleString()} EGP
   </span>
 )}
     {openIndex === i && (
   <div style={{ marginTop: "10px" }}>
     {s.items?.map((item, idx) => (
-      
+
   <div
     key={idx}
     style={{
       marginTop: "8px",
       padding: "10px",
       borderRadius: "10px",
-      background: "#f9fafb",
+      background: "var(--aps-surface)",
       display: "flex",
       justifyContent: "space-between",
       alignItems: "center"
     }}
   >
 
-    {/* 👈 اسم المنتج */}
+    {/*  اسم المنتج */}
     <div>
       <div style={{ fontWeight: "500" }}>
         {item.name}
@@ -744,7 +748,7 @@ const lastVisitDays = customer.lastPurchase
 
       <div style={{
         fontSize: "12px",
-        color: "#64748b",
+        color: "var(--aps-brand-600)",
         display: "flex",
         flexDirection: "column",
         gap: "3px",
@@ -755,19 +759,19 @@ const lastVisitDays = customer.lastPurchase
         </span>
 
         <span>
-          🧴 {item.containerType || "-"}
+           {item.containerType || "-"}
         </span>
 
         {item.size && (
           <span>
-            📏 {item.size}
+             {item.size}
           </span>
         )}
       </div>
     </div>
 
-    {/* 👉 السعر */}
-    <div style={{ fontSize: "12px", color: "#64748b" }}>
+    {/*  السعر */}
+    <div style={{ fontSize: "12px", color: "var(--aps-brand-600)" }}>
   {item.qty} × {item.price} EGP
 </div>
 

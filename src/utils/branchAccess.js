@@ -29,13 +29,14 @@ export function canAccessBranch(
 }
 
 export function getAuthorizedBranchIds(user) {
-  if (!user || user.role === "owner" || !Array.isArray(user.branchIds)) {
-    return [];
-  }
+  if (!user || user.role === "owner") return [];
+
+  const assigned = Array.isArray(user.branchIds) ? [...user.branchIds] : [];
+  if (typeof user.branchId === "string") assigned.push(user.branchId);
 
   return [
     ...new Set(
-      user.branchIds
+      assigned
         .filter((branchId) => typeof branchId === "string")
         .map((branchId) => branchId.trim())
         .filter(

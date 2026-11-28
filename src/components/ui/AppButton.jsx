@@ -1,148 +1,98 @@
 import { theme } from "../../theme";
 import { useTranslate } from "../../useTranslate";
 
+const variants = {
+  primary: {
+    background: theme.colors.primary,
+    color: theme.colors.white,
+    border: `1px solid ${theme.colors.primary}`,
+    boxShadow: "0 5px 14px color-mix(in srgb, var(--aps-primary) 18%, transparent)",
+  },
+  secondary: {
+    background: theme.colors.secondary,
+    color: theme.colors.text,
+    border: `1px solid ${theme.colors.border}`,
+  },
+  outlinePrimary: {
+    background: theme.colors.card,
+    color: theme.colors.primary,
+    border: `1px solid ${theme.colors.primaryBorder}`,
+  },
+  danger: {
+    background: theme.colors.danger,
+    color: theme.colors.white,
+    border: `1px solid ${theme.colors.danger}`,
+  },
+  success: {
+    background: theme.colors.success,
+    color: theme.colors.white,
+    border: `1px solid ${theme.colors.success}`,
+  },
+  ghost: {
+    background: "transparent",
+    color: theme.colors.text,
+    border: "1px solid transparent",
+  },
+};
+
+const sizes = {
+  sm: { minHeight: 34, padding: "7px 11px", fontSize: 12, borderRadius: theme.radius.sm },
+  md: { minHeight: 42, padding: "10px 15px", fontSize: 13, borderRadius: theme.radius.md },
+  lg: { minHeight: 48, padding: "12px 18px", fontSize: 14, borderRadius: theme.radius.lg },
+};
+
 export default function AppButton({
   children,
-
   onClick,
-
   variant = "primary",
-
   size = "md",
-
   fullWidth = false,
-
+  block = false,
   disabled = false,
-
   loading = false,
-
   leftIcon,
-
+  startIcon,
   rightIcon,
-
   justify = "center",
-
   style = {},
-
   type = "button",
+  className = "",
+  ...props
 }) {
   const { t } = useTranslate();
-
-  const variants = {
-    primary: {
-      background: theme.colors.primary,
-      color: theme.colors.white,
-      border: "none",
-    },
-
-    secondary: {
-      background: theme.colors.secondary,
-      color: theme.colors.text,
-      border: `1px solid ${theme.colors.border}`,
-    },
-    outlinePrimary: {
-      background: "transparent",
-      color: theme.colors.primary,
-      border: `1px solid ${theme.colors.primary}`,
-    },
-
-    danger: {
-      background: theme.colors.danger,
-      color: theme.colors.white,
-      border: "none",
-    },
-
-    success: {
-      background: theme.colors.success,
-      color: "#fff",
-      border: "none",
-    },
-
-    ghost: {
-      background: "transparent",
-      color: theme.colors.text,
-      border: "1px solid transparent",
-    },
-  };
-
-  const sizes = {
-    sm: {
-      padding: "8px 12px",
-      fontSize: "13px",
-      borderRadius: "10px",
-    },
-
-    md: {
-      padding: "12px 16px",
-      fontSize: "14px",
-      borderRadius: "12px",
-    },
-
-    lg: {
-      padding: "14px 18px",
-      fontSize: "15px",
-      borderRadius: "14px",
-    },
-  };
+  const resolvedFullWidth = Boolean(fullWidth || block);
+  const resolvedLeftIcon = leftIcon ?? startIcon;
+  const variantStyles = variants[variant] || variants.primary;
+  const sizeStyles = sizes[size] || sizes.md;
 
   return (
     <button
+      {...props}
       type={type}
       disabled={disabled || loading}
       onClick={onClick}
-      onMouseEnter={(e) => {
-        if (disabled || loading) return;
-
-        e.currentTarget.style.transform =
-          "translateY(-1px)";
-        e.currentTarget.style.filter =
-          "brightness(0.98)";
-      }}
-      onMouseLeave={(e) => {
-        e.currentTarget.style.transform =
-          "translateY(0)";
-        e.currentTarget.style.filter =
-          "brightness(1)";
-      }}
+      className={`aps-button aps-button-${variant} ${className}`.trim()}
       style={{
         display: "inline-flex",
-
         alignItems: "center",
-
         justifyContent: justify,
-
         gap: 8,
-
-        fontWeight: 600,
-
-        width: fullWidth ? "100%" : "auto",
-
-        transition: "0.2s ease",
-
-        opacity: disabled ? 0.5 : 1,
-
-        cursor: disabled
-          ? "not-allowed"
-          : "pointer",
-
-        boxShadow:
-          variant === "primary"
-            ? "0 4px 14px rgba(0,0,0,.08)"
-            : "none",
-
-        ...variants[variant],
-
-        ...sizes[size],
-
+        width: resolvedFullWidth ? "100%" : "auto",
+        minHeight: sizes[size]?.minHeight ?? sizes.md.minHeight,
+        fontFamily: theme.typography.fontFamily,
+        fontWeight: 700,
+        lineHeight: 1.2,
+        whiteSpace: "nowrap",
+        opacity: disabled ? 0.55 : 1,
+        cursor: disabled ? "not-allowed" : "pointer",
+        transition: theme.transition.normal,
+        ...variantStyles,
+        ...sizeStyles,
         ...style,
       }}
     >
-      {!loading && leftIcon}
-
-      {loading
-        ? t("common.loading")
-        : children}
-
+      {!loading && resolvedLeftIcon}
+      {loading ? t("common.loading") : children}
       {!loading && rightIcon}
     </button>
   );

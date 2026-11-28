@@ -1,84 +1,25 @@
-import { theme } from "../../theme";
-
 export default function AppPageHeader({
   title,
   subtitle,
-
   icon,
-
   actions,
-
   children,
-
   style = {},
 }) {
   return (
-    <div
-      style={{
-        display: "flex",
-        justifyContent: "space-between",
-        alignItems: "flex-start",
-        gap: theme.spacing.lg,
-        flexWrap: "wrap",
-        marginBottom: theme.spacing.xl,
-        ...style,
-      }}
-    >
-      <div
-        style={{
-          flex: 1,
-          minWidth: 220,
-        }}
-      >
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            gap: theme.spacing.sm,
-            marginBottom: theme.spacing.xs,
-          }}
-        >
-          {icon}
-
-          <h1
-            style={{
-              margin: 0,
-              fontSize: "30px",
-              fontWeight: 800,
-              color: theme.colors.text,
-            }}
-          >
-            {title}
-          </h1>
-        </div>
-
-        {subtitle && (
-          <div
-            style={{
-              color: theme.colors.textSecondary,
-              fontSize: "15px",
-              lineHeight: 1.6,
-            }}
-          >
-            {subtitle}
+    <header className="aps-page-header" style={style}>
+      <div className="aps-page-header-copy">
+        {(icon || title) && (
+          <div className="aps-page-header-title-row">
+            {icon && <span className="aps-page-header-icon">{icon}</span>}
+            {title && <h1 className="aps-page-title">{title}</h1>}
           </div>
         )}
-
+        {subtitle && <p className="aps-page-subtitle">{subtitle}</p>}
         {children}
       </div>
 
-      {actions && (
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            gap: theme.spacing.sm,
-            flexWrap: "wrap",
-          }}
-        >
-          {actions}
-        </div>
-      )}
-    </div>
+      {actions && <div className="aps-page-header-actions">{actions}</div>}
+    </header>
   );
 }

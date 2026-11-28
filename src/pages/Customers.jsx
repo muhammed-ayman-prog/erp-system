@@ -1,31 +1,21 @@
 import { useEffect, useState } from "react";
 import { db } from "../firebase";
 import { useNavigate } from "react-router-dom";
-import {
-  collection,
-  onSnapshot,
-  query,
-  where
-} from "firebase/firestore";
-import { useApp } from "../store/useApp";
+import { collection, onSnapshot } from "firebase/firestore";
 import { useAuth } from "../store/useAuth";
 import { useTranslate } from "../useTranslate";
 export default function Customers() {
-  const { t, lang } = useTranslate();
+  const { t } = useTranslate();
   const navigate = useNavigate();
   const [customers, setCustomers] = useState([]);
   const [search, setSearch] = useState("");
   const [sortBy, setSortBy] = useState("name");
   const [loading, setLoading] = useState(true);
-  const { selectedBranch } = useApp();
   const { user } = useAuth();
-  if (user?.role !== "owner") {
-  return null;
-}
+  const isOwner = user?.role === "owner";
   useEffect(() => {
-
-
-  const q = collection(db, "customers");
+    if (!isOwner) return undefined;
+    const q = collection(db, "customers");
 
   const unsub = onSnapshot(
     q,
@@ -42,7 +32,9 @@ export default function Customers() {
   );
 
   return () => unsub();
-}, [user]);
+}, [isOwner]);
+
+  if (!isOwner) return null;
 
   const filteredCustomers = customers
   .filter(c =>
@@ -72,7 +64,7 @@ export default function Customers() {
   return (
     <div style={{ flex: 1 }}>
 
-      {/* 🔝 Header */}
+      {/*  Header */}
       <div style={{
         display: "flex",
         justifyContent: "space-between",
@@ -82,7 +74,7 @@ export default function Customers() {
         flexWrap: "wrap"
       }}>
         <h2>
-  {t("customer.title")} 👥
+  {t("customer.title")}
 </h2>
 
         <div className="card" style={{ padding: "10px 15px" }}>
@@ -94,7 +86,7 @@ export default function Customers() {
         </div>
       </div>
 
-      {/* 🔍 Search */}
+      {/*  Search */}
       <div style={{
         display: "flex",
         gap: "10px",
@@ -138,12 +130,12 @@ export default function Customers() {
         </select>
       </div>
 
-      {/* 📦 Content */}
+      {/*  Content */}
       {loading ? (
         <p>{t("common.loading")}</p>
       ) : filteredCustomers.length === 0 ? (
         <div className="card" style={{ textAlign: "center", padding: "30px" }}>
-          <p>{t("common.noData")} 😅</p>
+          <p>{t("common.noData")} </p>
         </div>
       ) : (
         <div style={{
@@ -152,7 +144,7 @@ export default function Customers() {
             "repeat(auto-fit, minmax(280px, 1fr))",
           gap: "15px"
         }}>
-          
+
           {filteredCustomers.map(c => (
             <div
               key={c.id}
@@ -161,16 +153,16 @@ export default function Customers() {
                 cursor: "pointer",
                 transition: "0.25s",
                 border: "1px solid var(--border)",
-                boxShadow: "0 1px 3px rgba(0,0,0,0.05)"
+                boxShadow: "0 1px 3px color-mix(in srgb, var(--aps-text) 5%, transparent)"
               }}
                 onClick={() => navigate(`/customers/${c.id}`)}
               onMouseEnter={(e) => {
                 e.currentTarget.style.transform = "translateY(-4px)";
-                e.currentTarget.style.boxShadow = "0 10px 25px rgba(0,0,0,0.08)";
+                e.currentTarget.style.boxShadow = "0 10px 25px color-mix(in srgb, var(--aps-text) 8%, transparent)";
               }}
               onMouseLeave={(e) => {
                 e.currentTarget.style.transform = "translateY(0)";
-                e.currentTarget.style.boxShadow = "0 1px 3px rgba(0,0,0,0.05)";
+                e.currentTarget.style.boxShadow = "0 1px 3px color-mix(in srgb, var(--aps-text) 5%, transparent)";
               }}
             >
               <div style={{
@@ -193,9 +185,9 @@ export default function Customers() {
     fontSize: "12px",
     padding: "5px 10px",
     borderRadius: "999px",
-    background: "#ede9fe"
+    background: "var(--aps-surface-soft)"
   }}>
-    {t("customer.elite")} 👑
+    {t("customer.elite")}
   </span>
 
 ) : (c.totalSpent || 0) >= 15000 &&
@@ -205,9 +197,9 @@ export default function Customers() {
     fontSize: "12px",
     padding: "5px 10px",
     borderRadius: "999px",
-    background: "#fef3c7"
+    background: "var(--aps-brand-100)"
   }}>
-    {t("customer.vip")} 💎
+    {t("customer.vip")}
   </span>
 
 ) : (c.ordersCount || 0) >= 5 ||
@@ -217,9 +209,9 @@ export default function Customers() {
     fontSize: "12px",
     padding: "5px 10px",
     borderRadius: "999px",
-    background: "#dbeafe"
+    background: "var(--aps-surface-soft)"
   }}>
-    {t("customer.loyal")} 🔁
+    {t("customer.loyal")}
   </span>
 
 ) : (
@@ -228,16 +220,16 @@ export default function Customers() {
     fontSize: "12px",
     padding: "5px 10px",
     borderRadius: "999px",
-    background: "#e2e8f0"
+    background: "var(--aps-surface-soft)"
   }}>
-    {t("customer.new")} 🆕
+    {t("customer.new")}
   </span>
 
 )}
 </div>
 
 <p style={{
-  color: "#64748b",
+  color: "var(--aps-brand-600)",
   fontSize: "13px",
   marginBottom: "12px"
 }}>
@@ -256,7 +248,7 @@ export default function Customers() {
   alignItems: "center"
 }}>
   <span>
-  💰 {t("customer.totalSpent")}
+   {t("customer.totalSpent")}
 </span>
 
   <b>
@@ -270,10 +262,10 @@ export default function Customers() {
   alignItems: "center"
 }}>
   <span>
-  ↩️ {t("customer.refunded")}
+  ↩ {t("customer.refunded")}
 </span>
 
-  <b style={{ color: "#dc2626" }}>
+  <b style={{ color: "var(--aps-danger)" }}>
     {(c.totalRefunded || 0).toLocaleString()} EGP
   </b>
 </div>
@@ -284,7 +276,7 @@ export default function Customers() {
   alignItems: "center"
 }}>
     <span>
-  🧾 {t("customer.orders")}
+   {t("customer.orders")}
 </span>
     <b>{c.ordersCount || 0}</b>
   </div>
@@ -295,7 +287,7 @@ export default function Customers() {
   alignItems: "center"
 }}>
     <span>
-  📅 {t("customer.lastVisit")}
+   {t("customer.lastVisit")}
 </span>
 
     <b>

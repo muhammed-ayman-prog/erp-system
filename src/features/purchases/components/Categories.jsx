@@ -7,15 +7,27 @@ import { theme } from "../../../theme";
 import { useTranslate } from "../../../useTranslate";
 
 import { PURCHASE_CATEGORIES } from "../constants/purchaseCategories";
-import { usePurchaseContext } from "../context/PurchaseContext";
+import { getCustomProductCategories } from "../../../utils/productCategories";
+import { usePurchaseContext } from "../context/usePurchaseContext";
 
 function Categories() {
-  const { t } = useTranslate();
+  const { t, lang } = useTranslate();
 
   const {
     selectedCategory,
     setSelectedCategory,
+    products,
   } = usePurchaseContext();
+
+  const customCategories = getCustomProductCategories(products, lang === "ar" ? "ar" : "en");
+  const categories = [
+    ...PURCHASE_CATEGORIES,
+    ...customCategories.map((category) => ({
+      id: `custom:${category.key}`,
+      label: category.name,
+      isCustom: true,
+    })),
+  ];
 
   return (
     <AppCard>
@@ -26,7 +38,7 @@ function Categories() {
           flexWrap: "wrap",
         }}
       >
-        {PURCHASE_CATEGORIES.map((category) => (
+        {categories.map((category) => (
           <AppButton
             key={category.id}
             variant={
@@ -38,7 +50,7 @@ function Categories() {
               setSelectedCategory(category.id)
             }
           >
-            {t(category.label)}
+            {category.isCustom ? category.label : t(category.label)}
           </AppButton>
         ))}
       </div>

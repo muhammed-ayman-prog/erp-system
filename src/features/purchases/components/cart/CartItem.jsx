@@ -29,7 +29,7 @@ export default function CartItem({
     background: theme.colors.card,
 
     boxShadow:
-      "0 4px 16px rgba(15,23,42,.06)",
+      "0 4px 16px color-mix(in srgb, var(--aps-brand-800) 6%, transparent)",
 
     flexShrink: 0,
   }}
@@ -202,7 +202,7 @@ export default function CartItem({
     border:
       `1px solid ${theme.colors.border}`,
 
-    background:"#fff",
+    background:"var(--aps-surface)",
 
     textAlign:"center",
 
@@ -244,13 +244,13 @@ export default function CartItem({
             borderRadius:10,
 
             border:
-              "1px solid #fecaca",
+              "1px solid var(--aps-danger-soft)",
 
             background:
-              "#fff5f5",
+              "var(--aps-surface)",
 
             color:
-              "#ef4444",
+              "var(--aps-danger)",
 
             display:"flex",
 

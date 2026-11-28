@@ -212,3 +212,31 @@
     font-size: 13px;
   }
 }
+
+.products-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 14px;
+  min-width: 0;
+}
+
+.products-header__title {
+  color: var(--text-primary, var(--text));
+  font-size: 17px;
+  font-weight: 800;
+  overflow-wrap: anywhere;
+}
+
+.products-header__meta {
+  flex: 0 0 auto;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+@media (max-width: 480px) {
+  .products-header__title { font-size: 15px; }
+  .products-header__meta { font-size: 10px; }
+}

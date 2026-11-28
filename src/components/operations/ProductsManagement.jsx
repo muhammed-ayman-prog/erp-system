@@ -46,11 +46,11 @@ export default function ProductsManagement({
 
   const getGroupTitle = (groupName, count) => {
     const titles = {
-      oil: `🛢 Oils (${count})`,
-      container: `📦 Containers (${count})`,
-      product: `🧴 Products (${count})`,
-      original: `✨ Originals (${count})`,
-      packaging: `📦 Packaging (${count})`,
+      oil: ` Oils (${count})`,
+      container: ` Containers (${count})`,
+      product: ` Products (${count})`,
+      original: ` Originals (${count})`,
+      packaging: ` Packaging (${count})`,
     };
 
     return titles[groupName] || `${groupName} (${count})`;
@@ -58,9 +58,9 @@ export default function ProductsManagement({
 
   const getContainerGroupTitle = (groupName, count) => {
     const titles = {
-      bottle: `🧴 Bottles (${count})`,
-      box: `📦 Boxes (${count})`,
-      sample: `🧪 Samples (${count})`,
+      bottle: ` Bottles (${count})`,
+      box: ` Boxes (${count})`,
+      sample: ` Samples (${count})`,
     };
 
     return titles[groupName] || `${groupName} (${count})`;
@@ -68,11 +68,11 @@ export default function ProductsManagement({
 
   const getOilGroupTitle = (groupName, count) => {
     const titles = {
-      French: `🇫🇷 French (${count})`,
-      "Oriental-A": `🕌 Oriental A (${count})`,
-      "Oriental-B": `🕌 Oriental B (${count})`,
-      "Oriental-C": `🕌 Oriental C (${count})`,
-      Musk: `🧼 Musks (${count})`,
+      French: ` French (${count})`,
+      "Oriental-A": ` Oriental A (${count})`,
+      "Oriental-B": ` Oriental B (${count})`,
+      "Oriental-C": ` Oriental C (${count})`,
+      Musk: ` Musks (${count})`,
     };
 
     return titles[groupName] || `${groupName} (${count})`;
@@ -80,7 +80,7 @@ export default function ProductsManagement({
 
   return (
     <SectionCard
-      title="📦 Products Management"
+      title=" Products Management"
       style={{
         marginTop: "25px",
         width: "100%",

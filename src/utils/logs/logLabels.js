@@ -13,6 +13,9 @@ export const logLabels = {
 
   // Inventory
   TRANSFER_STOCK: "Transfer Stock",
+  CREATE_TRANSFER_REQUEST: "Create Transfer Request",
+  APPROVE_TRANSFER_REQUEST: "Approve Transfer Request",
+  REJECT_TRANSFER_REQUEST: "Reject Transfer Request",
   UNDO_TRANSFER: "Undo Transfer",
   ADJUST_STOCK: "Adjust Stock",
   UNDO_ADJUSTMENT: "Undo Adjustment",

@@ -1,3 +1,4 @@
+import EmployeeAssignmentFields from "../components/EmployeeAssignmentFields";
 import AppModal
 from "../../../components/ui/AppModal";
 
@@ -31,7 +32,7 @@ export default function EditUserModal({
         >
 
           <h3>
-            {t("common.edit")} ✏️
+            {t("common.edit")}
           </h3>
 
           <input
@@ -46,7 +47,7 @@ export default function EditUserModal({
             style={{
               padding: "10px 12px",
               borderRadius: "10px",
-              border: "1px solid #ddd",
+              border: "1px solid var(--aps-bg)",
               width: "100%",
             }}
           />
@@ -65,7 +66,10 @@ export default function EditUserModal({
                 branchIds:
                   role === "owner"
                     ? ["all"]
-                    : editingUser.branchIds || [],
+                    : editingUser.role === "owner"
+                      ? []
+                      : (editingUser.branchIds || []).filter((branchId) => branchId !== "all" && branchId !== "__all_assigned__"),
+                employeeAssignments: role === "sales" ? (editingUser.employeeAssignments || []) : [],
               });
             }}
           >
@@ -143,7 +147,7 @@ export default function EditUserModal({
                           "10px",
 
                         background:
-                          "#f9f9fb",
+                          "var(--aps-surface)",
 
                         cursor:
                           "pointer",
@@ -176,10 +180,8 @@ export default function EditUserModal({
                               ...editingUser,
 
                               branchIds:
-                                editingUser.branchIds.filter(
-                                  (id) =>
-                                    id !== branch.id
-                                ),
+                                editingUser.branchIds.filter((id) => id !== branch.id),
+                              employeeAssignments: (editingUser.employeeAssignments || []).filter((entry) => entry.branchId !== branch.id),
                             });
                           }
                         }}
@@ -206,6 +208,15 @@ export default function EditUserModal({
 
             </div>
           )}
+
+          <EmployeeAssignmentFields
+            role={editingUser.role}
+            branchIds={editingUser.branchIds || []}
+            branches={branches}
+            employeeAssignments={editingUser.employeeAssignments || []}
+            isRTL={isRTL}
+            onChange={(employeeAssignments) => setEditingUser({ ...editingUser, employeeAssignments })}
+          />
 
           <AppButton
             onClick={

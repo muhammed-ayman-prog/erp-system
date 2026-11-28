@@ -1,3 +1,5 @@
+import { isInvoiceCancellationRecord } from "../../../utils/invoiceCancellation";
+
 
 import { useMemo } from "react";
 
@@ -98,6 +100,9 @@ export default function useFinancialTotals({
     // ==============================
 
     returns.forEach((refund) => {
+      // Invoice cancellations reverse a sale; they are not merchandise returns.
+      if (isInvoiceCancellationRecord(refund)) return;
+
       const isOil =
         (
           refund.container ||

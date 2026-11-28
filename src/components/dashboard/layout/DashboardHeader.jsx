@@ -20,9 +20,7 @@ function DashboardHeader({
 
   exportPDF,
 
-  exportExcel,
-
-  data
+  exportExcel
 
 }) {
 

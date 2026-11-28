@@ -1,0 +1,136 @@
+import {
+  collection,
+  getDocs,
+  query,
+  where,
+  Timestamp,
+} from "firebase/firestore";
+import { db } from "../../../firebase";
+
+const MONTHLY_FIELDS = {
+  sales: ["businessDate", "saleDate", "createdAt"],
+  returns: ["refundDate", "createdAt"],
+  stock: ["businessDate", "createdAt"],
+  purchases: ["createdAt"],
+  expenses: ["businessDate", "createdAt"],
+  bonuses: ["businessDate", "createdAt"],
+  loans: ["businessDate", "createdAt"],
+  dailyClosings: ["businessDate", "createdAt"],
+  adjustments: ["createdAt"],
+  logs: ["createdAt"],
+  transfers: ["transferDate", "createdAt"],
+  transferRequests: ["createdAt", "requestedAt"],
+};
+
+function previousMonth(month) {
+  const [year, monthNumber] = month.split("-").map(Number);
+  const date = new Date(Date.UTC(year, monthNumber - 2, 1));
+  return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, "0")}`;
+}
+
+function nextMonth(month) {
+  const [year, monthNumber] = month.split("-").map(Number);
+  const date = new Date(Date.UTC(year, monthNumber, 1));
+  return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, "0")}`;
+}
+
+function monthBounds(month) {
+  const [year, monthNumber] = month.split("-").map(Number);
+  const utcStart = Date.UTC(year, monthNumber - 1, 1);
+  const utcEnd = Date.UTC(year, monthNumber, 1);
+  // Include a one-day UTC margin around Cairo's local month boundaries;
+  // the analytics layer applies the exact Africa/Cairo month after retrieval.
+  return {
+    stringStart: `${month}-01`,
+    stringEnd: `${nextMonth(month)}-01`,
+    timestampStart: Timestamp.fromDate(new Date(utcStart - 86400000)),
+    timestampEnd: Timestamp.fromDate(new Date(utcEnd + 86400000)),
+  };
+}
+
+function docsToRows(snapshot) {
+  return snapshot.docs.map((item) => ({ id: item.id, ...item.data() }));
+}
+
+async function loadMonthlyCollection(name, months, fields = MONTHLY_FIELDS[name] || ["createdAt"]) {
+  const collectionRef = collection(db, name);
+  const requests = [];
+  [...new Set(months.filter(Boolean))].forEach((month) => {
+    const bounds = monthBounds(month);
+    fields.forEach((field) => {
+      const isDateOnly = field === "businessDate" || field === "transferDate";
+      requests.push(query(
+        collectionRef,
+        where(field, ">=", isDateOnly ? bounds.stringStart : bounds.timestampStart),
+        where(field, "<", isDateOnly ? bounds.stringEnd : bounds.timestampEnd),
+      ));
+    });
+  });
+
+  const snapshots = await Promise.all(requests.map((request) => getDocs(request)));
+  const byId = new Map();
+  snapshots.forEach((snapshot) => docsToRows(snapshot).forEach((row) => byId.set(row.id, row)));
+  return [...byId.values()];
+}
+
+async function loadCurrentSnapshot(name) {
+  return docsToRows(await getDocs(collection(db, name)));
+}
+
+/**
+ * Loads only the selected month (plus the previous month for sales comparison).
+ * The full report is Owner-only; Firestore rules enforce this for the underlying
+ * collections. Inventory and product catalogs are current snapshots, not historical.
+ */
+export async function loadReportData(user, month) {
+  if (!user?.uid || user?.role !== "owner") {
+    throw new Error("Only an active owner can load the consolidated reports.");
+  }
+  if (!/^\d{4}-\d{2}$/.test(month || "")) {
+    throw new Error("A valid reporting month is required.");
+  }
+
+  const previous = previousMonth(month);
+  const sourceNames = [
+    "sales", "returns", "stock", "purchases", "expenses", "bonuses", "loans",
+    "dailyClosings", "adjustments", "logs", "transfers", "transferRequests",
+  ];
+  const results = await Promise.all(sourceNames.map(async (name) => {
+    try {
+      const months = name === "sales" || name === "returns" ? [month, previous] : [month];
+      return [name, { rows: await loadMonthlyCollection(name, months), error: null }];
+    } catch (error) {
+      return [name, { rows: [], error }];
+    }
+  }));
+
+  const [inventoryResult, productsResult, branchesResult, branchTargetsResult, employeeTargetsResult] = await Promise.allSettled([
+    loadCurrentSnapshot("inventory"),
+    loadCurrentSnapshot("products"),
+    loadCurrentSnapshot("branches"),
+    getDocs(query(collection(db, "monthlyTargets"), where("month", "==", month))).then(docsToRows),
+    getDocs(query(collection(db, "monthlyEmployeeTargets"), where("month", "==", month))).then(docsToRows),
+  ]);
+
+  return {
+    ...Object.fromEntries(results),
+    inventory: inventoryResult.status === "fulfilled"
+      ? { rows: inventoryResult.value, error: null }
+      : { rows: [], error: inventoryResult.reason },
+    products: productsResult.status === "fulfilled"
+      ? { rows: productsResult.value, error: null }
+      : { rows: [], error: productsResult.reason },
+    monthlyTargets: branchTargetsResult.status === "fulfilled"
+      ? { rows: branchTargetsResult.value, error: null }
+      : { rows: [], error: branchTargetsResult.reason },
+    monthlyEmployeeTargets: employeeTargetsResult.status === "fulfilled"
+      ? { rows: employeeTargetsResult.value, error: null }
+      : { rows: [], error: employeeTargetsResult.reason },
+    branches: branchesResult.status === "fulfilled"
+      ? branchesResult.value
+      : [],
+    branchesError: branchesResult.status === "rejected" ? branchesResult.reason : null,
+    reportMonth: month,
+    previousMonth: previous,
+  };
+}

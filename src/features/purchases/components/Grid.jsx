@@ -9,24 +9,17 @@ import { theme } from "../../../theme";
 
 import { useTranslate } from "../../../useTranslate";
 
-import { useProducts } from "../../sales/hooks/useProducts";
 
-import { usePurchaseContext } from "../context/PurchaseContext";
-import usePurchaseBranch from "../hooks/usePurchaseBranch";
+import { usePurchaseContext } from "../context/usePurchaseContext";
 
 export default function Grid() {
   const { t } = useTranslate();
 
-  const { branchId } = usePurchaseBranch();
-
-  const {
-    productsWithStock,
-    loadingProducts,
-  } = useProducts(branchId);
-
   const {
     searchQuery,
     selectedCategory,
+    productsWithStock,
+    loadingProducts,
     setSelectedProduct,
     setPopupOpen,
   } = usePurchaseContext();
@@ -39,33 +32,22 @@ export default function Grid() {
           ?.toLowerCase()
           .includes(searchQuery.toLowerCase());
 
+      const matchesCustomCategory = selectedCategory.startsWith("custom:")
+        ? String(product.type || "").toLowerCase() === "product" &&
+          String(product.customCategoryKey || "") === selectedCategory.slice("custom:".length)
+        : false;
+
       const matchesCategory =
-  selectedCategory === "all" ||
-
-  (selectedCategory === "french" &&
-    product.category === "French") ||
-
-  (selectedCategory === "oriental" &&
-    product.category?.startsWith("Oriental")) ||
-
-  (selectedCategory === "body" &&
-    ["Makhmaria", "Musk"].includes(
-      product.category
-    )) ||
-
-  (selectedCategory === "original" &&
-    product.category === "Original") ||
-
-  (selectedCategory === "containers" &&
-    (
-      product.category
-        ?.toLowerCase()
-        .trim() === "container" ||
-
-      product.type
-        ?.toLowerCase()
-        .trim() === "container"
-    ));
+        selectedCategory === "all" ||
+        matchesCustomCategory ||
+        (selectedCategory === "french" && product.category === "French") ||
+        (selectedCategory === "oriental" && product.category?.startsWith("Oriental")) ||
+        (selectedCategory === "body" && ["Makhmaria", "Musk"].includes(product.category)) ||
+        (selectedCategory === "original" && product.category === "Original") ||
+        (selectedCategory === "containers" && (
+          product.category?.toLowerCase().trim() === "container" ||
+          product.type?.toLowerCase().trim() === "container"
+        ));
 
       return (
         matchesSearch &&

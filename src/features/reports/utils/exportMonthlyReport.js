@@ -1,0 +1,386 @@
+import {
+  createExcelWorkbook,
+  addJsonWorksheet,
+  downloadExcelWorkbook,
+} from "../../../utils/excelExport";
+import jsPDF from "jspdf";
+import autoTable from "jspdf-autotable";
+import "../../../assets/fonts/amiriFont";
+
+const n = (value) => Number.isFinite(Number(value)) ? Number(value) : 0;
+const money = (value, lang) => `${new Intl.NumberFormat(lang === "ar" ? "ar-EG" : "en-US", { maximumFractionDigits: 2 }).format(n(value))} ${lang === "ar" ? "جنيه" : "EGP"}`;
+const fmtDate = (value) => {
+  if (!value) return "";
+  if (typeof value === "string") return value;
+  const date = typeof value?.toDate === "function" ? value.toDate() : value?.seconds ? new Date(value.seconds * 1000) : new Date(value);
+  if (Number.isNaN(date.getTime())) return "";
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Africa/Cairo", year: "numeric", month: "2-digit", day: "2-digit",
+  }).formatToParts(date);
+  const keyed = Object.fromEntries(parts.map((part) => [part.type, part.value]));
+  return `${keyed.year}-${keyed.month}-${keyed.day}`;
+};
+const safeFilePart = (value) => String(value || "all-branches").replace(/[^a-zA-Z0-9_-]+/g, "-").slice(0, 60);
+
+function createWorkbookSheets(report, lang, branchName) {
+  const ar = lang === "ar";
+  const t = (a, e) => ar ? a : e;
+  const summary = [
+    [t("الشهر", "Month"), report.month],
+    [t("النطاق", "Scope"), branchName],
+    [t("إجمالي المبيعات", "Gross sales"), n(report.grossSales)],
+    [t("المرتجعات", "Refunds"), n(report.refundTotal)],
+    [t("صافي المبيعات", "Net sales"), n(report.netSales)],
+    [t("عدد الفواتير", "Completed invoices"), n(report.invoicesCount)],
+    [t("متوسط الفاتورة", "Average invoice"), n(report.averageInvoice)],
+    [t("القطع المباعة صافيًا", "Net pieces sold"), n(report.soldPieces)],
+    [t("زيوت بالمليلتر صافيًا", "Net oil ml sold"), n(report.soldMl)],
+    [t("المصروفات", "Expenses"), n(report.expenseTotal)],
+    [t("السلف", "Loans"), n(report.loanTotal)],
+    [t("الحوافز", "Bonuses"), n(report.bonusTotal)],
+    [t("عمليات المشتريات", "Purchase operations"), n(report.purchaseCount)],
+    [t("كميات المشتريات", "Purchased quantity"), n(report.purchaseQuantity)],
+    [t("حركات المخزون", "Stock movements"), n(report.stockMovementCount)],
+    [t("عمليات الهالك", "Waste operations"), n(report.wasteCount)],
+    [t("كمية الهالك", "Waste quantity"), n(report.wasteQuantity)],
+    [t("التحويلات المنفذة", "Completed transfers"), n(report.transferCount)],
+    [t("طلبات التحويل", "Transfer requests"), n(report.transferRequestCount)],
+    [t("عمليات تعديل المخزون", "Stock adjustments"), n(report.adjustmentCount)],
+    [t("التقفيلات المكتملة", "Completed closings"), n(report.closingCount)],
+    [t("التقفيلات بفروق", "Closings with differences"), n(report.closingMismatches)],
+    [t("إجمالي فروق المدفوعات", "Total absolute payment variances"), n(report.closingDifference)],
+    [t("ملاحظة الربحية", "Profitability note"), t("لا يتم احتساب صافي الربح لعدم اكتمال بيانات تكلفة الشراء وتكلفة المرتجعات لكل صنف.", "Net profit is not calculated because purchase cost and returned-item cost data are incomplete.")],
+  ];
+
+  const salesByBranch = report.salesByBranch.map((row, index) => ({
+    [t("الترتيب", "Rank")]: index + 1,
+    [t("الفرع", "Branch")]: row.name,
+    [t("صافي المبيعات", "Net sales")]: n(row.amount),
+    [t("عدد الفواتير", "Invoices")]: n(row.count),
+  }));
+  const salesByEmployee = report.salesByEmployee.map((row, index) => ({
+    [t("الترتيب", "Rank")]: index + 1,
+    [t("السيلز", "Salesperson")]: row.name,
+    [t("الفرع", "Branch")]: row.branchName,
+    [t("صافي المبيعات", "Net sales")]: n(row.amount),
+    [t("عدد الفواتير", "Invoices")]: n(row.count),
+  }));
+  const topProducts = report.topProducts.map((row, index) => ({
+    [t("الترتيب", "Rank")]: index + 1,
+    [t("المنتج", "Product")]: row.name,
+    [t("قيمة المبيعات الصافية", "Net sales")]: n(row.amount),
+    [t("القطع", "Pieces")]: n(row.pieces),
+    [t("المليلتر", "Milliliters")]: n(row.ml),
+  }));
+  const invoices = report.sales.map((row) => ({
+    [t("التاريخ", "Date")]: row.businessDate || fmtDate(row.saleDate || row.createdAt),
+    [t("رقم الفاتورة", "Invoice")]: row.invoiceNumber || row.id,
+    [t("الفرع", "Branch")]: row.branchName || "",
+    [t("السيلز", "Salesperson")]: row.employeeName || "",
+    [t("طريقة الدفع", "Payment method")]: row.paymentMethod || "",
+    [t("الإجمالي", "Total")]: n(row.total ?? row.finalTotal ?? row.netTotal),
+    [t("الحالة", "Status")]: row.status || "completed",
+  }));
+  const invoiceLines = (report.saleLineRows || []).map((row) => ({
+    [t("تاريخ البيع", "Sale date")]: fmtDate(row.businessDate),
+    [t("رقم الفاتورة", "Invoice")]: row.invoiceNumber,
+    [t("الفرع", "Branch")]: row.branchName,
+    [t("السيلز", "Salesperson")]: row.employeeName,
+    [t("المنتج", "Product")]: row.productName,
+    [t("كود المنتج", "Product ID")]: row.productId,
+    [t("الكمية", "Quantity")]: n(row.quantity),
+    [t("الوحدة", "Unit")]: row.unit,
+    [t("القيمة الموزعة بعد الخصم", "Allocated net line value")]: n(row.netLineAmount),
+    [t("طريقة الدفع", "Payment method")]: row.paymentMethod,
+  }));
+  const refunds = report.refunds.map((row) => ({
+    [t("تاريخ المرتجع", "Refund date")]: fmtDate(row.refundDate || row.createdAt),
+    [t("رقم الفاتورة", "Invoice")]: row.invoiceId || row.invoiceDocId || "",
+    [t("المنتج", "Product")]: row.productName || "",
+    [t("الفرع", "Branch")]: row.branchName || "",
+    [t("السيلز الأصلي", "Original salesperson")]: row.employeeName || "",
+    [t("الكمية", "Quantity")]: n(row.quantity),
+    [t("قيمة المرتجع", "Refund amount")]: n(row.price),
+    [t("طريقة رد المبلغ", "Refund method")]: row.refundPaymentMethod || "",
+  }));
+  const expenses = report.expenseRows.map((row) => ({
+    [t("التاريخ", "Date")]: row.businessDate || fmtDate(row.createdAt),
+    [t("الفرع", "Branch")]: row.branchName || row.branchId || "",
+    [t("التصنيف", "Category")]: row.category || "",
+    [t("المبلغ", "Amount")]: n(row.amount),
+    [t("ملاحظات", "Notes")]: row.note || "",
+  }));
+  const loans = report.loanRows.map((row) => ({
+    [t("التاريخ", "Date")]: row.businessDate || fmtDate(row.createdAt),
+    [t("الفرع", "Branch")]: row.branchName || row.branchId || "",
+    [t("الموظف", "Employee")]: row.employeeName || "",
+    [t("المبلغ", "Amount")]: n(row.amount),
+    [t("ملاحظات", "Notes")]: row.note || "",
+  }));
+  const bonuses = report.bonusRows.map((row) => ({
+    [t("التاريخ", "Date")]: row.businessDate || fmtDate(row.createdAt),
+    [t("الفرع", "Branch")]: row.branchName || row.branchId || "",
+    [t("الموظف", "Employee")]: row.employeeName || "",
+    [t("المبلغ", "Amount")]: n(row.amount),
+    [t("ملاحظات", "Notes")]: row.note || "",
+  }));
+  const stock = report.stockRows.map((row) => ({
+    [t("التاريخ", "Date")]: row.businessDate || fmtDate(row.createdAt),
+    [t("الفرع", "Branch")]: row.branchName || row.branchId || "",
+    [t("المنتج", "Product")]: row.productName || row.productId || "",
+    [t("نوع الحركة", "Movement")]: row.movementType || row.type || row.direction || "",
+    [t("الاتجاه", "Direction")]: row.direction || "",
+    [t("الوحدة", "Unit")]: row.unit || "",
+    [t("الكمية", "Quantity")]: n(row.quantity),
+  }));
+  const purchases = report.purchaseRows.map((row) => ({
+    [t("التاريخ", "Date")]: fmtDate(row.createdAt),
+    [t("الفرع", "Branch")]: row.branchName || row.branchId || "",
+    [t("المستخدم", "User")]: row.userName || "",
+    [t("عدد الأصناف", "Line items")]: (row.items || []).length,
+    [t("إجمالي الكمية", "Total quantity")]: (row.items || []).reduce((sum, item) => sum + n(item.quantity), 0),
+    [t("تم التراجع", "Undone")]: row.undone ? t("نعم", "Yes") : t("لا", "No"),
+  }));
+  const purchaseLines = (report.purchaseLineRows || []).map((row) => ({
+    [t("تاريخ الشراء", "Purchase date")]: fmtDate(row.createdAt),
+    [t("رقم العملية", "Purchase operation")]: row.purchaseId,
+    [t("الفرع", "Branch")]: row.branchName,
+    [t("المستخدم", "User")]: row.userName,
+    [t("المنتج", "Product")]: row.productName,
+    [t("كود المنتج", "Product ID")]: row.productId,
+    [t("الكمية", "Quantity")]: n(row.quantity),
+    [t("الوحدة", "Unit")]: row.unit,
+  }));
+  const waste = report.wasteRows.map((row) => ({
+    [t("التاريخ", "Date")]: fmtDate(row.businessDate || row.createdAt),
+    [t("الفرع", "Branch")]: row.branchName || "",
+    [t("المنتج", "Product")]: row.productName || row.productId || "",
+    [t("نوع الهالك", "Waste type")]: row.wasteType || "",
+    [t("الكمية", "Quantity")]: n(row.quantity),
+    [t("ملاحظات", "Notes")]: row.note || "",
+    [t("منفذ العملية", "User ID")]: row.userId || "",
+    [t("رقم عملية الهالك", "Waste operation")]: row.wasteOperationId || "",
+  }));
+  const adjustments = report.adjustmentRows.map((row) => ({
+    [t("التاريخ", "Date")]: fmtDate(row.createdAt || row.businessDate),
+    [t("الفرع", "Branch")]: row.branchName || row.branchId || "",
+    [t("المنتج", "Product")]: row.productName || row.productId || "",
+    [t("نوع التعديل", "Adjustment type")]: row.adjustType || "",
+    [t("الكمية", "Quantity")]: n(row.qty),
+    [t("السبب", "Reason")]: row.reason || "",
+    [t("المستخدم", "User")]: row.user || "",
+    [t("معكوس", "Reversed")]: row.reversed ? t("نعم", "Yes") : t("لا", "No"),
+  }));
+  const lowStock = report.lowStock.map((row) => ({
+    [t("الفرع", "Branch")]: row.branchName || "",
+    [t("المنتج", "Product")]: row.name || "",
+    [t("الكمية الحالية", "Current quantity")]: n(row.quantity),
+    [t("حد التنبيه", "Threshold")]: n(row.threshold),
+    [t("نوع المنتج", "Product type")]: row.productType || "",
+    [t("نوع اللقطة", "Snapshot type")]: t("رصيد حالي وقت التصدير", "Current at export time"),
+  }));
+  const transfers = report.transferRows.map((row) => ({
+    [t("التاريخ", "Date")]: row.transferDate || fmtDate(row.createdAt),
+    [t("من فرع", "From branch")]: row.fromBranchName || row.fromBranch || "",
+    [t("إلى فرع", "To branch")]: row.toBranchName || row.toBranch || "",
+    [t("المنتج", "Product")]: row.productId || "",
+    [t("الكمية", "Quantity")]: n(row.qty),
+    [t("المستخدم", "User")]: row.user || "",
+    [t("معكوس", "Reversed")]: row.reversed ? t("نعم", "Yes") : t("لا", "No"),
+  }));
+  const transferRequests = (report.transferRequestRows || []).map((row) => ({
+    [t("تاريخ الطلب", "Requested at")]: fmtDate(row.createdAt || row.requestedAt),
+    [t("من فرع", "From branch")]: row.fromBranchName || row.fromBranch || "",
+    [t("إلى فرع", "To branch")]: row.toBranchName || row.toBranch || "",
+    [t("المنتج", "Product")]: row.productName || row.productId || "",
+    [t("الكمية", "Quantity")]: n(row.qty),
+    [t("طالب التحويل", "Requested by")]: row.requestedByName || "",
+    [t("الدور", "Requester role")]: row.requestedByRole || "",
+    [t("الحالة", "Status")]: row.status || "",
+    [t("تمت الموافقة بواسطة", "Approved by")]: row.approvedByName || "",
+    [t("سبب الرفض", "Rejection reason")]: row.rejectionNote || "",
+  }));
+  const closings = report.closingRows.map((row) => ({
+    [t("التاريخ", "Date")]: row.businessDate || fmtDate(row.createdAt),
+    [t("الفرع", "Branch")]: row.branchName || "",
+    [t("الفواتير", "Invoices")]: n(row.invoices),
+    [t("المبيعات", "Sales")]: n(row.totalSales),
+    [t("الكاش المتوقع", "Expected cash")]: n(row.expectedCash),
+    [t("الكاش الفعلي", "Actual cash")]: n(row.actualCash),
+    [t("فرق الكاش", "Cash variance")]: n(row.difference),
+    [t("فرق الفيزا", "Visa variance")]: n(row.visaDifference),
+    [t("فرق إنستاباي", "Instapay variance")]: n(row.instapayDifference),
+    [t("الحالة", "Status")]: row.allPaymentsMatched ? t("مطابق", "Matched") : t("مراجعة", "Review"),
+  }));
+  const targetsBranches = report.branchPerformance.map((row, index) => ({
+    [t("الترتيب", "Rank")]: index + 1,
+    [t("الفرع", "Branch")]: row.name,
+    [t("التارجت", "Target")]: n(row.targetAmount),
+    [t("المحقق", "Actual")]: n(row.actualAmount),
+    [t("نسبة التحقيق", "Achievement %")]: row.amountAchievement == null ? "" : n(row.amountAchievement),
+  }));
+  const targetsEmployees = report.employeePerformance.map((row, index) => ({
+    [t("الترتيب", "Rank")]: index + 1,
+    [t("الموظف", "Employee")]: row.name,
+    [t("الفرع", "Branch")]: row.branchName,
+    [t("التارجت", "Target")]: n(row.targetAmount),
+    [t("المحقق", "Actual")]: n(row.actualAmount),
+    [t("نسبة التحقيق", "Achievement %")]: row.amountAchievement == null ? "" : n(row.amountAchievement),
+    [t("القطع", "Pieces")]: n(row.actualUnits),
+  }));
+  const logs = report.logs.map((row) => ({
+    [t("التاريخ", "Timestamp")]: fmtDate(row.createdAt),
+    [t("الإجراء", "Action")]: row.action || "",
+    [t("القسم", "Module")]: row.module || "",
+    [t("المستخدم", "User")]: row.performedByName || "",
+    [t("الفرع", "Branch")]: row.branchName || "",
+    [t("الحالة", "Status")]: row.status || "",
+    [t("الخطورة", "Severity")]: row.severity || "",
+    [t("مصدر السجل", "Record source")]: row.source === "cloud_function" ? t("موثق بالخادم", "Backend recorded") : ["client_callable", "client_reported"].includes(row.source) ? t("بلاغ من التطبيق", "Client reported") : t("قديم / غير محدد", "Legacy / unknown"),
+  }));
+
+  return [
+    { name: t("ملخص الشهر", "Monthly Summary"), rows: summary.map(([metric, value]) => ({ [t("المؤشر", "Metric")]: metric, [t("القيمة", "Value")]: value })) },
+    { name: t("مبيعات الفروع", "Branch Sales"), rows: salesByBranch },
+    { name: t("أداء السيلز", "Sales Team"), rows: salesByEmployee },
+    { name: t("المنتجات", "Products"), rows: topProducts },
+    { name: t("الفواتير", "Invoices"), rows: invoices },
+    { name: t("تفاصيل أصناف الفواتير", "Invoice Lines"), rows: invoiceLines },
+    { name: t("المرتجعات", "Refunds"), rows: refunds },
+    { name: t("المصروفات", "Expenses"), rows: expenses },
+    { name: t("السلف", "Loans"), rows: loans },
+    { name: t("الحوافز", "Bonuses"), rows: bonuses },
+    { name: t("حركة المخزون", "Stock Ledger"), rows: stock },
+    { name: t("المشتريات", "Purchases"), rows: purchases },
+    { name: t("أصناف المشتريات", "Purchase Lines"), rows: purchaseLines },
+    { name: t("الهالك", "Waste"), rows: waste },
+    { name: t("تعديلات المخزون", "Adjustments"), rows: adjustments },
+    { name: t("مخزون منخفض حاليًا", "Current Low Stock"), rows: lowStock },
+    { name: t("التحويلات", "Transfers"), rows: transfers },
+    { name: t("طلبات التحويل", "Transfer Requests"), rows: transferRequests },
+    { name: t("التقفيلات", "Daily Closings"), rows: closings },
+    { name: t("تارجت الفروع", "Branch Targets"), rows: targetsBranches },
+    { name: t("تارجت السيلز", "Sales Targets"), rows: targetsEmployees },
+    { name: t("سجل النظام", "System Activity"), rows: logs },
+  ];
+}
+
+export async function exportMonthlyReportExcel(report, { lang = "ar", month, branchName = "" } = {}) {
+  const workbook = createExcelWorkbook();
+  const sheets = createWorkbookSheets(report, lang, branchName);
+
+  sheets.forEach(({ name, rows }) => {
+    addJsonWorksheet(workbook, name, rows, {
+      emptyMessage: lang === "ar" ? "لا توجد بيانات" : "No data",
+      rightToLeft: lang === "ar",
+    });
+  });
+
+  return downloadExcelWorkbook(
+    workbook,
+    `APS_Monthly_Report_${month}_${safeFilePart(branchName)}`
+  );
+}
+
+export async function exportMonthlyReportPDF(report, { lang = "ar", month, branchName = "" } = {}) {
+  const ar = lang === "ar";
+  const t = (a, e) => ar ? a : e;
+  const doc = new jsPDF({ orientation: "landscape", unit: "mm", format: "a4" });
+  const pageWidth = doc.internal.pageSize.getWidth();
+  const textAlign = ar ? "right" : "left";
+  const textX = ar ? pageWidth - 14 : 14;
+  const font = "Amiri-Regular";
+  doc.setFont(font, "normal");
+  doc.setLanguage(ar ? "ar" : "en");
+  doc.setTextColor(122, 54, 9);
+  doc.setFontSize(20);
+  doc.text(t("التقرير الشهري الشامل", "Monthly Business Report"), textX, 17, { align: textAlign });
+  doc.setTextColor(75, 85, 99);
+  doc.setFontSize(10);
+  doc.text(`${t("الفترة", "Period")}: ${month}    ${t("النطاق", "Scope")}: ${branchName || t("كل الفروع", "All branches")}`, textX, 25, { align: textAlign });
+  doc.setDrawColor(233, 228, 218);
+  doc.line(14, 30, pageWidth - 14, 30);
+
+  const summaryRows = [
+    [t("إجمالي المبيعات", "Gross sales"), money(report.grossSales, lang)],
+    [t("المرتجعات", "Refunds"), money(report.refundTotal, lang)],
+    [t("صافي المبيعات", "Net sales"), money(report.netSales, lang)],
+    [t("الفواتير", "Invoices"), String(report.invoicesCount)],
+    [t("متوسط الفاتورة", "Average invoice"), money(report.averageInvoice, lang)],
+    [t("المصروفات", "Expenses"), money(report.expenseTotal, lang)],
+    [t("السلف", "Loans"), money(report.loanTotal, lang)],
+    [t("الحوافز", "Bonuses"), money(report.bonusTotal, lang)],
+    [t("القطع المباعة", "Net pieces sold"), String(report.soldPieces)],
+    [t("الزيوت بالمليلتر", "Net oil ml"), String(report.soldMl)],
+    [t("إجمالي فروق المدفوعات", "Absolute payment variances"), money(report.closingDifference, lang)],
+    [t("تكلفة المشتريات", "Purchase cost"), t("غير متاحة في السجلات الحالية", "Not stored in current purchase records")],
+    [t("صافي الربح", "Net profit"), t("غير محسوب لعدم اكتمال تكلفة الشراء والمرتجعات", "Not calculated; purchase and return costs are incomplete")],
+  ];
+  autoTable(doc, {
+    startY: 36,
+    head: [[t("المؤشر", "Metric"), t("القيمة", "Value")]],
+    body: summaryRows,
+    theme: "grid",
+    styles: { font, fontSize: 9, cellPadding: 3, halign: textAlign, textColor: [32, 40, 51], lineColor: [233, 228, 218] },
+    headStyles: { fillColor: [122, 54, 9], textColor: [255, 255, 255], font, halign: textAlign },
+    margin: { left: 14, right: 14 },
+  });
+
+  const addTable = (title, head, body) => {
+    doc.addPage("a4", "landscape");
+    doc.setFont(font, "normal");
+    doc.setFontSize(16);
+    doc.setTextColor(122, 54, 9);
+    doc.text(title, textX, 16, { align: textAlign });
+    autoTable(doc, {
+      startY: 23,
+      head: [head],
+      body: body.length ? body : [[t("لا توجد بيانات", "No data")]],
+      theme: "grid",
+      styles: { font, fontSize: 8, cellPadding: 2.5, halign: textAlign, textColor: [32, 40, 51], lineColor: [233, 228, 218], overflow: "linebreak" },
+      headStyles: { fillColor: [122, 54, 9], textColor: [255, 255, 255], font, halign: textAlign },
+      alternateRowStyles: { fillColor: [250, 247, 241] },
+      margin: { left: 12, right: 12, bottom: 14 },
+      didDrawPage: () => {
+        doc.setFont(font, "normal");
+        doc.setFontSize(8);
+        doc.setTextColor(137, 146, 157);
+        doc.text(`A Perfume Story · ${month}`, textAlign === "right" ? pageWidth - 12 : 12, doc.internal.pageSize.getHeight() - 6, { align: textAlign });
+      },
+    });
+  };
+
+  addTable(t("أداء الفروع", "Branch Performance"), [t("الترتيب", "Rank"), t("الفرع", "Branch"), t("المبيعات", "Net sales"), t("الفواتير", "Invoices")], report.salesByBranch.map((row, index) => [index + 1, row.name, money(row.amount, lang), row.count]));
+  addTable(t("ترتيب السيلز", "Sales Team Ranking"), [t("الترتيب", "Rank"), t("الموظف", "Employee"), t("الفرع", "Branch"), t("المبيعات", "Net sales"), t("الفواتير", "Invoices")], report.salesByEmployee.map((row, index) => [index + 1, row.name, row.branchName, money(row.amount, lang), row.count]));
+  addTable(t("التارجت", "Target Achievement"), [t("النوع", "Type"), t("الاسم", "Name"), t("المحقق", "Actual"), t("التارجت", "Target"), t("التحقيق", "Achievement")], [
+    ...report.branchPerformance.map((row) => [t("فرع", "Branch"), row.name, money(row.actualAmount, lang), money(row.targetAmount, lang), row.amountAchievement == null ? "—" : `${row.amountAchievement.toFixed(1)}%`]),
+    ...report.employeePerformance.map((row) => [t("سيلز", "Salesperson"), `${row.name} · ${row.branchName}`, money(row.actualAmount, lang), money(row.targetAmount, lang), row.amountAchievement == null ? "—" : `${row.amountAchievement.toFixed(1)}%`]),
+  ]);
+  addTable(t("سجل الفواتير", "Invoice Register"), [t("التاريخ", "Date"), t("رقم الفاتورة", "Invoice"), t("الفرع", "Branch"), t("السيلز", "Salesperson"), t("طريقة الدفع", "Payment"), t("الإجمالي", "Total"), t("الحالة", "Status")], report.sales.map((row) => [fmtDate(row.businessDate || row.saleDate || row.createdAt), row.invoiceNumber || row.id || "", row.branchName || "", row.employeeName || "", row.paymentMethod || (Array.isArray(row.payments) ? t("دفع مقسم", "Split") : ""), money(row.total ?? row.finalTotal ?? row.netTotal, lang), row.status || "completed"]));
+  addTable(t("تفاصيل أصناف الفواتير", "Invoice Line Details"), [t("التاريخ", "Date"), t("الفاتورة", "Invoice"), t("الفرع", "Branch"), t("السيلز", "Salesperson"), t("المنتج", "Product"), t("الكمية", "Qty"), t("الوحدة", "Unit"), t("القيمة", "Net line")], (report.saleLineRows || []).map((row) => [fmtDate(row.businessDate), row.invoiceNumber, row.branchName, row.employeeName, row.productName, row.quantity, row.unit, money(row.netLineAmount, lang)]));
+  addTable(t("سجل المرتجعات", "Refund Register"), [t("التاريخ", "Date"), t("الفاتورة", "Invoice"), t("المنتج", "Product"), t("الفرع", "Branch"), t("السيلز الأصلي", "Original seller"), t("الكمية", "Qty"), t("قيمة المرتجع", "Refund")], report.refunds.map((row) => [fmtDate(row.refundDate || row.createdAt), row.invoiceId || row.invoiceDocId || "", row.productName || "", row.branchName || "", row.employeeName || "", row.quantity, money(row.price, lang)]));
+  addTable(t("تفاصيل المصروفات", "Expense Register"), [t("التاريخ", "Date"), t("الفرع", "Branch"), t("التصنيف", "Category"), t("المبلغ", "Amount"), t("ملاحظات", "Notes")], report.expenseRows.map((row) => [row.businessDate || fmtDate(row.createdAt), row.branchName || "", row.category || "", money(row.amount, lang), row.note || ""]));
+  addTable(t("السلف والحوافز", "Loans & Bonuses"), [t("النوع", "Type"), t("التاريخ", "Date"), t("الفرع", "Branch"), t("الموظف", "Employee"), t("المبلغ", "Amount")], [
+    ...report.loanRows.map((row) => [t("سلفة", "Loan"), row.businessDate || fmtDate(row.createdAt), row.branchName || "", row.employeeName || "", money(row.amount, lang)]),
+    ...report.bonusRows.map((row) => [t("حافز", "Bonus"), row.businessDate || fmtDate(row.createdAt), row.branchName || "", row.employeeName || "", money(row.amount, lang)]),
+  ]);
+  addTable(t("المصروفات حسب التصنيف", "Expenses by Category"), [t("التصنيف", "Category"), t("القيمة", "Amount")], report.expenseCategories.map((row) => [row.name, money(row.amount, lang)]));
+  addTable(t("التقفيلات اليومية", "Daily Closings"), [t("التاريخ", "Date"), t("الفرع", "Branch"), t("الفواتير", "Invoices"), t("المبيعات", "Sales"), t("كاش فعلي", "Actual cash"), t("فرق الكاش", "Cash variance"), t("فرق الفيزا", "Visa variance"), t("فرق إنستاباي", "Instapay variance")], report.closingRows.map((row) => [row.businessDate || fmtDate(row.createdAt), row.branchName || "", row.invoices, money(row.totalSales, lang), money(row.actualCash, lang), money(row.difference, lang), money(row.visaDifference, lang), money(row.instapayDifference, lang)]));
+  addTable(t("تفاصيل المشتريات", "Purchase Lines"), [t("التاريخ", "Date"), t("عملية الشراء", "Purchase"), t("الفرع", "Branch"), t("المنتج", "Product"), t("الكمية", "Qty"), t("الوحدة", "Unit")], (report.purchaseLineRows || []).map((row) => [fmtDate(row.createdAt), row.purchaseId, row.branchName, row.productName, row.quantity, row.unit]));
+  addTable(t("الهالك", "Waste"), [t("التاريخ", "Date"), t("الفرع", "Branch"), t("المنتج", "Product"), t("النوع", "Type"), t("الكمية", "Qty"), t("ملاحظات", "Notes")], report.wasteRows.map((row) => [row.businessDate || fmtDate(row.createdAt), row.branchName, row.productName, row.wasteType, row.quantity, row.note || ""]));
+  addTable(t("تعديلات المخزون", "Stock Adjustments"), [t("التاريخ", "Date"), t("الفرع", "Branch"), t("المنتج", "Product"), t("النوع", "Type"), t("الكمية", "Qty"), t("السبب", "Reason")], report.adjustmentRows.map((row) => [fmtDate(row.createdAt), row.branchName, row.productName, row.adjustType, row.qty, row.reason || ""]));
+  addTable(t("المخزون المنخفض حاليًا", "Current Low Stock Snapshot"), [t("الفرع", "Branch"), t("المنتج", "Product"), t("المتاح", "Available"), t("حد التنبيه", "Threshold")], report.lowStock.map((row) => [row.branchName, row.name, row.quantity, row.threshold]));
+  addTable(t("سجل التحويلات", "Transfers"), [t("التاريخ", "Date"), t("من", "From"), t("إلى", "To"), t("المنتج", "Product"), t("الكمية", "Qty"), t("المستخدم", "User")], report.transferRows.map((row) => [row.transferDate || fmtDate(row.createdAt), row.fromBranchName || row.fromBranch, row.toBranchName || row.toBranch, row.productId, row.qty, row.user || ""]));
+  addTable(t("طلبات التحويل", "Transfer Requests"), [t("تاريخ الطلب", "Requested at"), t("من فرع", "From"), t("إلى فرع", "To"), t("المنتج", "Product"), t("الكمية", "Qty"), t("طالب التحويل", "Requested by"), t("الحالة", "Status")], (report.transferRequestRows || []).map((row) => [fmtDate(row.createdAt || row.requestedAt), row.fromBranchName || row.fromBranch || "", row.toBranchName || row.toBranch || "", row.productName || row.productId || "", row.qty, row.requestedByName || "", row.status || ""]));
+  addTable(t("سجل نشاط النظام", "System Activity"), [t("التاريخ", "Date"), t("الإجراء", "Action"), t("القسم", "Module"), t("المستخدم", "User"), t("الفرع", "Branch"), t("الحالة", "Status"), t("مصدر السجل", "Source")], report.logs.map((row) => [fmtDate(row.createdAt), row.action || "", row.module || "", row.performedByName || "", row.branchName || "", row.status || "", row.source === "cloud_function" ? t("موثق بالخادم", "Backend recorded") : ["client_callable", "client_reported"].includes(row.source) ? t("بلاغ من التطبيق", "Client reported") : t("قديم / غير محدد", "Legacy / unknown")]));
+
+  const pages = doc.internal.getNumberOfPages();
+  for (let page = 1; page <= pages; page += 1) {
+    doc.setPage(page);
+    doc.setFont(font, "normal");
+    doc.setFontSize(8);
+    doc.setTextColor(137, 146, 157);
+    doc.text(`${page} / ${pages}`, pageWidth / 2, doc.internal.pageSize.getHeight() - 6, { align: "center" });
+  }
+  doc.save(`APS_Monthly_Report_${month}_${safeFilePart(branchName)}.pdf`);
+}

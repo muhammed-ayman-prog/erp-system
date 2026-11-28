@@ -12,7 +12,7 @@ const btnStyle = {
   padding: "6px",
   borderRadius: "8px",
   border: "none",
-  background: "#f1f5f9",
+  background: "var(--aps-surface-soft)",
   cursor: "pointer",
   transition: "all 0.2s ease"
 };
@@ -296,7 +296,7 @@ export default function CartItemCard({
             onClick={() => removeItem(item)}
             style={{
               ...btnStyle,
-              color: "#ef4444"
+              color: "var(--aps-danger)"
             }}
           >
             <Trash2 size={16} />

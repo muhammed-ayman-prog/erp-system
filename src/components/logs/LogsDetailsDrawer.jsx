@@ -1,3 +1,4 @@
+import { X } from "lucide-react";
 import getChangedFields
   from "../../utils/logs/getChangedFields";
 
@@ -102,7 +103,7 @@ export default function LogsDetailsDrawer({
         position: "fixed",
         inset: 0,
         background:
-          "rgba(0,0,0,0.45)",
+          "color-mix(in srgb, var(--aps-text) 45%, transparent)",
         zIndex: 9999,
         display: "flex",
         justifyContent:
@@ -125,7 +126,7 @@ export default function LogsDetailsDrawer({
 
           overflowY: "auto",
 
-          background: "#fff",
+          background: "var(--aps-surface)",
 
           padding:
             isMobile
@@ -133,7 +134,7 @@ export default function LogsDetailsDrawer({
               : "24px",
 
           boxShadow:
-            "-10px 0 30px rgba(0,0,0,0.15)"
+            "-10px 0 30px color-mix(in srgb, var(--aps-text) 15%, transparent)"
         }}
       >
 
@@ -158,16 +159,12 @@ export default function LogsDetailsDrawer({
           </h2>
 
           <button
+            type="button"
+            className="aps-icon-button"
+            aria-label="Close"
             onClick={onClose}
-            style={{
-              border: "none",
-              background:
-                "transparent",
-              cursor: "pointer",
-              fontSize: "22px"
-            }}
           >
-            ✕
+            <X size={18} />
           </button>
         </div>
 
@@ -257,13 +254,13 @@ export default function LogsDetailsDrawer({
                 style={{
                   padding: "14px",
                   border:
-                    "1px solid #e5e7eb",
+                    "1px solid var(--aps-bg)",
                   borderRadius:
                     "12px",
                   marginBottom:
                     "12px",
                   background:
-                    "#fafafa"
+                    "var(--aps-surface)"
                 }}
               >
                 <div
@@ -300,8 +297,8 @@ export default function LogsDetailsDrawer({
                     title={t(
                       "logs.before"
                     )}
-                    background="#fef2f2"
-                    titleColor="#991b1b"
+                    background="var(--aps-surface)"
+                    titleColor="var(--aps-danger)"
                     value={
                       change.before
                     }
@@ -311,8 +308,8 @@ export default function LogsDetailsDrawer({
                     title={t(
                       "logs.after"
                     )}
-                    background="#f0fdf4"
-                    titleColor="#166534"
+                    background="var(--aps-surface)"
+                    titleColor="var(--aps-success)"
                     value={
                       change.after
                     }
@@ -387,7 +384,7 @@ function Card({
           "20px",
 
         border:
-          "1px solid #e5e7eb",
+          "1px solid var(--aps-bg)",
 
         borderRadius:
           "16px",
@@ -426,14 +423,14 @@ function GridItem({
       style={{
         padding: "10px",
         border:
-          "1px solid #e5e7eb",
+          "1px solid var(--aps-bg)",
         borderRadius: "10px",
-        background: "#fafafa"
+        background: "var(--aps-surface)"
       }}
     >
       <div
         style={{
-          color: "#64748b",
+          color: "var(--aps-brand-600)",
           fontSize: "13px",
           marginBottom: "4px"
         }}
@@ -593,7 +590,7 @@ function InvoiceItemsTable({
 const thStyle = {
   padding: "10px",
   borderBottom:
-    "1px solid #e5e7eb",
+    "1px solid var(--aps-bg)",
   textAlign: "center",
   fontWeight: "700"
 };
@@ -601,7 +598,7 @@ const thStyle = {
 const tdStyle = {
   padding: "10px",
   borderBottom:
-    "1px solid #f1f5f9",
+    "1px solid var(--aps-surface-soft)",
   textAlign: "center"
 };
 function DetailList({
@@ -654,13 +651,13 @@ function DetailList({
     padding: "12px",
 
     border:
-      "1px solid #e5e7eb",
+      "1px solid var(--aps-bg)",
 
     borderRadius:
       "10px",
 
     background:
-      "#fafafa"
+      "var(--aps-surface)"
   }}
 >
             <strong

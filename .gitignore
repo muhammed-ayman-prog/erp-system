@@ -1,3 +1,31 @@
+# Dependencies and build output
+node_modules/
+**/node_modules/
+dist/
+dist-ssr/
+coverage/
+
+# Environment files and secrets
+.env
+.env.*
+!.env.example
+**/.env
+**/.env.*
+!**/.env.example
+src/serviceAccountKey.json
+serviceAccountKey.json
+serviceAccountKey*.json
+**/serviceAccountKey*.json
+*.pem
+*.key
+
+# Firebase / deployment local state
+.firebase/
+.firebase-debug.log
+firebase-debug.log
+firebase-debug.*.log
+.vercel/
+
 # Logs
 *.log
 npm-debug.log*
@@ -6,23 +34,18 @@ yarn-error.log*
 pnpm-debug.log*
 lerna-debug.log*
 
-node_modules
-dist
-dist-ssr
-*.local
-
-# Editor directories and files
+# Editor / OS files
 .vscode/*
 !.vscode/extensions.json
-.idea
+.idea/
 .DS_Store
 *.suo
 *.ntvs*
 *.njsproj
 *.sln
 *.sw?
-src/serviceAccountKey.json
-.env
 
-.vercel
-.env*.local
+# Local patch archives and dependency backups
+*.zip
+*.bak
+*.audit-backup

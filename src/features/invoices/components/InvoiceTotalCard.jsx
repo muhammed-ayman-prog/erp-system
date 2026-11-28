@@ -60,7 +60,7 @@ export default function InvoiceTotalCard({
     {
       label: isArabic ? "المبلغ المسترد" : "Refunded",
       value: refundedAmount,
-      color: "#DC2626",
+      color: "var(--aps-danger)",
     },
     {
       label: isArabic ? "صافي الفاتورة" : "Net Total",

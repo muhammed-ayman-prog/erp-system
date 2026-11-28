@@ -1,3 +1,4 @@
+import { X } from "lucide-react";
 import AppModal from "../../../components/ui/AppModal";
 
 export default function ReturnedModal({
@@ -75,14 +76,16 @@ export default function ReturnedModal({
           }}
         >
           <h2>
-            📦 {t("returns.title")}
+             {t("returns.title")}
           </h2>
 
           <button
             type="button"
+            className="aps-icon-button"
+            aria-label={lang === "ar" ? "إغلاق" : "Close"}
             onClick={() => setShowReturned(false)}
           >
-            ✖
+            <X size={18} />
           </button>
         </div>
 
@@ -170,8 +173,8 @@ export default function ReturnedModal({
                       }}
                     >
                       {lang === "ar"
-                        ? "🧪 محتويات العبوة"
-                        : "🧪 Bottle Contents"}
+                        ? " محتويات العبوة"
+                        : " Bottle Contents"}
                     </div>
 
                     {oilComponents.map(
@@ -292,11 +295,11 @@ export default function ReturnedModal({
                     borderRadius: "10px",
                     border: "none",
                     background: theme.colors.primary,
-                    color: "#fff",
+                    color: "var(--aps-surface)",
                     cursor: "pointer"
                   }}
                 >
-                  {t("cart.add")} 🛒
+                  {t("cart.add")}
                 </button>
               </div>
             );

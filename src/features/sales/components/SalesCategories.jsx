@@ -3,8 +3,8 @@ import {
   Leaf,
   Sparkles,
   Star,
+  Tag,
 } from "lucide-react";
-
 import AppButton from "../../../components/ui/AppButton";
 
 export default function SalesCategories({
@@ -14,43 +14,41 @@ export default function SalesCategories({
   setSubTab,
   setPopupStep,
   setShowPopup,
+  customCategories = [],
   t,
 }) {
-  const categories = [
-   {
-  key: "french",
-  label: t("products.french"),
-  icon: <FlaskConical size={20} />,
-  onClick: () => {
-    setMainTab("french");
-    setSubTab(null);
-  },
-},
-
+  const baseCategories = [
+    {
+      key: "french",
+      label: t("products.french"),
+      icon: <FlaskConical size={18} />,
+      onClick: () => {
+        setMainTab("french");
+        setSubTab(null);
+      },
+    },
     {
       key: "oriental",
       label: t("products.oriental"),
-      icon: <Leaf size={20} />,
+      icon: <Leaf size={18} />,
       onClick: () => {
         setPopupStep("oriental");
         setShowPopup(true);
       },
     },
-
     {
       key: "body",
       label: t("products.body"),
-      icon: <Sparkles size={20} />,
+      icon: <Sparkles size={18} />,
       onClick: () => {
         setPopupStep("body");
         setShowPopup(true);
       },
     },
-
     {
       key: "original",
       label: t("products.original"),
-      icon: <Star size={20} />,
+      icon: <Star size={18} />,
       onClick: () => {
         setMainTab("original");
         setSubTab(null);
@@ -58,34 +56,38 @@ export default function SalesCategories({
     },
   ];
 
+  const dynamicCategories = customCategories.map((category) => ({
+    key: `custom:${category.key}`,
+    label: category.name,
+    icon: <Tag size={18} />,
+    onClick: () => {
+      setMainTab(`custom:${category.key}`);
+      setSubTab(null);
+      setPopupStep(null);
+      setShowPopup(false);
+    },
+  }));
+
+  const categories = [...baseCategories, ...dynamicCategories];
+
   return (
     <div
-      className="hide-scroll"
+      className="sales-categories hide-scroll"
       style={{
         display: "flex",
-
-        flexDirection: isMobile
-          ? "row"
-          : "column",
-
-        gap: 12,
-
-        overflowX: isMobile
-          ? "auto"
-          : "visible",
-
+        flexDirection: isMobile ? "row" : "column",
+        gap: 10,
+        overflowX: isMobile ? "auto" : "visible",
+        overflowY: "visible",
         scrollbarWidth: "none",
-
         msOverflowStyle: "none",
-
-        paddingBottom: isMobile
-          ? 4
-          : 0,
+        paddingBottom: isMobile ? 4 : 0,
       }}
     >
       {categories.map((item) => {
         const active =
-          mainTab === item.key;
+          mainTab === item.key ||
+          (item.key.startsWith("custom:") && mainTab === item.key);
 
         return (
           <AppButton
@@ -94,26 +96,12 @@ export default function SalesCategories({
             leftIcon={item.icon}
             justify="flex-start"
             fullWidth={!isMobile}
-            variant={
-              active
-                ? "primary"
-                : "secondary"
-            }
+            variant={active ? "primary" : "secondary"}
             onClick={item.onClick}
             style={{
               flexShrink: 0,
-
-              minWidth: isMobile
-                ? 165
-                : "100%",
-
-              fontWeight: active
-                ? 700
-                : 600,
-
-              boxShadow: active
-                ? "0 10px 28px rgba(37,99,235,.18)"
-                : undefined,
+              minWidth: isMobile ? 150 : "100%",
+              fontWeight: active ? 700 : 600,
             }}
           >
             {item.label}

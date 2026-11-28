@@ -125,6 +125,12 @@ updateUser: (data) =>
               branchId:
                 data.branchIds?.[0] || "",
 
+              employeeAssignments:
+                Array.isArray(data.employeeAssignments) ? data.employeeAssignments : [],
+
+              employeeIds:
+                Array.isArray(data.employeeIds) ? data.employeeIds : [],
+
               status:
                 data.status || "active",
             },

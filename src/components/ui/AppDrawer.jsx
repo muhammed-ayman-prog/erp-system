@@ -25,7 +25,7 @@ export default function AppDrawer({
         inset: 0,
 
         background:
-          "rgba(15,23,42,.32)",
+          "color-mix(in srgb, var(--aps-brand-800) 32%, transparent)",
 
         backdropFilter:
           "blur(4px)",
@@ -75,7 +75,7 @@ export default function AppDrawer({
               : "24px 0 0 24px",
 
           boxShadow:
-            "0 30px 70px rgba(15,23,42,.25)",
+            "0 30px 70px color-mix(in srgb, var(--aps-brand-800) 25%, transparent)",
 
           animation:
             side === "left"
