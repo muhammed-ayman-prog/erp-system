@@ -1,15 +1,13 @@
 {
-  "patch": "APS ESLint Cleanup Batch 2",
-  "version": "1.0.0",
-  "files": [
-    "src/features/invoices/hooks/usePagination.js",
-    "src/features/sales/hooks/useProducts.js",
-    "src/features/operations/hooks/useTransferRequests.js",
-    "src/features/waste/Waste.jsx"
+  "name": "APS Dashboard Arabic Label Fix",
+  "baseline": "85070fc",
+  "type": "frontend-only-translation-fix",
+  "files": ["src/i18n.js", "PATCH-README.md", "PATCH-MANIFEST.json"],
+  "changes": [
+    "sidebar.dashboard Arabic label: لوحة التحكم",
+    "navigation.dashboard Arabic label: لوحة التحكم",
+    "sidebar.home remains الرئيسية",
+    "No permission, route, or business-logic changes"
   ],
-  "targeted_warnings": 4,
-  "design": "Replace effect-driven synchronous resets with state scoped to the current data/user identity.",
-  "lint_rules_disabled": false,
-  "production_data_changed": false,
-  "deploy_performed": false
+  "firebaseDeployRequired": false
 }

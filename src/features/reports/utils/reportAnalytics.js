@@ -88,7 +88,15 @@ function invoiceAmount(sale) {
 }
 
 function returnAmount(refund) {
-  return Math.max(0, Number(refund?.price ?? refund?.refundedAmount ?? 0) || 0);
+  if (refund?.price !== undefined && refund?.price !== null && refund?.price !== "") {
+    const price = Math.max(0, Number(refund.price) || 0);
+    const isOil = String(refund.container || refund.containerType || "").toLowerCase() === "oil";
+    const quantity = Math.max(0, Number(refund.quantity) || 0);
+    // Match the established invoice financial totals: oil refund price is the
+    // refunded amount, while other products use unit price × returned quantity.
+    return price * (isOil ? 1 : quantity);
+  }
+  return Math.max(0, Number(refund?.refundedAmount ?? 0) || 0);
 }
 
 function targetForPeriod(docs, branchId, range, employeeId = "") {
@@ -163,6 +171,8 @@ function productKind(movement, product) {
   const legacyType = String(product?.type || product?.productType || "").toLowerCase();
   if (legacyType === "oil") return "oil";
   if (legacyType === "container") return "container";
+  // Legacy ready products are persisted as "product" or "original".
+  if (["product", "original"].includes(legacyType)) return "ready";
   return "other";
 }
 
@@ -466,6 +476,7 @@ export function buildReportsModel(data, range) {
 
   const oilUsage = aggregateUsage(currentStockRows, productsById, range, "oil", salesById);
   const containerUsage = aggregateUsage(currentStockRows, productsById, range, "container", salesById);
+  const readyUsage = aggregateUsage(currentStockRows, productsById, range, "ready", salesById);
   const oilUsageByProduct = new Map();
   oilUsage.forEach((row) => oilUsageByProduct.set(row.productId, (oilUsageByProduct.get(row.productId) || 0) + row.quantity));
   const oilProductMap = new Map((data.products || [])
@@ -503,7 +514,7 @@ export function buildReportsModel(data, range) {
   const containerTopRows = [...containerTotals.values()].sort((a, b) => b.quantity - a.quantity);
 
   const usageByProductBranch = new Map();
-  [...oilUsage, ...containerUsage].forEach((row) => usageByProductBranch.set(`${row.branchId}::${row.productId}`, row));
+  [...oilUsage, ...containerUsage, ...readyUsage].forEach((row) => usageByProductBranch.set(`${row.branchId}::${row.productId}`, row));
   const coverageRows = (data.inventory || []).map((inventory) => {
     const product = productsById.get(inventory.productId) || {};
     const kind = productKind({}, product);
@@ -524,7 +535,7 @@ export function buildReportsModel(data, range) {
       coverageDays: averagePerDay > 0 ? quantity / averagePerDay : null,
       unit: kind === "oil" ? "ML" : kind === "container" ? "PCS" : "PCS",
     };
-  }).filter((row) => row.productKind === "oil" || row.productKind === "container")
+  }).filter((row) => ["oil", "container", "ready"].includes(row.productKind))
     .sort((a, b) => (a.coverageDays ?? Infinity) - (b.coverageDays ?? Infinity));
 
   const oilUsageTotal = oilUsage.reduce((sum, row) => sum + row.quantity, 0);

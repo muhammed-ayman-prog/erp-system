@@ -313,7 +313,7 @@ export default function Home() {
             path: "/dashboard",
             icon: LayoutDashboard,
             color: "var(--aps-brand-600)",
-            permission: PERMISSIONS.REPORTS_VIEW,
+            permission: PERMISSIONS.SALES_VIEW,
           },
           {
             id: "reports",

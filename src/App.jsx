@@ -127,7 +127,7 @@ function App() {
               />
               
               {/* Dashboard */}
-              <Route element={<ProtectedRoute permissions={[PERMISSIONS.REPORTS_VIEW]} />}>
+              <Route element={<ProtectedRoute permissions={[PERMISSIONS.REPORTS_VIEW, PERMISSIONS.SALES_VIEW]} />}>
                 <Route path="/dashboard" element={<Dashboard />} />
               </Route>
 

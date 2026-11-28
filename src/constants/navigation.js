@@ -1,5 +1,6 @@
 import {
   Home,
+  LayoutDashboard,
   ShoppingCart,
   Boxes,
   BarChart3,
@@ -222,6 +223,13 @@ export const NAVIGATION_ITEMS = [
         path: "/targets",
         icon: Target,
         permission: PERMISSIONS.TARGETS_VIEW
+      },
+
+      {
+        label: "sidebar.dashboard",
+        path: "/dashboard",
+        icon: LayoutDashboard,
+        permission: PERMISSIONS.SALES_VIEW
       },
 
       {
