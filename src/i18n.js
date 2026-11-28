@@ -150,7 +150,9 @@ export const translations = {
         UPDATE_USER: "Update User",
         DELETE_USER: "Delete User",
         TOGGLE_USER_STATUS: "Toggle User Status",
-
+        CREATE_MONTHLY_TARGET: "Create Monthly Target",
+        UPDATE_MONTHLY_TARGET: "Update Monthly Target",
+        REOPEN_DAILY_CLOSING: "Reopen Daily Closing",
         LOGIN_SUCCESS: "Login Success",
         LOGIN_FAILED: "Login Failed",
         LOGOUT: "Logout",
@@ -1710,7 +1712,9 @@ export const translations = {
         UPDATE_USER: "تعديل مستخدم",
         DELETE_USER: "حذف مستخدم",
         TOGGLE_USER_STATUS: "تغيير حالة المستخدم",
-
+        CREATE_MONTHLY_TARGET: "إنشاء هدف شهري",
+        UPDATE_MONTHLY_TARGET: "تحديث هدف شهري",
+        REOPEN_DAILY_CLOSING: "إعادة فتح التقفيل اليومي",
         LOGIN_SUCCESS: "تسجيل دخول",
         LOGIN_FAILED: "فشل تسجيل الدخول",
         LOGOUT: "تسجيل خروج",
