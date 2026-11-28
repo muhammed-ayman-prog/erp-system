@@ -13,6 +13,7 @@ import { PERMISSIONS } from "../../constants/permissions";
 import { hasPermission } from "../../utils/permissions";
 import { updateWasteTransaction } from "./services/wasteService";
 import {
+  useCallback,
   useEffect,
   useMemo,
   useState,
@@ -38,6 +39,7 @@ import AppBadge from "../../components/ui/AppBadge";
 import AppDrawer from "../../components/ui/AppDrawer";
 import AppFilterBar from "../../components/ui/AppFilterBar";
 import { getBranchesForUser } from "../../constants/branches";
+import { getCustomProductCategories } from "../../utils/productCategories";
 export default function Waste() {
   const { t, lang } = useTranslate();
   const navigate = useNavigate();
@@ -84,19 +86,19 @@ const canEditWaste = hasPermission(
   // Helpers
   // ==================================================
 
-  const getProductName = (productId) => {
+  const getProductName = useCallback((productId) => {
     const product = products.find(
       (item) => item.id === productId
     );
 
     return product?.name || productId || "—";
-  };
+  }, [products]);
 
-  const getWasteTypeLabel = (type) => {
+  const getWasteTypeLabel = useCallback((type) => {
     if (!type) return "—";
 
     return t(`waste.types.${type}`);
-  };
+  }, [t]);
 
   const [selectedOperation, setSelectedOperation] = useState(null);
   const [isEditingOperation, setIsEditingOperation] = useState(false);
@@ -143,9 +145,9 @@ useEffect(() => {
   return () => {
     active = false;
   };
-}, [user?.uid, user?.role, branchIdsKey]);
+}, [user, branchIdsKey]);
 
-  const getDateValue = (createdAt) => {
+  const getDateValue = useCallback((createdAt) => {
     if (!createdAt) return null;
 
     if (createdAt?.seconds) {
@@ -163,7 +165,7 @@ useEffect(() => {
     return Number.isNaN(parsed.getTime())
       ? null
       : parsed;
-  };
+  }, []);
 
   const formatDate = (createdAt) => {
     const date = getDateValue(createdAt);
@@ -196,8 +198,10 @@ useEffect(() => {
   return formatDate(operation?.createdAt);
 };
 
-  const getOperationKey = (waste) =>
-    waste.wasteOperationId || `legacy-${waste.id}`;
+  const getOperationKey = useCallback(
+    (waste) => waste.wasteOperationId || `legacy-${waste.id}`,
+    []
+  );
 
   const wasteOperations = useMemo(() => {
     const groups = new Map();
@@ -229,8 +233,8 @@ useEffect(() => {
       const dateB = getDateValue(b.createdAt)?.getTime() || 0;
       return dateB - dateA;
     });
-  }, [wasteList]);
-  const getOperationDateKey = (operation) => {
+  }, [wasteList, getOperationKey, getDateValue]);
+  const getOperationDateKey = useCallback((operation) => {
   const storedDate =
     operation.businessDate ||
     operation.items?.find((item) => item.businessDate)
@@ -254,7 +258,7 @@ useEffect(() => {
   const day = String(date.getDate()).padStart(2, "0");
 
   return `${year}-${month}-${day}`;
-};
+}, [getDateValue]);
 const openOperationDetails = (operation) => {
   setSelectedOperation(operation);
   setIsEditingOperation(false);
@@ -469,13 +473,14 @@ const filteredWasteOperations = useMemo(() => {
   });
 }, [
   wasteOperations,
-  products,
   searchQuery,
   fromDate,
   toDate,
   branchFilter,
   typeFilter,
-  t,
+  getOperationDateKey,
+  getProductName,
+  getWasteTypeLabel,
 ]);
 const visibleBranches = authorizedBranches.filter((branch) => {
   if (
@@ -505,6 +510,11 @@ useEffect(() => {
   // Category Options
   // ==================================================
 
+  const customWasteCategories = getCustomProductCategories(
+    products,
+    lang === "ar" ? "ar" : "en"
+  );
+
   const categoryOptions = [
     {
       value: WASTE_PRODUCT_CATEGORIES.FRENCH,
@@ -530,6 +540,11 @@ useEffect(() => {
       value: WASTE_PRODUCT_CATEGORIES.CONTAINER,
       label: t("products.container"),
     },
+    ...customWasteCategories.map((category) => ({
+      value: `custom:${category.key}`,
+      label: category.name,
+      isCustom: true,
+    })),
   ];
 
   // ==================================================

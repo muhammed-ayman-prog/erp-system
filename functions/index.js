@@ -1,23 +1,86 @@
 const { onCall, HttpsError } = require("firebase-functions/v2/https");
 const admin = require("firebase-admin");
+const { FieldValue } = require("firebase-admin/firestore");
 const { withLog } = require("./utils/withLog");
-const { getCurrentUser } = require("./utils/getCurrentUser");
+const { requireRoles, assertBranchAccess, validatePositiveAmount, validateText } = require("./utils/authorization");
+const { calculateClosingBalances, sumRefundPayments, filterSalesCancelledOnDate, partitionRefundRowsForClosing, isInvoiceCancellationRecord } = require("./utils/dailyClosing");
 const branches = require("./branches");
+const audit = require("./audit");
 admin.initializeApp();
 
+// Resolve a salesperson login to the employee rows used by POS invoices.
+// The mapping is stored on the user document so Firestore can scope target
+// documents to the authenticated salesperson without exposing teammates.
+const validateEmployeeAssignments = async ({ role, branchIds, employeeAssignments }) => {
+  if (role !== "sales") return { employeeAssignments: [], employeeIds: [], employeeIdsByBranch: {} };
+
+  const allowedBranchIds = Array.isArray(branchIds)
+    ? [...new Set(branchIds.filter((id) => (
+      typeof id === "string" &&
+      id.trim() &&
+      id.trim() !== "all" &&
+      id.trim() !== "__all_assigned__"
+    )))]
+    : [];
+  if (!allowedBranchIds.length) {
+    throw new HttpsError("invalid-argument", "Assign the sales login to at least one branch");
+  }
+
+  const input = Array.isArray(employeeAssignments) ? employeeAssignments : [];
+  const normalized = [];
+  const seenBranches = new Set();
+
+  for (const assignment of input) {
+    const branchId = String(assignment?.branchId || "").trim();
+    const employeeId = String(assignment?.employeeId || "").trim();
+    if (!branchId || !employeeId) continue;
+    if (!allowedBranchIds.includes(branchId)) {
+      throw new HttpsError("invalid-argument", "Salesperson mapping must belong to an assigned branch");
+    }
+    if (seenBranches.has(branchId)) {
+      throw new HttpsError("invalid-argument", "Select only one salesperson record per branch");
+    }
+
+    const branchSnap = await admin.firestore().collection("branches").doc(branchId).get();
+    if (!branchSnap.exists) {
+      throw new HttpsError("not-found", "Selected salesperson branch was not found");
+    }
+    const employee = (branchSnap.data()?.employees || []).find(
+      (entry) => String(entry?.id || "") === employeeId
+    );
+    if (!employee || !String(employee.name || "").trim()) {
+      throw new HttpsError("failed-precondition", "Selected salesperson is not registered in the branch");
+    }
+
+    seenBranches.add(branchId);
+    normalized.push({
+      branchId,
+      employeeId,
+      employeeName: String(employee.name).trim(),
+    });
+  }
+
+  const missingBranchIds = allowedBranchIds.filter((branchId) => !seenBranches.has(branchId));
+  if (missingBranchIds.length) {
+    throw new HttpsError(
+      "invalid-argument",
+      "Link the sales login to one POS employee in every assigned branch"
+    );
+  }
+
+  const employeeIdsByBranch = Object.fromEntries(
+    normalized.map((assignment) => [assignment.branchId, [assignment.employeeId]])
+  );
+
+  return {
+    employeeAssignments: normalized,
+    employeeIds: normalized.map((assignment) => assignment.employeeId),
+    employeeIdsByBranch,
+  };
+};
+
 const getAuthorizedExpenseRecord = async (request, collectionName, id) => {
-  if (!request.auth?.uid) {
-    throw new HttpsError("unauthenticated", "Login first");
-  }
-
-  const caller = await getCurrentUser(request.auth.uid);
-  if (!caller || caller.status !== "active") {
-    throw new HttpsError("permission-denied", "Active user required");
-  }
-
-  if (caller.role !== "owner" && caller.role !== "supervisor") {
-    throw new HttpsError("permission-denied", "You cannot edit this record");
-  }
+  const { caller } = await requireRoles(request, ["owner", "supervisor"]);
 
   if (typeof id !== "string" || !id.trim()) {
     throw new HttpsError("invalid-argument", "Record ID is required");
@@ -46,12 +109,7 @@ const getAuthorizedExpenseRecord = async (request, collectionName, id) => {
   );
 }
 
-  if (
-    caller.role === "supervisor" &&
-    (!Array.isArray(caller.branchIds) || !caller.branchIds.includes(branchId))
-  ) {
-    throw new HttpsError("permission-denied", "You cannot edit records in this branch");
-  }
+  assertBranchAccess(caller, branchId);
 
   const branchSnap = await db.collection("branches").doc(branchId).get();
   if (!branchSnap.exists) {
@@ -282,12 +340,8 @@ exports.createUser = onCall(
 
 }, async (request) => {
 
-    const data = request.data;
-    const auth = request.auth;
-
-    if (!auth) {
-      throw new HttpsError("unauthenticated", "You must be logged in");
-    }
+    await requireRoles(request, ["owner"]);
+    const data = request.data || {};
 
     const {
   email,
@@ -295,55 +349,69 @@ exports.createUser = onCall(
   name,
   role,
   branchIds,
+  employeeAssignments,
 } = data;
 
-    if (!email || !password || !name || !role) {
+    const allowedRoles = new Set(["owner", "supervisor", "branch_manager", "assistant_manager", "sales"]);
+    const normalizedEmail = typeof email === "string" ? email.trim().toLowerCase() : "";
+    const normalizedName = typeof name === "string" ? name.trim() : "";
+    if (!normalizedEmail || !password || !normalizedName || !role) {
       throw new HttpsError("invalid-argument", "Missing fields");
     }
-
-    const callerDoc = await admin
-      .firestore()
-      .collection("users")
-      .doc(auth.uid)
-      .get();
-
-    if (!callerDoc.exists) {
-      throw new HttpsError("not-found", "User not found");
+    if (!allowedRoles.has(role)) {
+      throw new HttpsError("invalid-argument", "Unsupported user role");
+    }
+    if (typeof password !== "string" || password.length < 6) {
+      throw new HttpsError("invalid-argument", "Password must contain at least 6 characters");
     }
 
-    const callerData = callerDoc.data();
-
-    if (callerData.role !== "owner") {
-      throw new HttpsError("permission-denied", "Only owner can manage users");
-    }
-
-    const userRecord = await admin.auth().createUser({
-      email,
-      password,
-      displayName: name
+    const nextBranchIds = role === "owner" ? [] : (
+      Array.isArray(branchIds)
+        ? [...new Set(branchIds.filter((id) =>
+            typeof id === "string" &&
+            id.trim() &&
+            id.trim() !== "all" &&
+            id.trim() !== "__all_assigned__"
+          ).map((id) => id.trim()))]
+        : []
+    );
+    const normalizedEmployeeAssignments = await validateEmployeeAssignments({
+      role,
+      branchIds: nextBranchIds,
+      employeeAssignments,
     });
 
-    
+    const userRecord = await admin.auth().createUser({
+      email: normalizedEmail,
+      password,
+      displayName: normalizedName,
+    });
 
-    await admin
-  .firestore()
-  .collection("users")
-  .doc(userRecord.uid)
-  .set({
-    name,
-    email,
-    role,
-
-    branchIds:
-      role === "owner"
-        ? []
-        : branchIds || [],
-
-    status: "active",
-
-    createdAt:
-      admin.firestore.FieldValue.serverTimestamp(),
-  });
+    try {
+      await admin.firestore().collection("users").doc(userRecord.uid).set({
+        name: normalizedName,
+        email: normalizedEmail,
+        role,
+        branchIds: nextBranchIds,
+        employeeAssignments: normalizedEmployeeAssignments.employeeAssignments,
+        employeeIds: normalizedEmployeeAssignments.employeeIds,
+        employeeIdsByBranch: normalizedEmployeeAssignments.employeeIdsByBranch,
+        status: "active",
+        createdAt: FieldValue.serverTimestamp(),
+      });
+    } catch (writeError) {
+      // Avoid leaving an Auth account without its matching Firestore profile.
+      try {
+        await admin.auth().deleteUser(userRecord.uid);
+      } catch (cleanupError) {
+        console.error("createUser cleanup failed", {
+          uid: userRecord.uid,
+          message: cleanupError?.message || String(cleanupError),
+        });
+      }
+      console.error("createUser profile write failed", writeError);
+      throw new HttpsError("internal", "Could not create the user profile. No active user should be used until this is resolved.");
+    }
 
     return {
 
@@ -366,10 +434,10 @@ exports.createUser = onCall(
 
     role,
 
-    branchIds:
-      role === "owner"
-        ? []
-        : branchIds || [],
+    branchIds: nextBranchIds,
+    employeeAssignments: normalizedEmployeeAssignments.employeeAssignments,
+    employeeIds: normalizedEmployeeAssignments.employeeIds,
+    employeeIdsByBranch: normalizedEmployeeAssignments.employeeIdsByBranch,
 
     status:
       "active"
@@ -408,15 +476,24 @@ exports.updateUser = onCall(
   name,
   role,
   branchIds,
+  employeeAssignments,
 } = request.data;
-    const auth = request.auth;
-
-    if (!auth) throw new HttpsError("unauthenticated", "Login first");
-
-    const caller = await admin.firestore().collection("users").doc(auth.uid).get();
-
-    if (caller.data().role !== "owner") {
-      throw new HttpsError("permission-denied", "Only owner can manage users");
+    const { uid: authUid } = await requireRoles(request, ["owner"]);
+    if (typeof uid !== "string" || !uid.trim() || uid.includes("/")) {
+      throw new HttpsError("invalid-argument", "Invalid user ID");
+    }
+    if (typeof name !== "string" || !name.trim() || name.trim().length > 150) {
+      throw new HttpsError("invalid-argument", "Invalid user name");
+    }
+    if (!["owner", "supervisor", "branch_manager", "assistant_manager", "sales"].includes(role)) {
+      throw new HttpsError("invalid-argument", "Invalid user role");
+    }
+    if (!Array.isArray(branchIds) && role !== "owner") {
+      throw new HttpsError("invalid-argument", "Invalid branch assignment");
+    }
+    if (uid === authUid) {
+      // Owner may update profile details but cannot demote or lock their own account.
+      if (role !== "owner") throw new HttpsError("failed-precondition", "You cannot change your own role");
     }
 
     const userRef = admin
@@ -440,13 +517,20 @@ const before =
 const nextBranchIds =
   role === "owner"
     ? []
-    : branchIds || [];
+    : (Array.isArray(branchIds) ? branchIds : []);
+const normalizedEmployeeAssignments = await validateEmployeeAssignments({
+  role,
+  branchIds: nextBranchIds,
+  employeeAssignments,
+});
 
 await userRef.update({
   name,
   role,
-  branchIds:
-    nextBranchIds,
+  branchIds: nextBranchIds,
+  employeeAssignments: normalizedEmployeeAssignments.employeeAssignments,
+  employeeIds: normalizedEmployeeAssignments.employeeIds,
+  employeeIdsByBranch: normalizedEmployeeAssignments.employeeIdsByBranch,
 });
 
 return {
@@ -481,8 +565,10 @@ return {
 
     role,
 
-    branchIds:
-      nextBranchIds,
+    branchIds: nextBranchIds,
+    employeeAssignments: normalizedEmployeeAssignments.employeeAssignments,
+    employeeIds: normalizedEmployeeAssignments.employeeIds,
+    employeeIdsByBranch: normalizedEmployeeAssignments.employeeIdsByBranch,
 
     status:
       before.status
@@ -521,25 +607,12 @@ exports.toggleUserStatus = onCall(
 
   }, async (request) => {
 
-    const { uid } = request.data;
-    const auth = request.auth;
-
-    if (!auth) throw new HttpsError("unauthenticated", "Login first");
-    const caller = await admin
-      .firestore()
-      .collection("users")
-      .doc(auth.uid)
-      .get();
-
-    if (caller.data().role !== "owner") {
-
-      throw new HttpsError(
-        "permission-denied",
-        "Only owner can manage users"
-      );
-
+    const { uid: authUid } = await requireRoles(request, ["owner"]);
+    const { uid } = request.data || {};
+    if (typeof uid !== "string" || !uid.trim() || uid.includes("/")) {
+      throw new HttpsError("invalid-argument", "Invalid user ID");
     }
-    if (uid === auth.uid) {
+    if (uid === authUid) {
       throw new HttpsError(
         "permission-denied",
         "You cannot disable yourself"
@@ -548,6 +621,7 @@ exports.toggleUserStatus = onCall(
     const userRef = admin.firestore().collection("users").doc(uid);
     const snap = await userRef.get();
 
+    if (!snap.exists) throw new HttpsError("not-found", "User not found");
     const current = snap.data().status || "active";
     if (snap.data().role === "owner") {
       throw new HttpsError(
@@ -605,36 +679,18 @@ exports.createExpense = onCall(
     },
     async (request) => {
 
-      const auth = request.auth;
+      const { uid, caller } = await requireRoles(request, ["owner", "supervisor", "branch_manager"]);
+      const { amount, note, category, branchId, businessDate } = request.data || {};
+      const safeAmount = validatePositiveAmount(amount, "expense amount");
+      const safeCategory = validateText(category, "expense category", 100, true);
+      const safeNote = validateText(note, "expense note", 1000);
+      const validBusinessDate = validateBusinessDate(businessDate);
+      assertBranchAccess(caller, branchId);
 
-      if (!auth) {
-        throw new HttpsError(
-          "unauthenticated",
-          "Login first"
-        );
+      const branchSnap = await admin.firestore().collection("branches").doc(branchId).get();
+      if (!branchSnap.exists || branchSnap.data()?.archived === true || branchSnap.data()?.isArchived === true || ["disabled", "inactive", "archived"].includes(String(branchSnap.data()?.status || "").toLowerCase())) {
+        throw new HttpsError("failed-precondition", "Branch is unavailable");
       }
-
-      const {
-  amount,
-  note,
-  category,
-  branchId,
-  businessDate,
-} = request.data;
-
-const validBusinessDate = validateBusinessDate(businessDate);
-
-      if (
-        !amount ||
-        !category ||
-        !branchId
-      ) {
-        throw new HttpsError(
-          "invalid-argument",
-          "Missing fields"
-        );
-      }
-
       await assertBusinessDateIsOpen(branchId, validBusinessDate);
 
       const expenseRef =
@@ -642,25 +698,16 @@ const validBusinessDate = validateBusinessDate(businessDate);
           .firestore()
           .collection("expenses")
           .add({
-            amount: Number(amount),
-note: note || "",
-category,
+            amount: safeAmount,
+note: safeNote,
+category: safeCategory,
 branchId,
 businessDate: validBusinessDate,
-userId: auth.uid,
+userId: uid,
 createdAt:
-  admin.firestore.FieldValue.serverTimestamp(),
+  FieldValue.serverTimestamp(),
           });
-      const branchSnap = await admin
-  .firestore()
-  .collection("branches")
-  .doc(branchId)
-  .get();
-
-const branchName =
-  branchSnap.exists
-    ? branchSnap.data().name
-    : "";
+      const branchName = branchSnap.data()?.name || "";
       return {
         success: true,
 
@@ -668,22 +715,22 @@ const branchName =
         branchName,
 
         targetId: expenseRef.id,
-        targetName: category,
+        targetName: safeCategory,
 
         before: null,
 
         after: {
-  amount: Number(amount),
-  note: note || "",
-  category,
+  amount: safeAmount,
+  note: safeNote,
+  category: safeCategory,
   branchId,
   businessDate: validBusinessDate,
 },
 
         logDetails: {
-  amount: Number(amount),
-  category,
-  note: note || "",
+  amount: safeAmount,
+  category: safeCategory,
+  note: safeNote,
   businessDate: validBusinessDate,
 }
       };
@@ -705,11 +752,10 @@ exports.updateExpense = onCall(
         branchId,
         branchSnap,
       } = await getAuthorizedExpenseRecord(request, "expenses", id);
-      const updateData = {
-  amount: Number(amount),
-  note: note || "",
-  category,
-};
+      const safeAmount = validatePositiveAmount(amount, "expense amount");
+      const safeCategory = validateText(category, "expense category", 100, true);
+      const safeNote = validateText(note, "expense note", 1000);
+      const updateData = { amount: safeAmount, note: safeNote, category: safeCategory };
 
 if (businessDate !== undefined) {
   updateData.businessDate =
@@ -750,16 +796,16 @@ const updatedBusinessDate =
         },
 
         after: {
-  amount: Number(amount),
-  note: note || "",
-  category,
+  amount: safeAmount,
+  note: safeNote,
+  category: safeCategory,
   businessDate: updatedBusinessDate,
 },
 
         logDetails: {
-  amount: Number(amount),
-  note: note || "",
-  category,
+  amount: safeAmount,
+  note: safeNote,
+  category: safeCategory,
   businessDate: updatedBusinessDate,
 },
       };
@@ -775,8 +821,9 @@ exports.deleteExpense = onCall(
     },
     async (request) => {
 
-      const { id } =
-        request.data;
+      await requireRoles(request, ["owner"]);
+      const id = request.data?.id;
+      if (typeof id !== "string" || !id.trim() || id.includes("/")) throw new HttpsError("invalid-argument", "Invalid expense ID");
 
       const expenseRef = admin
         .firestore()
@@ -851,21 +898,15 @@ exports.createLoan = onCall(
     },
     async (request) => {
 
-      const {
-  employeeId,
-  employeeName,
-  amount,
-  note,
-  branchId,
-  businessDate,
-} = request.data;
-
-const validBusinessDate = validateBusinessDate(businessDate);
-
-      if (!branchId || !employeeId || !amount) {
-        throw new HttpsError("invalid-argument", "Missing fields");
-      }
-
+      const { caller } = await requireRoles(request, ["owner", "supervisor", "branch_manager"]);
+      const { employeeId, amount, note, branchId, businessDate } = request.data || {};
+      assertBranchAccess(caller, branchId);
+      const safeAmount = validatePositiveAmount(amount, "loan amount");
+      const validBusinessDate = validateBusinessDate(businessDate);
+      const branchSnap = await admin.firestore().collection("branches").doc(branchId).get();
+      if (!branchSnap.exists || branchSnap.data()?.archived === true || branchSnap.data()?.isArchived === true || ["disabled", "inactive", "archived"].includes(String(branchSnap.data()?.status || "").toLowerCase())) throw new HttpsError("failed-precondition", "Branch is unavailable");
+      const employee = getEmployeeForBranchRecord(branchSnap, employeeId);
+      const safeNote = validateText(note, "loan note", 1000);
       await assertBusinessDateIsOpen(branchId, validBusinessDate);
 
       const loanRef =
@@ -873,22 +914,15 @@ const validBusinessDate = validateBusinessDate(businessDate);
           .firestore()
           .collection("loans")
           .add({
-  employeeId,
-  employeeName,
-  amount: Number(amount),
-  note: note || "",
+  employeeId: employee.id,
+  employeeName: employee.name,
+  amount: safeAmount,
+  note: safeNote,
   branchId,
   businessDate: validBusinessDate,
   createdAt:
-    admin.firestore.FieldValue.serverTimestamp(),
+    FieldValue.serverTimestamp(),
 });
-
-      const branchSnap =
-        await admin
-          .firestore()
-          .collection("branches")
-          .doc(branchId)
-          .get();
 
       return {
         success: true,
@@ -904,23 +938,23 @@ const validBusinessDate = validateBusinessDate(businessDate);
           loanRef.id,
 
         targetName:
-          employeeName,
+          employee.name,
 
         before: null,
 
         after: {
-  employeeId,
-  employeeName,
-  amount: Number(amount),
-  note: note || "",
+  employeeId: employee.id,
+  employeeName: employee.name,
+  amount: safeAmount,
+  note: safeNote,
   businessDate: validBusinessDate,
 },
 
         logDetails: {
-  employeeId,
-  employee: employeeName,
-  amount: Number(amount),
-  note: note || "",
+  employeeId: employee.id,
+  employee: employee.name,
+  amount: safeAmount,
+  note: safeNote,
   businessDate: validBusinessDate,
 },
       };
@@ -949,12 +983,9 @@ exports.updateLoan = onCall(
         branchSnap,
       } = await getAuthorizedExpenseRecord(request, "loans", id);
       const validatedEmployee = getEmployeeForBranchRecord(branchSnap, employeeId);
-      const updateData = {
-  employeeId: validatedEmployee.id,
-  employeeName: validatedEmployee.name,
-  amount: Number(amount),
-  note: note || "",
-};
+      const safeAmount = validatePositiveAmount(amount, "loan amount");
+      const safeNote = validateText(note, "loan note", 1000);
+      const updateData = { employeeId: validatedEmployee.id, employeeName: validatedEmployee.name, amount: safeAmount, note: safeNote };
 
 if (businessDate !== undefined) {
   updateData.businessDate =
@@ -993,16 +1024,16 @@ await ref.update(updateData);
 after: {
   employeeId: validatedEmployee.id,
   employeeName: validatedEmployee.name,
-  amount: Number(amount),
-  note: note || "",
+  amount: safeAmount,
+  note: safeNote,
   businessDate: updatedBusinessDate,
 },
 
         logDetails: {
   employeeId: validatedEmployee.id,
   employee: validatedEmployee.name,
-  amount: Number(amount),
-  note: note || "",
+  amount: safeAmount,
+  note: safeNote,
   businessDate: updatedBusinessDate,
 },
       };
@@ -1018,43 +1049,30 @@ exports.createBonus = onCall(
       severity: "success",
     },
     async (request) => {
-      const {
-        employeeId,
-        employeeName,
-        amount,
-        note,
-        branchId,
-        businessDate,
-      } = request.data;
-
-      const validBusinessDate =
-        validateBusinessDate(businessDate);
-
-      if (!branchId || !employeeId || !amount) {
-        throw new HttpsError("invalid-argument", "Missing fields");
-      }
-
+      const { caller } = await requireRoles(request, ["owner", "supervisor", "branch_manager"]);
+      const { employeeId, amount, note, branchId, businessDate } = request.data || {};
+      assertBranchAccess(caller, branchId);
+      const safeAmount = validatePositiveAmount(amount, "bonus amount");
+      const safeNote = validateText(note, "bonus note", 1000);
+      const validBusinessDate = validateBusinessDate(businessDate);
+      const branchSnap = await admin.firestore().collection("branches").doc(branchId).get();
+      if (!branchSnap.exists || branchSnap.data()?.archived === true || branchSnap.data()?.isArchived === true || ["disabled", "inactive", "archived"].includes(String(branchSnap.data()?.status || "").toLowerCase())) throw new HttpsError("failed-precondition", "Branch is unavailable");
+      const employee = getEmployeeForBranchRecord(branchSnap, employeeId);
       await assertBusinessDateIsOpen(branchId, validBusinessDate);
 
       const bonusRef = await admin
         .firestore()
         .collection("bonuses")
         .add({
-          employeeId,
-          employeeName,
-          amount: Number(amount),
-          note: note || "",
+          employeeId: employee.id,
+          employeeName: employee.name,
+          amount: safeAmount,
+          note: safeNote,
           branchId,
           businessDate: validBusinessDate,
           createdAt:
-            admin.firestore.FieldValue.serverTimestamp(),
+            FieldValue.serverTimestamp(),
         });
-
-      const branchSnap = await admin
-        .firestore()
-        .collection("branches")
-        .doc(branchId)
-        .get();
 
       return {
         success: true,
@@ -1067,23 +1085,23 @@ exports.createBonus = onCall(
 
         targetId: bonusRef.id,
 
-        targetName: employeeName,
+        targetName: employee.name,
 
         before: null,
 
         after: {
-          employeeId,
-          employeeName,
-          amount: Number(amount),
-          note: note || "",
+          employeeId: employee.id,
+          employeeName: employee.name,
+          amount: safeAmount,
+          note: safeNote,
           businessDate: validBusinessDate,
         },
 
         logDetails: {
-          employeeId,
-          employee: employeeName,
-          amount: Number(amount),
-          note: note || "",
+          employeeId: employee.id,
+          employee: employee.name,
+          amount: safeAmount,
+          note: safeNote,
           businessDate: validBusinessDate,
         },
       };
@@ -1114,13 +1132,9 @@ exports.updateBonus = onCall(
         branchSnap,
       } = await getAuthorizedExpenseRecord(request, "bonuses", id);
       const validatedEmployee = getEmployeeForBranchRecord(branchSnap, employeeId);
-
-      const updateData = {
-        employeeId: validatedEmployee.id,
-        employeeName: validatedEmployee.name,
-        amount: Number(amount),
-        note: note || "",
-      };
+      const safeAmount = validatePositiveAmount(amount, "bonus amount");
+      const safeNote = validateText(note, "bonus note", 1000);
+      const updateData = { employeeId: validatedEmployee.id, employeeName: validatedEmployee.name, amount: safeAmount, note: safeNote };
 
       if (businessDate !== undefined) {
   updateData.businessDate =
@@ -1160,16 +1174,16 @@ exports.updateBonus = onCall(
         after: {
           employeeId: validatedEmployee.id,
           employeeName: validatedEmployee.name,
-          amount: Number(amount),
-          note: note || "",
+          amount: safeAmount,
+          note: safeNote,
           businessDate: updatedBusinessDate,
         },
 
         logDetails: {
           employeeId: validatedEmployee.id,
           employee: validatedEmployee.name,
-          amount: Number(amount),
-          note: note || "",
+          amount: safeAmount,
+          note: safeNote,
           businessDate: updatedBusinessDate,
         },
       };
@@ -1185,304 +1199,236 @@ exports.createDailyClosing = onCall(
       severity: "success",
     },
     async (request) => {
-      const auth = request.auth;
-
-      if (!auth) {
-        throw new HttpsError(
-          "unauthenticated",
-          "Login first"
-        );
-      }
-
+      const { uid, caller } = await requireRoles(request, ["owner", "supervisor", "branch_manager"]);
       const data = request.data || {};
       const { branchId, businessDate } = data;
       validateConcreteBranchId(branchId);
-
-      const validBusinessDate =
-        validateBusinessDate(businessDate);
-
-      const storedBusinessDate =
-        toStoredBusinessDateKey(validBusinessDate);
-
+      assertBranchAccess(caller, branchId);
+      const validBusinessDate = validateBusinessDate(businessDate);
+      const storedBusinessDate = toStoredBusinessDateKey(validBusinessDate);
       const db = admin.firestore();
 
-      // =====================================
-      // VERIFY USER
-      // =====================================
-
-      const callerSnap = await db
-        .collection("users")
-        .doc(auth.uid)
-        .get();
-
-      if (!callerSnap.exists) {
-        throw new HttpsError(
-          "not-found",
-          "User not found"
-        );
+      const branchSnap = await db.collection("branches").doc(branchId).get();
+      if (!branchSnap.exists || branchSnap.data()?.archived === true || branchSnap.data()?.isArchived === true || ["disabled", "inactive", "archived"].includes(String(branchSnap.data()?.status || "").toLowerCase())) {
+        throw new HttpsError("failed-precondition", "Branch is unavailable");
       }
+      const branchName = branchSnap.data()?.name || "";
 
-      const caller = callerSnap.data();
+      // Closing figures are derived from server-owned operational records.
+      // The client is trusted only for the physical counted amounts and notes.
+      const loadBranchRows = async (collectionName) => {
+        const snapshot = await db.collection(collectionName).where("branchId", "==", branchId).get();
+        return snapshot.docs
+          .map((doc) => ({ id: doc.id, ...doc.data() }))
+          .filter((record) => {
+            let recordDate;
+            try {
+              recordDate = getRecordBusinessDate(record);
+            } catch {
+              throw new HttpsError(
+                "failed-precondition",
+                `Cannot close this day because ${collectionName}/${record.id} has no valid business date. Correct the record first.`
+              );
+            }
+            return recordDate === validBusinessDate;
+          });
+      };
 
-      if (caller.status === "disabled") {
-        throw new HttpsError(
-          "permission-denied",
-          "Your account is disabled"
-        );
-      }
-
-      const isOwner = caller.role === "owner";
-      const allowedBranches = Array.isArray(caller.branchIds)
-        ? caller.branchIds
-        : [];
-
-      if (
-        !isOwner &&
-        !allowedBranches.includes(branchId)
-      ) {
-        throw new HttpsError(
-          "permission-denied",
-          "You cannot close this branch"
-        );
-      }
-
-      // =====================================
-      // VERIFY BRANCH
-      // =====================================
-
-      const branchSnap = await db
-        .collection("branches")
-        .doc(branchId)
-        .get();
-
-      if (!branchSnap.exists) {
-        throw new HttpsError(
-          "not-found",
-          "Branch not found"
-        );
-      }
-
-      const branchName =
-        branchSnap.data().name || "";
-
-      // =====================================
-      // VALIDATE NUMBERS
-      // =====================================
-
-      const readNumber = (key) => {
-        const value = Number(data[key] ?? 0);
-
-        if (!Number.isFinite(value)) {
-          throw new HttpsError(
-            "invalid-argument",
-            `Invalid value: ${key}`
-          );
+      const loadLegacyCancelledSales = async () => {
+        const snapshot = await db.collection("sales")
+          .where("branchId", "==", branchId)
+          .where("status", "==", "cancelled")
+          .get();
+        return snapshot.docs.map((doc) => ({ id: doc.id, ...doc.data() }));
+      };
+      const [rawSalesRows, refundRows, expenseRows, loanRows, bonusRows, cancelledSales] = await Promise.all([
+        loadBranchRows("sales"),
+        loadBranchRows("returns"),
+        loadBranchRows("expenses"),
+        loadBranchRows("loans"),
+        loadBranchRows("bonuses"),
+        loadLegacyCancelledSales(),
+      ]);
+      // Same-day cancellations are excluded from both that day's sales and
+      // refund totals (the incoming payment and its reversal net to zero).
+      // Later cancellations remain excluded from sales but their cash refund
+      // is booked separately on the actual cancellation business day.
+      const salesRows = filterSalesCancelledOnDate(
+        rawSalesRows,
+        cancelledSales,
+        validBusinessDate,
+        getRecordBusinessDate
+      );
+      const {
+        merchandiseRefunds,
+        cancellationRefunds: invoiceCancellationRefundRows,
+      } = partitionRefundRowsForClosing(
+        refundRows,
+        cancelledSales,
+        validBusinessDate,
+        getRecordBusinessDate
+      );
+      const cancellationRefundInvoiceIds = new Set(
+        refundRows
+          .filter((row) => isInvoiceCancellationRecord(row) && typeof row.invoiceDocId === "string")
+          .map((row) => row.invoiceDocId)
+      );
+      // Legacy cancelled invoices have no dedicated refund row. Match their
+      // cancellation timestamp independently from the original sale date.
+      const legacyCancellationPayments = [];
+      for (const sale of cancelledSales) {
+        if (cancellationRefundInvoiceIds.has(sale.id)) continue;
+        if (!sale.cancelledAt) {
+          throw new HttpsError("failed-precondition", `Cancelled invoice ${sale.invoiceNumber || sale.id} has no cancellation timestamp; reconcile before closing`);
         }
-
-        return value;
-      };
-
-      const expectedCash = readNumber("expectedCash");
-      const actualCash = readNumber("actualCash");
-
-      const expectedVisa = readNumber("expectedVisa");
-      const actualVisa = readNumber("actualVisa");
-
-      const expectedInstapay =
-        readNumber("expectedInstapay");
-
-      const actualInstapay =
-        readNumber("actualInstapay");
-
-      if (
-        actualCash < 0 ||
-        actualVisa < 0 ||
-        actualInstapay < 0
-      ) {
-        throw new HttpsError(
-          "invalid-argument",
-          "Actual amounts cannot be negative"
-        );
+        let cancellationDate;
+        try {
+          cancellationDate = getRecordBusinessDate({ createdAt: sale.cancelledAt });
+        } catch {
+          throw new HttpsError("failed-precondition", `Cancelled invoice ${sale.invoiceNumber || sale.id} has an invalid cancellation timestamp`);
+        }
+        if (cancellationDate !== validBusinessDate) continue;
+        let originalSaleBusinessDate;
+        try {
+          originalSaleBusinessDate = getRecordBusinessDate(sale);
+        } catch {
+          throw new HttpsError("failed-precondition", `Cancelled invoice ${sale.invoiceNumber || sale.id} has an invalid original sale date`);
+        }
+        // Same-day cancelled sale and refund are a net-zero pair. Do not book
+        // the outgoing leg after its incoming sale has been removed above.
+        if (originalSaleBusinessDate === validBusinessDate) continue;
+        const payments = Array.isArray(sale.payments) && sale.payments.length
+          ? sale.payments
+          : [{ method: sale.paymentMethod || "cash", amount: sale.total }];
+        const normalizedPayments = payments.map((payment) => {
+          const method = String(payment?.method || "").toLowerCase();
+          const amount = Number(payment?.amount ?? 0);
+          if (!["cash", "visa", "instapay"].includes(method) || !Number.isFinite(amount) || amount < 0) {
+            throw new HttpsError("failed-precondition", `Cancelled invoice ${sale.invoiceNumber || sale.id} has invalid payment details`);
+          }
+          return { method, amount: Math.round((amount + Number.EPSILON) * 100) / 100 };
+        });
+        const paymentCents = normalizedPayments.reduce((sum, payment) => sum + Math.round(payment.amount * 100), 0);
+        if (paymentCents !== Math.round(Number(sale.total || 0) * 100)) {
+          throw new HttpsError("failed-precondition", `Cancelled invoice ${sale.invoiceNumber || sale.id} payment details do not match its total`);
+        }
+        legacyCancellationPayments.push(normalizedPayments);
       }
-
-      const difference = actualCash - expectedCash;
-      const visaDifference = actualVisa - expectedVisa;
-      const instapayDifference =
-        actualInstapay - expectedInstapay;
-
-      const getDifferenceStatus = (value) => {
-        if (value === 0) return "matched";
-        return value > 0 ? "over" : "short";
-      };
-
-      const differenceStatus =
-        getDifferenceStatus(difference);
-
-      const visaDifferenceStatus =
-        getDifferenceStatus(visaDifference);
-
-      const instapayDifferenceStatus =
-        getDifferenceStatus(instapayDifference);
-
-      const allPaymentsMatched =
-        difference === 0 &&
-        visaDifference === 0 &&
-        instapayDifference === 0;
-
-      const invoices = readNumber("invoices");
-
-      if (
-        invoices < 0 ||
-        !Number.isInteger(invoices)
-      ) {
-        throw new HttpsError(
-          "invalid-argument",
-          "Invalid invoice count"
-        );
+      const closingTotals = calculateClosingBalances({
+        sales: salesRows,
+        refunds: merchandiseRefunds,
+        cancellationRefunds: invoiceCancellationRefundRows,
+        expenses: expenseRows,
+        loans: loanRows,
+        bonuses: bonusRows,
+      });
+      if (legacyCancellationPayments.length) {
+        const legacyRefunds = sumRefundPayments([], legacyCancellationPayments);
+        closingTotals.cancellationRefunds.total += legacyRefunds.total;
+        closingTotals.cancellationRefunds.cash += legacyRefunds.cash;
+        closingTotals.cancellationRefunds.visa += legacyRefunds.visa;
+        closingTotals.cancellationRefunds.instapay += legacyRefunds.instapay;
+        closingTotals.expectedCash -= legacyRefunds.cash;
+        closingTotals.expectedVisa -= legacyRefunds.visa;
+        closingTotals.expectedInstapay -= legacyRefunds.instapay;
       }
+      const { salesPayments, refunds, cancellationRefunds, totalSales, totalExpenses, totalLoans, totalBonuses, expectedCash, expectedVisa, expectedInstapay } = closingTotals;
 
-      // =====================================
-      // CLOSING DATA
-      // =====================================
-
-      const createdBy =
-        caller.name ||
-        caller.displayName ||
-        auth.token?.name ||
-        "Unknown";
-
+      const readActual = (key) => {
+        const value = Number(data[key] ?? 0);
+        if (!Number.isFinite(value) || value < 0) throw new HttpsError("invalid-argument", `Invalid actual amount: ${key}`);
+        return Math.round((value + Number.EPSILON) * 100) / 100;
+      };
+      const actualCash = readActual("actualCash");
+      const actualVisa = readActual("actualVisa");
+      const actualInstapay = readActual("actualInstapay");
+      const roundMoney = (value) => Math.round((value + Number.EPSILON) * 100) / 100;
+      const difference = roundMoney(actualCash - expectedCash);
+      const visaDifference = roundMoney(actualVisa - expectedVisa);
+      const instapayDifference = roundMoney(actualInstapay - expectedInstapay);
+      const getDifferenceStatus = (value) => value === 0 ? "matched" : value > 0 ? "over" : "short";
+      const allPaymentsMatched = difference === 0 && visaDifference === 0 && instapayDifference === 0;
       const closingData = {
         branchId,
         branchName,
-
         businessDate: storedBusinessDate,
-
-        expectedCash,
+        expectedCash: roundMoney(expectedCash),
         actualCash,
         difference,
-        differenceStatus,
-
-        expectedVisa,
+        differenceStatus: getDifferenceStatus(difference),
+        expectedVisa: roundMoney(expectedVisa),
         actualVisa,
         visaDifference,
-        visaDifferenceStatus,
-
-        expectedInstapay,
+        visaDifferenceStatus: getDifferenceStatus(visaDifference),
+        expectedInstapay: roundMoney(expectedInstapay),
         actualInstapay,
         instapayDifference,
-        instapayDifferenceStatus,
-
+        instapayDifferenceStatus: getDifferenceStatus(instapayDifference),
         allPaymentsMatched,
-
-        totalSales: readNumber("totalSales"),
-        cashSales: readNumber("cashSales"),
-        visaSales: readNumber("visaSales"),
-        instapaySales: readNumber("instapaySales"),
-
-        refunds: readNumber("refunds"),
-        expenses: readNumber("expenses"),
-        loans: readNumber("loans"),
-        bonuses: readNumber("bonuses"),
-
-        invoices,
-
-        notes:
-          typeof data.notes === "string"
-            ? data.notes.trim()
-            : "",
-
+        totalSales: roundMoney(totalSales),
+        cashSales: roundMoney(salesPayments.cash),
+        visaSales: roundMoney(salesPayments.visa),
+        instapaySales: roundMoney(salesPayments.instapay),
+        refunds: roundMoney(refunds.total),
+        invoiceCancellationRefunds: roundMoney(cancellationRefunds.total),
+        invoiceCancellationRefundCash: roundMoney(cancellationRefunds.cash),
+        invoiceCancellationRefundVisa: roundMoney(cancellationRefunds.visa),
+        invoiceCancellationRefundInstapay: roundMoney(cancellationRefunds.instapay),
+        expenses: roundMoney(totalExpenses),
+        loans: roundMoney(totalLoans),
+        bonuses: roundMoney(totalBonuses),
+        invoices: salesRows.length,
+        notes: validateText(data.notes, "closing notes", 2000),
         status: "closed",
-
-        createdBy,
-        createdById: auth.uid,
-
-        createdAt:
-          admin.firestore.FieldValue.serverTimestamp(),
+        createdBy: caller.name || caller.displayName || request.auth?.token?.name || "Unknown",
+        createdById: uid,
+        createdAt: FieldValue.serverTimestamp(),
       };
 
-      // =====================================
-      // CREATE CLOSING - PREVENT DUPLICATES
-      // =====================================
-
-      const closingRef = db
-        .collection("dailyClosings")
-        .doc();
-
-      const closingQuery = db
-        .collection("dailyClosings")
+      const closingRef = db.collection("dailyClosings").doc();
+      const closingQuery = db.collection("dailyClosings")
         .where("branchId", "==", branchId)
         .where("businessDate", "==", storedBusinessDate);
-
       await db.runTransaction(async (transaction) => {
-        const existingSnapshot =
-          await transaction.get(closingQuery);
-
-        const activeClosingExists =
-          existingSnapshot.docs.some(
-            (doc) => doc.data()?.status !== "reopened"
-          );
-
-        if (activeClosingExists) {
-          throw new HttpsError(
-            "already-exists",
-            "This business day is already closed"
-          );
+        const existingSnapshot = await transaction.get(closingQuery);
+        if (existingSnapshot.docs.some((doc) => doc.data()?.status !== "reopened")) {
+          throw new HttpsError("already-exists", "This business day is already closed");
         }
-
-        transaction.create(
-          closingRef,
-          closingData
-        );
+        transaction.create(closingRef, closingData);
       });
 
-      // =====================================
-      // AUDIT LOG RESPONSE
-      // =====================================
-
-      // =====================================
-// AUDIT LOG RESPONSE
-// =====================================
-
-// Remove server timestamp from audit response.
-// Firestore does not accept undefined values.
-const closingDataForLog = { ...closingData };
-delete closingDataForLog.createdAt;
-
-return {
-  success: true,
-
-  branchId,
-  branchName,
-
-  targetId: closingRef.id,
-  targetName: `Daily Closing ${validBusinessDate}`,
-
-  before: null,
-
-  after: closingDataForLog,
-
-  logDetails: {
-    branchId,
-    branchName,
-    businessDate: validBusinessDate,
-
-    expectedCash,
-    actualCash,
-    difference,
-    differenceStatus,
-
-    expectedVisa,
-    actualVisa,
-    visaDifference,
-
-    expectedInstapay,
-    actualInstapay,
-    instapayDifference,
-
-    allPaymentsMatched,
-    invoices,
-  },
-};
+      const closingDataForLog = { ...closingData };
+      delete closingDataForLog.createdAt;
+      return {
+        success: true,
+        branchId,
+        branchName,
+        targetId: closingRef.id,
+        targetName: `Daily Closing ${validBusinessDate}`,
+        before: null,
+        after: closingDataForLog,
+        logDetails: {
+          branchId,
+          branchName,
+          businessDate: validBusinessDate,
+          expectedCash: closingData.expectedCash,
+          actualCash,
+          expectedVisa: closingData.expectedVisa,
+          actualVisa,
+          expectedInstapay: closingData.expectedInstapay,
+          actualInstapay,
+          totalSales: closingData.totalSales,
+          refunds: closingData.refunds,
+          invoiceCancellationRefunds: closingData.invoiceCancellationRefunds,
+          invoiceCancellationRefundCash: closingData.invoiceCancellationRefundCash,
+          invoiceCancellationRefundVisa: closingData.invoiceCancellationRefundVisa,
+          invoiceCancellationRefundInstapay: closingData.invoiceCancellationRefundInstapay,
+          expenses: closingData.expenses,
+          loans: closingData.loans,
+          bonuses: closingData.bonuses,
+          invoices: salesRows.length,
+        },
+      };
     }
   )
 );
@@ -1495,30 +1441,8 @@ exports.reopenDailyClosing = onCall(
       severity: "warning",
     },
     async (request) => {
-      const auth = request.auth;
-
-      if (!auth) {
-        throw new HttpsError("unauthenticated", "Login first");
-      }
-
-      const callerSnap = await admin
-        .firestore()
-        .collection("users")
-        .doc(auth.uid)
-        .get();
-
-      if (!callerSnap.exists) {
-        throw new HttpsError("not-found", "User not found");
-      }
-
-      const caller = callerSnap.data();
-
-      if (caller.role !== "owner") {
-        throw new HttpsError(
-          "permission-denied",
-          "Only owner can reopen a daily closing"
-        );
-      }
+      const { uid: callerUid, caller } = await requireRoles(request, ["owner"]);
+      const auth = { uid: callerUid, token: request.auth?.token || {} };
 
       const { branchId, businessDate } = request.data || {};
       validateConcreteBranchId(branchId);
@@ -1545,7 +1469,7 @@ exports.reopenDailyClosing = onCall(
       }
 
       const batch = db.batch();
-      const reopenedAt = admin.firestore.FieldValue.serverTimestamp();
+      const reopenedAt = FieldValue.serverTimestamp();
 
       closedDocs.forEach((doc) => {
         batch.update(doc.ref, {
@@ -1553,7 +1477,7 @@ exports.reopenDailyClosing = onCall(
           reopenedAt,
           reopenedBy: auth.uid,
           reopenedByName: caller.name || caller.displayName || "Owner",
-          updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+          updatedAt: FieldValue.serverTimestamp(),
         });
       });
 
@@ -1613,8 +1537,63 @@ const purchases = require("./purchases");
 exports.createPurchase =
   purchases.createPurchase;
 
+exports.undoPurchase =
+  purchases.undoPurchase;
+
 // Waste
 const waste = require("./waste");
 
+exports.createWaste =
+  waste.createWaste;
+
 exports.updateWaste =
   waste.updateWaste;
+
+// Stock transfer approval workflow
+const transfers = require("./transfers");
+
+exports.getTransferBranches = transfers.getTransferBranches;
+exports.createTransferRequest = transfers.createTransferRequest;
+exports.approveTransferRequest = transfers.approveTransferRequest;
+exports.rejectTransferRequest = transfers.rejectTransferRequest;
+exports.executeOwnerTransfer = transfers.executeOwnerTransfer;
+
+// Server-side checkout and invoice actions
+const sales = require("./sales");
+exports.createSale = sales.createSale;
+exports.cancelInvoice = sales.cancelInvoice;
+exports.partialRefund = sales.partialRefund;
+
+// POS customer lookup. Only the minimum fields required by the checkout UI
+// are returned; customer phone, notes, tags and purchase history are never
+// exposed by this callable.
+exports.lookupCustomerForSale = onCall(async (request) => {
+  const { caller } = await requireRoles(request, ["owner", "supervisor", "branch_manager", "assistant_manager", "sales"]);
+  const branchId = request.data?.branchId;
+  assertBranchAccess(caller, branchId);
+  const rawPhone = validateText(request.data?.phone, "customer phone", 40, true);
+  const compactPhone = rawPhone.replace(/\s+/g, "");
+  const normalizedPhone = compactPhone.replace(/^\+?2/, "");
+  const candidates = [...new Set([rawPhone, compactPhone, normalizedPhone, `+2${normalizedPhone}`].filter(Boolean))];
+  const db = admin.firestore();
+  const branchSnap = await db.collection("branches").doc(branchId).get();
+  if (!branchSnap.exists || branchSnap.data()?.archived === true || branchSnap.data()?.isArchived === true || ["disabled", "inactive", "archived"].includes(String(branchSnap.data()?.status || "").toLowerCase())) {
+    throw new HttpsError("failed-precondition", "Branch is unavailable");
+  }
+  for (const phone of candidates) {
+    const snapshot = await db.collection("customers").where("phone", "==", phone).limit(1).get();
+    if (!snapshot.empty) {
+      const customer = snapshot.docs[0].data() || {};
+      return {
+        customer: {
+          name: typeof customer.name === "string" ? customer.name.slice(0, 150) : "",
+          totalSpent: Number.isFinite(Number(customer.totalSpent)) ? Number(customer.totalSpent) : 0,
+          ordersCount: Number.isFinite(Number(customer.ordersCount)) ? Number(customer.ordersCount) : 0,
+        },
+      };
+    }
+  }
+  return { customer: null };
+});
+
+exports.createClientAuditLog = audit.createClientAuditLog;

@@ -1,4 +1,5 @@
 const admin = require("firebase-admin");
+const { FieldValue } = require("firebase-admin/firestore");
 
 async function createStockLog({
   productId,
@@ -33,7 +34,7 @@ async function createStockLog({
       userId: userId || null,
 
       createdAt:
-        admin.firestore.FieldValue.serverTimestamp()
+        FieldValue.serverTimestamp()
 
     });
 

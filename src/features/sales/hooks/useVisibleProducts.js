@@ -1,4 +1,3 @@
-
 import { useMemo } from "react";
 
 export function useVisibleProducts({
@@ -7,90 +6,74 @@ export function useVisibleProducts({
   subTab,
   search,
 }) {
-  const normalizedSearch = (search || "").trim().toLowerCase();
+  const normalizedSearch = (search || "").trim().toLocaleLowerCase();
 
   return useMemo(() => {
     if (!Array.isArray(productsWithStock)) return [];
 
     return productsWithStock
+      .filter((product) => {
+        const name = String(product.name || "").toLocaleLowerCase();
+        const category = String(product.category || "").toLocaleLowerCase();
+        const categoryName = String(
+          product.customCategoryName || product.categoryName || ""
+        ).toLocaleLowerCase();
 
-      // فلترة المنتجات
-      .filter((p) => {
-        const name = (p.name || "").toLowerCase();
-        const category = (p.category || "").toLowerCase();
-
-        // ✅ البحث الشامل في جميع الأقسام
+        // Search is intentionally global across all sales categories.
         if (normalizedSearch) {
-          return (
-            name.includes(normalizedSearch) ||
-            category.includes(normalizedSearch)
+          return [name, category, categoryName].some((value) =>
+            value.includes(normalizedSearch)
           );
         }
 
-        // ✅ لو مفيش بحث، نعرض القسم المختار فقط
-        const tab = (mainTab || "").toLowerCase();
+        const tab = String(mainTab || "").toLocaleLowerCase();
 
-        const cat = category;
+        // Custom ready-product categories are stored on product documents,
+        // so no category collection or migration is required.
+        if (tab.startsWith("custom:")) {
+          const categoryKey = tab.slice("custom:".length);
+          return (
+            String(product.type || "").toLocaleLowerCase() === "product" &&
+            String(product.customCategoryKey || "") === categoryKey
+          );
+        }
 
         if (tab === "french") {
-          return cat.includes("french");
+          return category.includes("french");
         }
 
         if (tab === "oriental") {
           if (subTab) {
-            const parts = cat.split("-");
-
+            const parts = category.split("-");
             return (
               parts[0] === "oriental" &&
-              parts[1] === subTab.toLowerCase()
+              parts[1] === String(subTab).toLocaleLowerCase()
             );
           }
-
-          return cat.includes("oriental");
+          return category.includes("oriental");
         }
 
         if (tab === "body") {
-          if (subTab) {
-            return cat.includes(subTab.toLowerCase());
-          }
-
-          return cat.includes("body");
+          if (subTab) return category.includes(String(subTab).toLocaleLowerCase());
+          return category.includes("body");
         }
 
         if (tab === "original") {
-          return (
-            cat.includes("original") ||
-            p.type === "original"
-          );
+          return category.includes("original") || product.type === "original";
         }
 
         return false;
       })
-
-      // ✅ ترتيب المنتجات حسب المخزون
       .sort((a, b) => {
-        if (a.quantity > 5 && b.quantity <= 5) return -1;
-        if (a.quantity <= 5 && b.quantity > 5) return 1;
+        const qtyA = Number(a.quantity || 0);
+        const qtyB = Number(b.quantity || 0);
 
-        if (
-          a.quantity > 0 &&
-          a.quantity <= 5 &&
-          b.quantity === 0
-        ) return -1;
+        if (qtyA > 5 && qtyB <= 5) return -1;
+        if (qtyA <= 5 && qtyB > 5) return 1;
+        if (qtyA > 0 && qtyA <= 5 && qtyB === 0) return -1;
+        if (qtyA === 0 && qtyB > 0 && qtyB <= 5) return 1;
 
-        if (
-          a.quantity === 0 &&
-          b.quantity > 0 &&
-          b.quantity <= 5
-        ) return 1;
-
-        return (a.name || "").localeCompare(b.name || "");
+        return String(a.name || "").localeCompare(String(b.name || ""));
       });
-
-  }, [
-    productsWithStock,
-    mainTab,
-    subTab,
-    normalizedSearch,
-  ]);
+  }, [productsWithStock, mainTab, subTab, normalizedSearch]);
 }

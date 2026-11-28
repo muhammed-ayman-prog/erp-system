@@ -5,11 +5,13 @@ export default function PageHeader({
   subtitle,
   actions,
   style = {},
+  className = "",
 }) {
 
   return (
 
     <div
+      className={`aps-legacy-page-header ${className}`.trim()}
       style={{
         display: "flex",
         justifyContent: "space-between",
@@ -57,10 +59,12 @@ export default function PageHeader({
       {actions && (
 
         <div
+          className={`aps-legacy-page-header-actions ${className ? `${className}-actions` : ""}`.trim()}
           style={{
             display: "flex",
             gap: "10px",
             flexWrap: "wrap",
+            minWidth: 0,
           }}
         >
           {actions}

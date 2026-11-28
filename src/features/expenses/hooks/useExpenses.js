@@ -132,7 +132,7 @@ useEffect(() => {
     }
 
     const finalCategory =
-      category === "➕ تصنيف جديد"
+      category === " تصنيف جديد"
         ? customCategory.trim()
         : category;
 
@@ -208,7 +208,7 @@ useEffect(() => {
     }
 
     const finalCategory =
-      editCategory === "➕ تصنيف جديد"
+      editCategory === " تصنيف جديد"
         ? customCategory.trim()
         : editCategory;
 
@@ -273,12 +273,12 @@ useEffect(() => {
     ...new Set([
       ...defaultCategories,
       ...savedCategories,
-      "➕ تصنيف جديد",
+      " تصنيف جديد",
     ]),
   ];
 
   const filterCategories = expenseCategories.filter(
-    (item) => item !== "➕ تصنيف جديد"
+    (item) => item !== " تصنيف جديد"
   );
 
   // =========================================

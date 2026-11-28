@@ -14,7 +14,8 @@ import {
   Trash2,
   Users2,
   BadgeDollarSign,
-  CalendarDays
+  CalendarDays,
+  Target
 } from "lucide-react";
 
 import {
@@ -32,13 +33,11 @@ export const NAVIGATION_ITEMS = [
 
     items: [
 
-      // {
-      //   label: "sidebar.dashboard",
-      //
-      //   path: "/dashboard",
-      //
-      //   icon: Home
-      // },
+      {
+        label: "sidebar.home",
+        path: "/home",
+        icon: Home,
+      },
 
       {
         label:
@@ -51,7 +50,7 @@ export const NAVIGATION_ITEMS = [
           ShoppingCart,
 
         permission:
-          PERMISSIONS.SALES_CREATE
+          PERMISSIONS.SALES_VIEW
       }
 
     ]
@@ -215,19 +214,22 @@ export const NAVIGATION_ITEMS = [
         icon:
           DollarSign,
 
-        permission:
-          PERMISSIONS.PRICING_VIEW
+        ownerOnly: true
       },
 
-      // {
-//   label: "sidebar.reports",
-//
-//   path: "/reports",
-//
-//   icon: BarChart3,
-//
-//   permission: PERMISSIONS.REPORTS_VIEW
-// },
+      {
+        label: "sidebar.targets",
+        path: "/targets",
+        icon: Target,
+        permission: PERMISSIONS.TARGETS_VIEW
+      },
+
+      {
+        label: "sidebar.reports",
+        path: "/reports",
+        icon: BarChart3,
+        ownerOnly: true
+      },
 
       {
         label:

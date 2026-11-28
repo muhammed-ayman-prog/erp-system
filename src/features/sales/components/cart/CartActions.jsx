@@ -1,10 +1,10 @@
 import {
   useCartContext
-} from "../../context/CartContext";
+} from "../../context/useCartContext";
 
 import {
   useSalesContext
-} from "../../context/SalesContext";
+} from "../../context/useSalesContext";
 export default function CartActions({
   clearCart,
   handleCheckoutClick
@@ -122,7 +122,7 @@ const isCheckoutDisabled =
           border: "none",
           borderRadius: "12px",
 
-          color: "#fff",
+          color: "var(--aps-surface)",
 
           fontWeight: "bold",
 
@@ -136,7 +136,7 @@ const isCheckoutDisabled =
               ? 0.5
               : 1,
 
-          boxShadow: "0 10px 25px rgba(59,130,246,0.3)",
+          boxShadow: "0 10px 25px color-mix(in srgb, var(--aps-brand-600) 30%, transparent)",
         }}
 
         onMouseEnter={(e) => {

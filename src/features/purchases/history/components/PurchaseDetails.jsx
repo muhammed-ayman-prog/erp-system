@@ -347,9 +347,9 @@ export default function PurchaseDetails({
 
               borderRadius:12,
 
-              background:"#dcfce7",
+              background:"var(--aps-surface-soft)",
 
-              color:"#15803d",
+              color:"var(--aps-success)",
 
               fontWeight:700,
             }}

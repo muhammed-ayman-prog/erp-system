@@ -44,6 +44,8 @@ import { useNavigate } from "react-router-dom";
 import AppButton from "../components/ui/AppButton";
 import { ArrowRight } from "lucide-react";
 import { getEffectiveBranchId, ALL_ASSIGNED_BRANCHES } from "../utils/branchAccess";
+import { getBranchNames } from "../constants/branches";
+import { isInvoiceCancellationRecord, isCancelledInvoice } from "../utils/invoiceCancellation";
 // ======================================================
 // HELPERS
 // ======================================================
@@ -91,53 +93,6 @@ const getBusinessDate = (
   );
 };
 
-const isBusinessDay = (
-  timestamp
-) => {
-
-  if (!timestamp?.seconds)
-    return false;
-
-  const itemDate =
-    new Date(
-      timestamp.seconds *
-        1000
-    );
-
-  const businessDate =
-    getBusinessDate();
-
-  const compareDate =
-    getBusinessDate(
-      itemDate
-    );
-
-  return (
-
-    compareDate.getDate() ===
-      businessDate.getDate() &&
-
-    compareDate.getMonth() ===
-      businessDate.getMonth() &&
-
-    compareDate.getFullYear() ===
-      businessDate.getFullYear()
-
-  );
-
-};
-const getBusinessDateKey = (
-  date = new Date()
-) => {
-
-  const d =
-    getBusinessDate(date);
-
-  return `${d.getFullYear()}-${
-    d.getMonth() + 1
-  }-${d.getDate()}`;
-
-};
 const toInputDate = (date = new Date()) => {
   const d = new Date(date);
 
@@ -289,7 +244,7 @@ const cardStyle = {
   borderRadius: 24,
 
   boxShadow:
-    "0 10px 30px rgba(0,0,0,0.05)"
+    "0 10px 30px color-mix(in srgb, var(--aps-text) 5%, transparent)"
 };
 
 // ======================================================
@@ -323,6 +278,15 @@ const isMobile =
 
   const [loading, setLoading] =
     useState(true);
+  const [branchNames, setBranchNames] = useState({});
+
+  useEffect(() => {
+    let active = true;
+    getBranchNames(user)
+      .then((names) => { if (active) setBranchNames(names || {}); })
+      .catch((error) => console.error("Daily closing: failed to load branch names", error));
+    return () => { active = false; };
+  }, [user]);
 
   const [sales, setSales] =
     useState([]);
@@ -339,8 +303,6 @@ const isMobile =
   const [bonuses, setBonuses] =
     useState([]);
 
-  const [branches, setBranches] =
-    useState([]);
   const [actualCash, setActualCash] =
   useState("");
   const [actualVisa, setActualVisa] = useState("");
@@ -759,25 +721,45 @@ useEffect(() => {
     user?.uid
   ]);
 
-const todaySales = useMemo(() => {
-  return sales.filter((item) => {
-    if (item.status === "cancelled") return false;
+// A same-business-day invoice cancellation reverses both legs on the
+// same date. Exclude the cancelled invoice from sales and its cancellation
+// ledger rows from merchandise refunds so the daily net is zero.
+const sameDayCancelledInvoiceIds = useMemo(() => {
+  const ids = new Set();
 
-    return isSaleOnSelectedDate(
-      item,
-      selectedBusinessDate
-    );
+  sales.forEach((sale) => {
+    if (!sale.id || !isCancelledInvoice(sale)) return;
+    if (!isSaleOnSelectedDate(sale, selectedBusinessDate)) return;
+    if (!sale.cancelledAt || !isSelectedBusinessDay(sale.cancelledAt, selectedBusinessDate)) return;
+    ids.add(sale.id);
   });
+
+  return ids;
 }, [sales, selectedBusinessDate]);
 
+const todaySales = useMemo(() => {
+  return sales.filter((sale) => (
+    isSaleOnSelectedDate(sale, selectedBusinessDate) &&
+    !sameDayCancelledInvoiceIds.has(sale.id)
+  ));
+}, [sales, selectedBusinessDate, sameDayCancelledInvoiceIds]);
+
+// Product returns stay in the returns total. Invoice cancellations are a
+// separate cash reconciliation line, never merchandise returns.
 const todayRefunds = useMemo(() => {
   return refunds.filter((item) =>
-    isSelectedBusinessDay(
-      item.refundDate,
-      selectedBusinessDate
-    )
+    !isInvoiceCancellationRecord(item) &&
+    isSelectedBusinessDay(item.refundDate, selectedBusinessDate)
   );
 }, [refunds, selectedBusinessDate]);
+
+const todayCancellationRefunds = useMemo(() => {
+  return refunds.filter((item) =>
+    isInvoiceCancellationRecord(item) &&
+    isSelectedBusinessDay(item.refundDate, selectedBusinessDate) &&
+    !sameDayCancelledInvoiceIds.has(item.invoiceDocId)
+  );
+}, [refunds, selectedBusinessDate, sameDayCancelledInvoiceIds]);
 
 const todayExpenses = useMemo(() => {
   return expenses.filter((item) =>
@@ -826,6 +808,11 @@ const analytics = useMemo(() => {
   let refundCash = 0;
   let refundVisa = 0;
   let refundInstapay = 0;
+
+  let invoiceCancellationRefunds = 0;
+  let cancellationRefundCash = 0;
+  let cancellationRefundVisa = 0;
+  let cancellationRefundInstapay = 0;
 
   // =================================
   // SALES
@@ -911,6 +898,30 @@ const analytics = useMemo(() => {
   });
 
   // =================================
+  // INVOICE CANCELLATION REFUNDS
+  // =================================
+
+  todayCancellationRefunds.forEach((item) => {
+    const amount = Number(item.price || 0) * Number(item.quantity || 1);
+    invoiceCancellationRefunds += amount;
+
+    const method = String(item.refundPaymentMethod || "cash").toLowerCase();
+    switch (method) {
+      case "cash":
+        cancellationRefundCash += amount;
+        break;
+      case "visa":
+        cancellationRefundVisa += amount;
+        break;
+      case "instapay":
+        cancellationRefundInstapay += amount;
+        break;
+      default:
+        break;
+    }
+  });
+
+  // =================================
   // EXPENSES / LOANS / BONUSES
   // =================================
 
@@ -939,15 +950,16 @@ const analytics = useMemo(() => {
   const expectedCash =
     cashSales -
     refundCash -
+    cancellationRefundCash -
     totalExpenses -
     totalLoans -
     totalBonuses;
 
   const expectedVisa =
-    visaSales - refundVisa;
+    visaSales - refundVisa - cancellationRefundVisa;
 
   const expectedInstapay =
-    instapaySales - refundInstapay;
+    instapaySales - refundInstapay - cancellationRefundInstapay;
 
   return {
     totalSales,
@@ -960,6 +972,11 @@ const analytics = useMemo(() => {
     refundCash,
     refundVisa,
     refundInstapay,
+
+    invoiceCancellationRefunds,
+    cancellationRefundCash,
+    cancellationRefundVisa,
+    cancellationRefundInstapay,
 
     totalExpenses,
     totalLoans,
@@ -975,6 +992,7 @@ const analytics = useMemo(() => {
 }, [
   todaySales,
   todayRefunds,
+  todayCancellationRefunds,
   todayExpenses,
   todayLoans,
   todayBonuses
@@ -1030,11 +1048,7 @@ const allPaymentsMatched =
 
       ? "All Branches"
 
-      : branches.find(
-          b =>
-            b.id ===
-            branchToUse
-        )?.name || "-";
+      : branchNames[branchToUse]?.name || user?.branchName || "-";
 
   // ======================================================
   // LOADING
@@ -1242,7 +1256,7 @@ if (
               height: 160,
               borderRadius: 24,
               background:
-                "#e5e7eb"
+                "var(--aps-bg)"
             }}
           />
 
@@ -1273,7 +1287,7 @@ if (
     >
 
       {branchToUse === ALL_ASSIGNED_BRANCHES && (
-        <div role="status" style={{ marginBottom: 16, padding: 14, borderRadius: 10, background: "#FEF3C7", color: "#92400E" }}>
+        <div role="status" style={{ marginBottom: 16, padding: 14, borderRadius: 10, background: "var(--aps-brand-100)", color: "var(--aps-brand-700)" }}>
           {t("topbar.selectBranchForOperation")}
         </div>
       )}
@@ -1334,9 +1348,9 @@ if (
       padding: "12px 16px",
       borderRadius: 18,
       background:
-        "linear-gradient(135deg, #EFF6FF 0%, #FFFFFF 100%)",
-      border: "1px solid #BFDBFE",
-      boxShadow: "0 8px 24px rgba(37,99,235,0.08)",
+        "linear-gradient(135deg, var(--aps-surface) 0%, var(--aps-surface) 100%)",
+      border: "1px solid var(--aps-brand-100)",
+      boxShadow: "0 8px 24px color-mix(in srgb, var(--aps-brand-600) 8%, transparent)",
     }}
   >
     <label
@@ -1344,7 +1358,7 @@ if (
         display: "block",
         fontSize: 12,
         fontWeight: 700,
-        color: "#1D4ED8",
+        color: "var(--aps-brand-600)",
         marginBottom: 5,
       }}
     >
@@ -1369,10 +1383,10 @@ if (
       style={{
         width: "100%",
         boxSizing: "border-box",
-        border: "1px solid #DBEAFE",
+        border: "1px solid var(--aps-surface-soft)",
         borderRadius: 10,
         padding: "9px 10px",
-        background: "#FFFFFF",
+        background: "var(--aps-surface)",
         color: theme.colors.text,
         fontSize: 14,
         fontWeight: 700,
@@ -1441,7 +1455,7 @@ if (
               size={22}
             />
           }
-          color="#2563eb"
+          color="var(--aps-brand-600)"
         />
 
         <StatCard
@@ -1454,7 +1468,7 @@ if (
               size={22}
             />
           }
-          color="#f59e0b"
+          color="var(--aps-brand-500)"
           isMoney={false}
         />
 
@@ -1468,7 +1482,7 @@ if (
               size={22}
             />
           }
-          color="#16a34a"
+          color="var(--aps-success)"
         />
 
         <StatCard
@@ -1481,7 +1495,7 @@ if (
               size={22}
             />
           }
-          color="#7c3aed"
+          color="var(--aps-brand-600)"
         />
 
         <StatCard
@@ -1494,7 +1508,7 @@ if (
               size={22}
             />
           }
-          color="#0f766e"
+          color="var(--aps-brand-800)"
         />
 
         <StatCard
@@ -1507,7 +1521,7 @@ if (
               size={22}
             />
           }
-          color="#dc2626"
+          color="var(--aps-danger)"
         />
 
         <StatCard
@@ -1520,7 +1534,7 @@ if (
               size={22}
             />
           }
-          color="#ea580c"
+          color="var(--aps-brand-500)"
         />
 
         <StatCard
@@ -1533,7 +1547,7 @@ if (
               size={22}
             />
           }
-          color="#eab308"
+          color="var(--aps-brand-500)"
         />
 
         <StatCard
@@ -1546,7 +1560,7 @@ if (
               size={22}
             />
           }
-          color="#22c55e"
+          color="var(--aps-success)"
         />
 
         <StatCard
@@ -1559,7 +1573,7 @@ if (
               size={22}
             />
           }
-          color="#059669"
+          color="var(--aps-success)"
         />
 
       </div>
@@ -1650,6 +1664,11 @@ if (
             />
 
             <ReconRow
+              title={lang === "ar" ? "استردادات إلغاء الفواتير" : "Invoice Cancellation Refunds"}
+              value={analytics.cancellationRefundCash}
+            />
+
+            <ReconRow
               title={t("dailyClosing.expenses")}
               value={
                 analytics.totalExpenses
@@ -1698,8 +1717,8 @@ if (
       justifyContent: "space-between",
       flexWrap: "wrap",
       gap: 16,
-      background: "linear-gradient(135deg, #EFF6FF 0%, #FFFFFF 100%)",
-      borderBottom: "1px solid #DBEAFE",
+      background: "linear-gradient(135deg, var(--aps-surface) 0%, var(--aps-surface) 100%)",
+      borderBottom: "1px solid var(--aps-surface-soft)",
     }}
   >
     <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
@@ -1709,8 +1728,8 @@ if (
           height: 48,
           minWidth: 48,
           borderRadius: 15,
-          background: "#DBEAFE",
-          color: "#2563EB",
+          background: "var(--aps-surface-soft)",
+          color: "var(--aps-brand-600)",
           display: "flex",
           alignItems: "center",
           justifyContent: "center",
@@ -1724,7 +1743,7 @@ if (
           style={{
             fontSize: isMobile ? 18 : 21,
             fontWeight: 850,
-            color: "#0F172A",
+            color: "var(--aps-brand-800)",
             marginBottom: 5,
           }}
         >
@@ -1734,7 +1753,7 @@ if (
         <div
           style={{
             fontSize: 12,
-            color: "#64748B",
+            color: "var(--aps-brand-600)",
           }}
         >
           {lang === "ar"
@@ -1753,19 +1772,19 @@ if (
         padding: "9px 14px",
         borderRadius: 30,
         background: !closingStatusLoaded
-          ? "#F1F5F9"
+          ? "var(--aps-surface-soft)"
           : alreadyClosed
-          ? "#DCFCE7"
+          ? "var(--aps-surface-soft)"
           : wasReopened
-          ? "#FFF7ED"
-          : "#EFF6FF",
+          ? "var(--aps-surface-soft)"
+          : "var(--aps-surface)",
         color: !closingStatusLoaded
-          ? "#64748B"
+          ? "var(--aps-brand-600)"
           : alreadyClosed
-          ? "#15803D"
+          ? "var(--aps-success)"
           : wasReopened
-          ? "#C2410C"
-          : "#2563EB",
+          ? "var(--aps-brand-700)"
+          : "var(--aps-brand-600)",
         fontSize: 12,
         fontWeight: 800,
       }}
@@ -1853,9 +1872,9 @@ if (
         <div
           style={{
             padding: 15,
-            border: "1px solid #DBEAFE",
+            border: "1px solid var(--aps-surface-soft)",
             borderRadius: 17,
-            background: alreadyClosed ? "#F8FAFC" : "#FFFFFF",
+            background: alreadyClosed ? "var(--aps-surface)" : "var(--aps-surface)",
             minWidth: 0,
           }}
         >
@@ -1875,18 +1894,18 @@ if (
                 display: "flex",
                 alignItems: "center",
                 justifyContent: "center",
-                background: "#DCFCE7",
-                color: "#16A34A",
+                background: "var(--aps-surface-soft)",
+                color: "var(--aps-success)",
               }}
             >
               <Banknote size={18} />
             </div>
 
             <div>
-              <div style={{ fontSize: 13, fontWeight: 800, color: "#0F172A" }}>
+              <div style={{ fontSize: 13, fontWeight: 800, color: "var(--aps-brand-800)" }}>
                 {t("dailyClosing.actualCash")}
               </div>
-              <div style={{ fontSize: 10, color: "#64748B", marginTop: 3 }}>
+              <div style={{ fontSize: 10, color: "var(--aps-brand-600)", marginTop: 3 }}>
                 {lang === "ar" ? "النقدية" : "Cash"}
               </div>
             </div>
@@ -1906,10 +1925,10 @@ if (
               boxSizing: "border-box",
               height: 50,
               padding: "0 12px",
-              border: "1px solid #DCE4EF",
+              border: "1px solid var(--aps-bg)",
               borderRadius: 11,
-              background: alreadyClosed ? "#F1F5F9" : "#FFFFFF",
-              color: "#0F172A",
+              background: alreadyClosed ? "var(--aps-surface-soft)" : "var(--aps-surface)",
+              color: "var(--aps-brand-800)",
               fontSize: 19,
               fontWeight: 800,
               outline: "none",
@@ -1925,9 +1944,9 @@ if (
         <div
           style={{
             padding: 15,
-            border: "1px solid #DBEAFE",
+            border: "1px solid var(--aps-surface-soft)",
             borderRadius: 17,
-            background: alreadyClosed ? "#F8FAFC" : "#FFFFFF",
+            background: alreadyClosed ? "var(--aps-surface)" : "var(--aps-surface)",
             minWidth: 0,
           }}
         >
@@ -1947,18 +1966,18 @@ if (
                 display: "flex",
                 alignItems: "center",
                 justifyContent: "center",
-                background: "#EDE9FE",
-                color: "#7C3AED",
+                background: "var(--aps-surface-soft)",
+                color: "var(--aps-brand-600)",
               }}
             >
               <CreditCard size={18} />
             </div>
 
             <div>
-              <div style={{ fontSize: 13, fontWeight: 800, color: "#0F172A" }}>
+              <div style={{ fontSize: 13, fontWeight: 800, color: "var(--aps-brand-800)" }}>
                 {lang === "ar" ? "الفيزا الفعلية" : "Actual Visa"}
               </div>
-              <div style={{ fontSize: 10, color: "#64748B", marginTop: 3 }}>
+              <div style={{ fontSize: 10, color: "var(--aps-brand-600)", marginTop: 3 }}>
                 Visa
               </div>
             </div>
@@ -1978,10 +1997,10 @@ if (
               boxSizing: "border-box",
               height: 50,
               padding: "0 12px",
-              border: "1px solid #DCE4EF",
+              border: "1px solid var(--aps-bg)",
               borderRadius: 11,
-              background: alreadyClosed ? "#F1F5F9" : "#FFFFFF",
-              color: "#0F172A",
+              background: alreadyClosed ? "var(--aps-surface-soft)" : "var(--aps-surface)",
+              color: "var(--aps-brand-800)",
               fontSize: 19,
               fontWeight: 800,
               outline: "none",
@@ -1997,9 +2016,9 @@ if (
         <div
           style={{
             padding: 15,
-            border: "1px solid #DBEAFE",
+            border: "1px solid var(--aps-surface-soft)",
             borderRadius: 17,
-            background: alreadyClosed ? "#F8FAFC" : "#FFFFFF",
+            background: alreadyClosed ? "var(--aps-surface)" : "var(--aps-surface)",
             minWidth: 0,
           }}
         >
@@ -2019,18 +2038,18 @@ if (
                 display: "flex",
                 alignItems: "center",
                 justifyContent: "center",
-                background: "#CCFBF1",
-                color: "#0F766E",
+                background: "var(--aps-brand-100)",
+                color: "var(--aps-brand-800)",
               }}
             >
               <Smartphone size={18} />
             </div>
 
             <div>
-              <div style={{ fontSize: 13, fontWeight: 800, color: "#0F172A" }}>
+              <div style={{ fontSize: 13, fontWeight: 800, color: "var(--aps-brand-800)" }}>
                 {lang === "ar" ? "الإنستاباي الفعلي" : "Actual InstaPay"}
               </div>
-              <div style={{ fontSize: 10, color: "#64748B", marginTop: 3 }}>
+              <div style={{ fontSize: 10, color: "var(--aps-brand-600)", marginTop: 3 }}>
                 InstaPay
               </div>
             </div>
@@ -2050,10 +2069,10 @@ if (
               boxSizing: "border-box",
               height: 50,
               padding: "0 12px",
-              border: "1px solid #DCE4EF",
+              border: "1px solid var(--aps-bg)",
               borderRadius: 11,
-              background: alreadyClosed ? "#F1F5F9" : "#FFFFFF",
-              color: "#0F172A",
+              background: alreadyClosed ? "var(--aps-surface-soft)" : "var(--aps-surface)",
+              color: "var(--aps-brand-800)",
               fontSize: 19,
               fontWeight: 800,
               outline: "none",
@@ -2089,7 +2108,7 @@ if (
           style={{
             width: "100%",
             boxSizing: "border-box",
-            border: "1px solid #DCE4EF",
+            border: "1px solid var(--aps-bg)",
             borderRadius: 14,
             padding: 15,
             resize: "vertical",
@@ -2097,8 +2116,8 @@ if (
             fontFamily: "inherit",
             fontSize: 13,
             lineHeight: 1.7,
-            background: alreadyClosed ? "#F1F5F9" : "#FFFFFF",
-            color: "#0F172A",
+            background: alreadyClosed ? "var(--aps-surface-soft)" : "var(--aps-surface)",
+            color: "var(--aps-brand-800)",
             cursor: alreadyClosed ? "not-allowed" : "text",
           }}
         />
@@ -2113,9 +2132,9 @@ if (
             gap: 11,
             padding: 15,
             borderRadius: 14,
-            background: "#F0FDF4",
-            border: "1px solid #BBF7D0",
-            color: "#166534",
+            background: "var(--aps-surface)",
+            border: "1px solid var(--aps-olive-soft)",
+            color: "var(--aps-success)",
             marginBottom: 18,
           }}
         >
@@ -2142,9 +2161,9 @@ if (
             gap: 11,
             padding: 15,
             borderRadius: 14,
-            background: "#FFF7ED",
-            border: "1px solid #FED7AA",
-            color: "#9A3412",
+            background: "var(--aps-surface-soft)",
+            border: "1px solid var(--aps-brand-100)",
+            color: "var(--aps-brand-700)",
             marginBottom: 18,
           }}
         >
@@ -2187,9 +2206,9 @@ if (
               alreadyClosed ||
               branchToUse === "all" ||
               branchToUse === ALL_ASSIGNED_BRANCHES
-                ? "#94A3B8"
+                ? "var(--aps-brand-600)"
                 : theme.colors.primary,
-            color: "#FFFFFF",
+            color: "var(--aps-surface)",
             fontSize: 13,
             fontWeight: 800,
             cursor:
@@ -2200,7 +2219,7 @@ if (
               branchToUse === ALL_ASSIGNED_BRANCHES
                 ? "not-allowed"
                 : "pointer",
-            boxShadow: "0 5px 14px rgba(37,99,235,0.16)",
+            boxShadow: "0 5px 14px color-mix(in srgb, var(--aps-brand-600) 16%, transparent)",
             transition: "all 0.2s ease",
           }}
         >
@@ -2230,10 +2249,10 @@ if (
             style={{
               minHeight: 50,
               padding: "0 22px",
-              border: "1px solid #F59E0B",
+              border: "1px solid var(--aps-brand-500)",
               borderRadius: 13,
-              background: "#FFFBEB",
-              color: "#B45309",
+              background: "var(--aps-surface-soft)",
+              color: "var(--aps-brand-700)",
               fontSize: 12,
               fontWeight: 800,
               cursor: reopening || saving ? "not-allowed" : "pointer",
@@ -2261,9 +2280,9 @@ if (
     <div
       style={{
         padding: isMobile ? 18 : 24,
-        background: "#F8FAFC",
-        borderInlineStart: isMobile ? "none" : "1px solid #E2E8F0",
-        borderTop: isMobile ? "1px solid #E2E8F0" : "none",
+        background: "var(--aps-surface)",
+        borderInlineStart: isMobile ? "none" : "1px solid var(--aps-surface-soft)",
+        borderTop: isMobile ? "1px solid var(--aps-surface-soft)" : "none",
         minWidth: 0,
       }}
     >
@@ -2272,14 +2291,14 @@ if (
           style={{
             fontSize: 16,
             fontWeight: 850,
-            color: "#0F172A",
+            color: "var(--aps-brand-800)",
             marginBottom: 5,
           }}
         >
           {lang === "ar" ? "ملخص المطابقة" : "Reconciliation Summary"}
         </div>
 
-        <div style={{ fontSize: 11, color: "#64748B" }}>
+        <div style={{ fontSize: 11, color: "var(--aps-brand-600)" }}>
           {lang === "ar"
             ? "مقارنة المتوقع بالفعلي لكل وسيلة دفع"
             : "Expected versus actual for each payment method"}
@@ -2290,8 +2309,8 @@ if (
       <div
         style={{
           padding: 17,
-          background: "#EFF6FF",
-          border: "1px solid #BFDBFE",
+          background: "var(--aps-surface)",
+          border: "1px solid var(--aps-brand-100)",
           borderRadius: 17,
           marginBottom: 13,
         }}
@@ -2309,8 +2328,8 @@ if (
               width: 33,
               height: 33,
               borderRadius: 10,
-              background: "#DBEAFE",
-              color: "#2563EB",
+              background: "var(--aps-surface-soft)",
+              color: "var(--aps-brand-600)",
               display: "flex",
               alignItems: "center",
               justifyContent: "center",
@@ -2318,7 +2337,7 @@ if (
           >
             <Banknote size={18} />
           </div>
-          <span style={{ fontSize: 13, fontWeight: 850, color: "#1E40AF" }}>
+          <span style={{ fontSize: 13, fontWeight: 850, color: "var(--aps-brand-600)" }}>
             {lang === "ar" ? "الكاش" : "Cash"}
           </span>
         </div>
@@ -2335,22 +2354,22 @@ if (
     {
       label: lang === "ar" ? "المتوقع" : "Expected",
       value: analytics.expectedCash,
-      color: "#1E40AF",
+      color: "var(--aps-brand-600)",
     },
     {
       label: lang === "ar" ? "الفعلي" : "Actual",
       value: Number(actualCash || 0),
-      color: "#1E40AF",
+      color: "var(--aps-brand-600)",
     },
     {
       label: lang === "ar" ? "الفرق" : "Difference",
       value: cashDifference,
       color:
         differenceStatus === "matched"
-          ? "#16A34A"
+          ? "var(--aps-success)"
           : differenceStatus === "over"
-          ? "#D97706"
-          : "#DC2626",
+          ? "var(--aps-brand-700)"
+          : "var(--aps-danger)",
     },
   ].map((item, index) => (
     <div
@@ -2366,7 +2385,7 @@ if (
       <div
         style={{
           width: "100%",
-          color: "#64748B",
+          color: "var(--aps-brand-600)",
           fontSize: 10,
           marginBottom: 7,
           fontWeight: 600,
@@ -2400,15 +2419,15 @@ if (
       <div
         style={{
           padding: 16,
-          background: "#FFFFFF",
-          border: "1px solid #E2E8F0",
+          background: "var(--aps-surface)",
+          border: "1px solid var(--aps-surface-soft)",
           borderRadius: 16,
           marginBottom: 12,
         }}
       >
         <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 13 }}>
-          <CreditCard size={17} color="#7C3AED" />
-          <span style={{ fontSize: 12, fontWeight: 850, color: "#334155" }}>
+          <CreditCard size={17} color="var(--aps-brand-600)" />
+          <span style={{ fontSize: 12, fontWeight: 850, color: "var(--aps-brand-800)" }}>
             Visa
           </span>
         </div>
@@ -2435,10 +2454,10 @@ if (
       value: visaDifference,
       color:
         visaDifferenceStatus === "matched"
-          ? "#16A34A"
+          ? "var(--aps-success)"
           : visaDifferenceStatus === "over"
-          ? "#D97706"
-          : "#DC2626",
+          ? "var(--aps-brand-700)"
+          : "var(--aps-danger)",
     },
   ].map((item, index) => (
     <div
@@ -2454,7 +2473,7 @@ if (
       <div
         style={{
           width: "100%",
-          color: "#64748B",
+          color: "var(--aps-brand-600)",
           fontSize: 10,
           marginBottom: 7,
           fontWeight: 600,
@@ -2470,7 +2489,7 @@ if (
           width: "100%",
           fontSize: 12,
           fontWeight: 800,
-          color: item.color || "#334155",
+          color: item.color || "var(--aps-brand-800)",
           fontVariantNumeric: "tabular-nums",
           overflowWrap: "anywhere",
           textAlign: "center",
@@ -2488,15 +2507,15 @@ if (
       <div
         style={{
           padding: 16,
-          background: "#FFFFFF",
-          border: "1px solid #E2E8F0",
+          background: "var(--aps-surface)",
+          border: "1px solid var(--aps-surface-soft)",
           borderRadius: 16,
           marginBottom: 15,
         }}
       >
         <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 13 }}>
-          <Smartphone size={17} color="#0F766E" />
-          <span style={{ fontSize: 12, fontWeight: 850, color: "#334155" }}>
+          <Smartphone size={17} color="var(--aps-brand-800)" />
+          <span style={{ fontSize: 12, fontWeight: 850, color: "var(--aps-brand-800)" }}>
             InstaPay
           </span>
         </div>
@@ -2523,10 +2542,10 @@ if (
       value: instapayDifference,
       color:
         instapayDifferenceStatus === "matched"
-          ? "#16A34A"
+          ? "var(--aps-success)"
           : instapayDifferenceStatus === "over"
-          ? "#D97706"
-          : "#DC2626",
+          ? "var(--aps-brand-700)"
+          : "var(--aps-danger)",
     },
   ].map((item, index) => (
     <div
@@ -2542,7 +2561,7 @@ if (
       <div
         style={{
           width: "100%",
-          color: "#64748B",
+          color: "var(--aps-brand-600)",
           fontSize: 10,
           marginBottom: 7,
           fontWeight: 600,
@@ -2558,7 +2577,7 @@ if (
           width: "100%",
           fontSize: 12,
           fontWeight: 800,
-          color: item.color || "#334155",
+          color: item.color || "var(--aps-brand-800)",
           fontVariantNumeric: "tabular-nums",
           overflowWrap: "anywhere",
           textAlign: "center",
@@ -2580,9 +2599,9 @@ if (
           gap: 11,
           padding: 15,
           borderRadius: 15,
-          background: allPaymentsMatched ? "#DCFCE7" : "#FEF3C7",
-          border: `1px solid ${allPaymentsMatched ? "#BBF7D0" : "#FDE68A"}`,
-          color: allPaymentsMatched ? "#166534" : "#92400E",
+          background: allPaymentsMatched ? "var(--aps-surface-soft)" : "var(--aps-brand-100)",
+          border: `1px solid ${allPaymentsMatched ? "var(--aps-olive-soft)" : "var(--aps-warning-soft)"}`,
+          color: allPaymentsMatched ? "var(--aps-success)" : "var(--aps-brand-700)",
         }}
       >
         <div
@@ -2591,7 +2610,7 @@ if (
             height: 34,
             minWidth: 34,
             borderRadius: 11,
-            background: allPaymentsMatched ? "#BBF7D0" : "#FDE68A",
+            background: allPaymentsMatched ? "var(--aps-olive-soft)" : "var(--aps-warning-soft)",
             display: "flex",
             alignItems: "center",
             justifyContent: "center",
@@ -2724,7 +2743,7 @@ if (
                         </Td>
 
                         <Td
-                          color="#dc2626"
+                          color="var(--aps-danger)"
                         >
                           {formatMoney(
                             item.price
@@ -2830,7 +2849,7 @@ if (
                         </Td>
 
                         <Td
-                          color="#ea580c"
+                          color="var(--aps-brand-500)"
                         >
                           {formatMoney(
                             item.amount
@@ -2889,7 +2908,7 @@ function StatCard({
         padding: 18,
         minHeight: 125,
         borderRadius: 18,
-        boxShadow: "0 2px 8px rgba(15,23,42,0.035)",
+        boxShadow: "0 2px 8px color-mix(in srgb, var(--aps-brand-800) 3.5%, transparent)",
         display: "flex",
         flexDirection: "column",
         justifyContent: "space-between",
@@ -2940,7 +2959,7 @@ function StatCard({
           fontSize: "clamp(24px, 3vw, 30px)",
           fontWeight: 800,
           color: isNegative
-            ? "#DC2626"
+            ? "var(--aps-danger)"
             : theme.colors.text,
           textAlign: "right",
           lineHeight: 1.2,
@@ -2999,8 +3018,8 @@ function ReconRow({
           fontSize: 15,
 
           color: positive
-            ? "#16a34a"
-            : "#dc2626"
+            ? "var(--aps-success)"
+            : "var(--aps-danger)"
         }}
       >
         {positive ? "+" : "-"} {formatMoney(value)}
@@ -3161,7 +3180,7 @@ function Th({
         textAlign: "start",
 
         background:
-          "#f8fafc"
+          "var(--aps-surface)"
       }}
     >
       {children}

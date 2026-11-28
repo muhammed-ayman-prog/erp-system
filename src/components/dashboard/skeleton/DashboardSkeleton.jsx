@@ -12,14 +12,14 @@ function DashboardSkeleton() {
 
   return (
 
-    <div style={page}>
+    <div className="aps-dashboard-page" style={page}>
 
       <div style={{
         height: 35,
         width: 180,
 
         background:
-          "linear-gradient(90deg,#eee,#f5f5f5,#eee)",
+          "linear-gradient(90deg,var(--aps-surface-soft),var(--aps-surface-soft),var(--aps-surface-soft))",
 
         backgroundSize:
           "200% 100%",
@@ -56,7 +56,7 @@ function DashboardSkeleton() {
               borderRadius: 16,
 
               background:
-                "linear-gradient(90deg,#eee,#f5f5f5,#eee)",
+                "linear-gradient(90deg,var(--aps-surface-soft),var(--aps-surface-soft),var(--aps-surface-soft))",
 
               backgroundSize:
                 "200% 100%",

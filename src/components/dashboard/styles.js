@@ -1,10 +1,10 @@
 export const card = {
-  background: "#fff",
+  background: "var(--aps-surface)",
   padding: 18,
   borderRadius: 18,
   boxShadow:
-    "0 8px 20px rgba(0,0,0,0.04)",
-  border: "1px solid #f3f4f6"
+    "0 8px 20px color-mix(in srgb, var(--aps-text) 4%, transparent)",
+  border: "1px solid var(--aps-surface-soft)"
 };
 
 export const grid = {

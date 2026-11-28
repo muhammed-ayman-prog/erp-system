@@ -72,95 +72,108 @@ const isSameCartItem = (a, b) => {
   setShowToast
 } = toast;
   const [cart, setCart] = useState(() => {
-  return JSON.parse(localStorage.getItem("cart") || "[]");
-});
+    const readStoredItems = (key) => {
+      try {
+        const parsed = JSON.parse(localStorage.getItem(key) || "[]");
+        return Array.isArray(parsed) ? parsed : [];
+      } catch (error) {
+        console.warn(`Ignoring invalid ${key} data in local storage`, error);
+        return [];
+      }
+    };
+    return [...readStoredItems("cart"), ...readStoredItems("returnedCart")];
+  });
 
 useEffect(() => {
   localStorage.setItem("cart", JSON.stringify(cart));
+  localStorage.removeItem("returnedCart");
 }, [cart]);
-useEffect(() => {
-  const returned = JSON.parse(localStorage.getItem("returnedCart") || "[]");
-
-  if (returned.length > 0) {
-    setCart(prev => {
-      const updated = [...prev, ...returned];
-      localStorage.setItem("cart", JSON.stringify(updated));
-      return updated;
-    });
-
-    localStorage.removeItem("returnedCart");
-  }
-}, []);
 
 const addToCart = (product) => {
   const isReturned = Boolean(product?.isReturned);
+  const isOil = normalize(product?.containerType) === "oil";
+  const originalProduct = productsWithStock.find((p) => p.id === product.id);
 
-  const originalProduct = productsWithStock.find(
-    p => p.id === product.id
-  );
-
-  // المنتج العادي لازم يكون موجود ومتوفر في المخزون
-  // المنتج المرتجع له مخزون مستقل في returned_items
+  // Returned items have their own protected stock lifecycle.
   if (!isReturned) {
     if (!originalProduct) return;
-
     if (Number(originalProduct.quantity) <= 0) {
-      showToast(
-        setToastText,
-        setShowToast,
-        "المنتج خلص ❌"
-      );
-
+      showToast(setToastText, setShowToast, "المنتج خلص ");
       return;
     }
   }
 
-  setCart(prev => {
-    const existing = prev.find(
-      item => isSameCartItem(item, product)
-    );
+  const incomingMl = isOil
+    ? Number(product.selectedMl ?? product.oilQty)
+    : 0;
+  if (isOil && (!Number.isFinite(incomingMl) || incomingMl <= 0)) {
+    showToast(setToastText, setShowToast, "حدد كمية الزيت بالملليلتر");
+    return;
+  }
 
-    // كل قطعة مرتجعة لها مستند مستقل
-    if (existing && isReturned) {
-      return prev;
+  setCart((prev) => {
+    const existing = prev.find((item) => isSameCartItem(item, product));
+
+    // Each returned item is a distinct record and must remain separate.
+    if (existing && isReturned) return prev;
+
+    if (isOil) {
+      const existingMl = existing
+        ? Number(existing.selectedMl ?? existing.oilQty ?? 0)
+        : 0;
+      const combinedMl = existingMl + incomingMl;
+      const availableMl = Number(originalProduct?.quantity ?? 0);
+      if (!Number.isFinite(combinedMl) || combinedMl > availableMl) {
+        showToast(setToastText, setShowToast, "الكمية المطلوبة أكبر من المتاح في المخزون");
+        return prev;
+      }
+
+      if (existing) {
+        const pricePerMl = Number(product.pricePerMl ?? existing.pricePerMl ?? 0);
+        return prev.map((item) => isSameCartItem(item, product)
+          ? {
+              ...item,
+              qty: 1,
+              selectedMl: combinedMl,
+              oilQty: combinedMl,
+              pricePerMl,
+              price: pricePerMl * combinedMl,
+            }
+          : item
+        );
+      }
+
+      return [
+        ...prev,
+        {
+          ...product,
+          qty: 1,
+          selectedMl: incomingMl,
+          oilQty: incomingMl,
+          price: Number(product.pricePerMl || 0) * incomingMl,
+          category: product.category,
+        },
+      ];
     }
 
-    if (
-      existing &&
-      existing.qty >= Number(originalProduct.quantity)
-    ) {
-      showToast(
-        setToastText,
-        setShowToast,
-        "وصلت لأقصى كمية ❌"
-      );
-
+    if (existing && existing.qty >= Number(originalProduct.quantity)) {
+      showToast(setToastText, setShowToast, "وصلت لأقصى كمية ");
       return prev;
     }
 
     if (existing) {
-      return prev.map(item =>
-        isSameCartItem(item, product)
-          ? {
-              ...item,
-              qty: item.qty + 1
-            }
-          : item
+      return prev.map((item) => isSameCartItem(item, product)
+        ? { ...item, qty: item.qty + 1 }
+        : item
       );
     }
 
-    return [
-      ...prev,
-      {
-        ...product,
-        qty: 1,
-        category: product.category
-      }
-    ];
+    return [...prev, { ...product, qty: 1, category: product.category }];
   });
 
   return product.name;
 };
+
 const updateCartItem = (originalItem, updatedItem) => {
   setCart(prev =>
     prev.map(item =>
@@ -191,8 +204,13 @@ const increaseQty = (target) => {
 
   if (!product || product.quantity <= 0) return;
 
-  if (target.containerType !== "oil" && target.qty >= product.quantity) {
-    showToast(setToastText, setShowToast, "وصلت لأقصى كمية ❌");
+  if (normalize(target.containerType) === "oil") {
+    if (Number(target.selectedMl ?? target.oilQty ?? 0) >= Number(product.quantity ?? 0)) {
+      showToast(setToastText, setShowToast, "وصلت لأقصى كمية ");
+      return;
+    }
+  } else if (target.qty >= product.quantity) {
+    showToast(setToastText, setShowToast, "وصلت لأقصى كمية ");
     return;
   }
 
@@ -267,7 +285,7 @@ const getPrice = (product, size, containerType) => {
   const qty =
     product.oilQty || 0;
 
-  // 🔵 French Oil
+  //  French Oil
   if (category.includes("french")) {
 
     const found = pricing.find(
@@ -277,7 +295,7 @@ const getPrice = (product, size, containerType) => {
     return qty * (found?.price || 0);
   }
 
-  // 🔴 Oriental Oil
+  //  Oriental Oil
   if (
     category.includes("oriental")
   ) {
@@ -299,7 +317,7 @@ const getPrice = (product, size, containerType) => {
     return qty * (found?.price || 0);
   }
 
-// 🟢 Musk Oil = Oriental B Oil Price
+//  Musk Oil = Oriental B Oil Price
 if (
   category.includes("musk")
 ) {
@@ -325,18 +343,18 @@ if (
   ? size.size || size.name
   : size;
 
-  // 🟢 FIX container naming
-  // 🟣 READY PRODUCTS (fixed price)
+  //  FIX container naming
+  //  READY PRODUCTS (fixed price)
   
 
- // 🔥 MUSK = Same Pricing as Oriental Grade B
+ //  MUSK = Same Pricing as Oriental Grade B
 const isMuskProduct =
   cat.includes("musk") ||
   product.subCategory?.toLowerCase() === "musk";
 
 if (isMuskProduct) {
 
-  // 📦 BOX = Selected French Box Price + Oriental B Extra
+  //  BOX = Selected French Box Price + Oriental B Extra
   if (containerType === "box") {
 
     const basePrice = Number(
@@ -362,7 +380,7 @@ if (isMuskProduct) {
     );
   }
 
-  // 🧴 BOTTLE / SAMPLE = Oriental B Pricing
+  //  BOTTLE / SAMPLE = Oriental B Pricing
   const found = pricing.find(
     p =>
       p.category === "oriental" &&
@@ -374,7 +392,7 @@ if (isMuskProduct) {
   return found?.price || 0;
 }
 
-  // 🔴 ORIENTAL (A / B / C)
+  //  ORIENTAL (A / B / C)
   if (cat.includes("oriental")) {
     const grade = product.category
   ?.toLowerCase()
@@ -385,7 +403,7 @@ if (isMuskProduct) {
 
 if (!grade) return 0; // A / B / C
 
-    // 🟡 Bottle / Sample
+    //  Bottle / Sample
     if (containerType !== "box") {
       const found = pricing.find(p =>
   p.category === "oriental" &&
@@ -398,7 +416,7 @@ if (!grade) return 0; // A / B / C
     }
 
 
-    // 🔥 Oriental BOX = Selected French Box Price + Grade Extra
+    //  Oriental BOX = Selected French Box Price + Grade Extra
     const basePrice = Number(
       size?.sellingPrice ??
       size?.price ??
@@ -423,16 +441,16 @@ if (!grade) return 0; // A / B / C
 
   }
 
-  // 🔵 FRENCH
+  //  FRENCH
   if (cat.includes("french")) {
-    // 🔥 BOX → fixed product price
+    //  BOX → fixed product price
 if (containerType === "box") {
   return product.price || 0;
 }
 
   
 
-  // 🟡 Bottle / Sample → من pricing
+  //  Bottle / Sample → من pricing
   const found = pricing.find(p =>
     p.category === "french" &&
     p.container === containerType &&
@@ -511,7 +529,7 @@ if (isSplitPayment) {
     showToast(
       setToastText,
       setShowToast,
-      "راجع مبالغ الدفع ❗"
+      "راجع مبالغ الدفع "
     );
     return;
   }
@@ -527,7 +545,7 @@ if (isSplitPayment) {
     showToast(
       setToastText,
       setShowToast,
-      "أدخل مبلغ دفع واحد على الأقل ❗"
+      "أدخل مبلغ دفع واحد على الأقل "
     );
     return;
   }
@@ -546,7 +564,7 @@ if (isSplitPayment) {
     showToast(
       setToastText,
       setShowToast,
-      "المبلغ المدفوع أقل من إجمالي الفاتورة ❗"
+      "المبلغ المدفوع أقل من إجمالي الفاتورة "
     );
     return;
   }
@@ -555,7 +573,7 @@ if (isSplitPayment) {
     showToast(
       setToastText,
       setShowToast,
-      "المبلغ المدفوع أكبر من إجمالي الفاتورة ❗"
+      "المبلغ المدفوع أكبر من إجمالي الفاتورة "
     );
     return;
   }
@@ -571,7 +589,7 @@ if (isSplitPayment) {
     showToast(
       setToastText,
       setShowToast,
-      "اختار طريقة الدفع ❗"
+      "اختار طريقة الدفع "
     );
     return;
   }
@@ -585,7 +603,7 @@ if (isSplitPayment) {
 }
 
 if (cart.length === 0) {
-  showToast(setToastText, setShowToast,"الكارت فاضي ❗");
+  showToast(setToastText, setShowToast,"الكارت فاضي ");
   return;
 }
 
@@ -594,24 +612,24 @@ if (
   selectedBranch === "all" ||
   selectedBranch === "__all_assigned__"
 ) {
-  showToast(setToastText, setShowToast,"اختار فرع الأول ❗");
+  showToast(setToastText, setShowToast,"اختار فرع الأول ");
   return;
 }
 
 if (!customerPhone?.trim()) {
-  showToast(setToastText, setShowToast,"ادخل رقم التليفون ❗");
+  showToast(setToastText, setShowToast,"ادخل رقم التليفون ");
   return;
 }
 
 if (!customerName?.trim()) {
-  showToast(setToastText, setShowToast,"ادخل اسم العميل ❗");
+  showToast(setToastText, setShowToast,"ادخل اسم العميل ");
   return;
 }
 if (!employeeId || !employeeName?.trim()) {
   showToast(
     setToastText,
     setShowToast,
-    "اختر الموظف ❗"
+    "اختر الموظف "
   );
   return;
 }
@@ -638,7 +656,7 @@ if (!employeeId || !employeeName?.trim()) {
   user
 });
 
-    showToast(setToastText, setShowToast, `Invoice: ${invoiceNumber} ✅`);
+    showToast(setToastText, setShowToast, `Invoice: ${invoiceNumber} `);
     playCheckoutSound?.();
     setCart([]);
     localStorage.removeItem("cart");
@@ -661,7 +679,7 @@ if (!employeeId || !employeeName?.trim()) {
 
   } catch (error) {
     console.error(error);
-    setToastText(error.message || "حصل خطأ ❌");
+    setToastText(error.message || "حصل خطأ ");
     setShowToast(true);
   }
 

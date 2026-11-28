@@ -1,15 +1,17 @@
 import {
-  createContext,
-  useContext,
   useMemo,
   useState,
 } from "react";
 
 import { usePurchaseCart } from "../../../store/usePurchaseCart";
+import usePurchaseBranch from "../hooks/usePurchaseBranch";
+import { useProducts } from "../../sales/hooks/useProducts";
 
-const PurchaseContext = createContext(null);
+import { PurchaseContext } from "./purchaseContext";
 
 export function PurchaseProvider({ children }) {
+  const { branchId } = usePurchaseBranch();
+  const { products, productsWithStock, loadingProducts } = useProducts(branchId);
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedCategory, setSelectedCategory] = useState("all");
 
@@ -45,6 +47,10 @@ export function PurchaseProvider({ children }) {
       searchQuery,
       setSearchQuery,
 
+      products,
+      productsWithStock,
+      loadingProducts,
+
       selectedCategory,
       setSelectedCategory,
 
@@ -73,6 +79,9 @@ export function PurchaseProvider({ children }) {
     }),
     [
       searchQuery,
+      products,
+      productsWithStock,
+      loadingProducts,
       selectedCategory,
       selectedProduct,
       popupOpen,
@@ -80,6 +89,7 @@ export function PurchaseProvider({ children }) {
       showCart,
 
       cartItems,
+      setCartItems,
       totalItems,
       totalQuantity,
 
@@ -95,16 +105,4 @@ export function PurchaseProvider({ children }) {
       {children}
     </PurchaseContext.Provider>
   );
-}
-
-export function usePurchaseContext() {
-  const context = useContext(PurchaseContext);
-
-  if (!context) {
-    throw new Error(
-      "usePurchaseContext must be used inside PurchaseProvider"
-    );
-  }
-
-  return context;
 }

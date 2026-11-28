@@ -5,35 +5,35 @@ import { db } from "../../../firebase";
 import { subscribeBranchScopedCollection } from "../../../constants/branches";
 
 export default function useReturns({ branchId, allBranches = false, user } = {}) {
-  const [returns, setReturns] = useState([]);
-  const [loadingReturns, setLoadingReturns] = useState(true);
-  const [returnsError, setReturnsError] = useState(null);
+  const scopeKey = `${user?.uid || ""}::${user?.role || ""}::${branchId || ""}::${allBranches ? "all" : "scoped"}`;
+  const hasValidScope = Boolean(user && branchId);
+  const [returnsState, setReturnsState] = useState({
+    scopeKey: "",
+    returns: [],
+    loading: true,
+    error: null,
+  });
+  const currentState = returnsState.scopeKey === scopeKey ? returnsState : null;
+  const returns = hasValidScope && currentState ? currentState.returns : [];
+  const loadingReturns = hasValidScope ? !currentState || currentState.loading : false;
+  const returnsError = currentState?.error || null;
 
   useEffect(() => {
-    setLoadingReturns(true);
-    setReturns([]);
-    setReturnsError(null);
-    if (!user || !branchId) {
-      setLoadingReturns(false);
-      return undefined;
-    }
+    if (!hasValidScope) return undefined;
 
     return subscribeBranchScopedCollection({
       collectionRef: collection(db, "returns"),
       user,
       selectedBranch: branchId,
       onData: (rows) => {
-        setReturns(rows);
-        setLoadingReturns(false);
+        setReturnsState({ scopeKey, returns: rows, loading: false, error: null });
       },
       onError: (error) => {
         console.error("Error loading returns:", error);
-        setReturnsError(error);
-        setReturns([]);
-        setLoadingReturns(false);
+        setReturnsState({ scopeKey, returns: [], loading: false, error });
       },
     });
-  }, [branchId, allBranches, user]);
+  }, [branchId, allBranches, hasValidScope, scopeKey, user]);
 
   return { returns, loadingReturns, returnsError };
 }

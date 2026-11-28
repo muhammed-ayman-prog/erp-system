@@ -20,7 +20,7 @@ function ActivityFeed({ data }) {
   top: 0,
 
   background:
-    "rgba(255,255,255,0.9)",
+    "color-mix(in srgb, var(--aps-surface) 90%, transparent)",
 
   backdropFilter:
     "blur(6px)",
@@ -30,7 +30,7 @@ function ActivityFeed({ data }) {
   paddingBottom: 10,
 
   borderBottom:
-    "1px solid #f3f4f6"
+    "1px solid var(--aps-surface-soft)"
 }}>
   {t("dashboard.recentActivity")}
 </h4>
@@ -40,7 +40,7 @@ function ActivityFeed({ data }) {
 
           textAlign: "center",
 
-          color: "#9ca3af",
+          color: "var(--aps-text-muted)",
 
           padding: "30px 0",
 
@@ -48,7 +48,7 @@ function ActivityFeed({ data }) {
 
         }}>
 
-          📭 {t("dashboard.noActivity")}
+           {t("dashboard.noActivity")}
 
         </div>
 
@@ -78,7 +78,7 @@ function ActivityFeed({ data }) {
             padding: "10px 6px",
 
             borderBottom:
-              "1px solid #f3f4f6",
+              "1px solid var(--aps-surface-soft)",
 
             fontSize: 14,
 
@@ -88,7 +88,7 @@ function ActivityFeed({ data }) {
 
             transition: "0.2s"
           }}
-        onMouseEnter={e => e.currentTarget.style.background = "#f3f4f6"}
+        onMouseEnter={e => e.currentTarget.style.background = "var(--aps-surface-soft)"}
         onMouseLeave={e => e.currentTarget.style.background = "transparent"}
         >
             <div>
@@ -98,25 +98,10 @@ function ActivityFeed({ data }) {
   gap: 5
 }}>
 
-  {
-
-    item.type === "sale"
-
-      ? "🟢"
-
-      : item.type ===
-        "partialReturn"
-
-      ? "🟠"
-
-      : item.type ===
-        "return"
-
-      ? "🔴"
-
-      : "⚪"
-
-  }
+  <span
+    className={`aps-activity-dot aps-activity-dot-${item.type === "sale" ? "sale" : item.type === "partialReturn" ? "partial-return" : item.type === "return" ? "return" : "other"}`}
+    aria-hidden="true"
+  />
 
   {
 
@@ -134,6 +119,9 @@ function ActivityFeed({ data }) {
 
       ? t("activity.return")
 
+      : item.type === "invoiceCancelled"
+        ? t("activity.invoiceCancelled")
+
       : ""
 
   }
@@ -142,7 +130,7 @@ function ActivityFeed({ data }) {
 
   fontSize: 12,
 
-  color: "#6b7280",
+  color: "var(--aps-brand-600)",
 
   marginTop: 2
 
@@ -151,7 +139,7 @@ function ActivityFeed({ data }) {
   {item.branch}
 
 </div>
-              <div style={{ fontSize: 11, color: "#888" }}>{time}</div>
+              <div style={{ fontSize: 11, color: "var(--aps-text-secondary)" }}>{time}</div>
             </div>
 
             <strong style={{
@@ -166,19 +154,18 @@ function ActivityFeed({ data }) {
 
                 item.type === "sale"
 
-                  ? "#16a34a"
+                  ? "var(--aps-success)"
 
                   : item.type ===
                     "partialReturn"
 
-                  ? "#f59e0b"
+                  ? "var(--aps-brand-500)"
 
-                  : "#dc2626"
+                  : "var(--aps-danger)"
 
             }}>
 
-              {(item.amount || 0)
-                .toLocaleString()}
+              {Number(item.amount || 0) < 0 ? "-" : ""}{Math.abs(Number(item.amount || 0)).toLocaleString()}
 
               {" "}{t("common.currency")}
 

@@ -1,61 +1,109 @@
+/**
+ * A Perfume Story — brand-led color system.
+ * Brand tones are sampled and tuned from the logo's deep amber-brown mark.
+ * Keep all UI color decisions here; CSS consumes the generated --aps-* tokens.
+ */
+export const brandPalette = {
+  50: "#FBF7F1",
+  100: "#F4E8DA",
+  200: "#E9D2BA",
+  300: "#D9B38F",
+  400: "#C88B5D",
+  500: "#B66B3C",
+  600: "#965026",
+  700: "#7A3609",
+  800: "#612B0C",
+  900: "#481F0A",
+  950: "#2E1608",
+};
+
+const semantic = {
+  success: "#16804A",
+  successSoft: "#ECFDF3",
+  successBorder: "#ABEFC6",
+  warning: "#A15C07",
+  warningSoft: "#FFFAEB",
+  warningBorder: "#F5D48C",
+  danger: "#B42318",
+  dangerSoft: "#FEF3F2",
+  dangerBorder: "#FECDCA",
+};
+
 export const colors = {
-  primary: "#2563eb",
-  primaryHover: "#1d4ed8",
+  brand: brandPalette[700],
+  brandAccent: brandPalette[500],
+  brandHighlight: "#D3A66D",
+  brandSoft: brandPalette[50],
+  brandBorder: brandPalette[200],
 
-  secondary: "#f1f5f9",
+  primary: brandPalette[700],
+  primaryHover: brandPalette[800],
+  primaryActive: brandPalette[900],
+  primarySoft: brandPalette[50],
+  primaryLight: brandPalette[100],
+  primaryBorder: brandPalette[200],
+  primaryRing: "rgba(122, 54, 9, 0.18)",
 
-  background: "#f8fafc",
+  // Neutral surfaces are intentionally restrained so the logo colors accent,
+  // rather than overwhelm, daily operational screens.
+  background: "#F7F5F1",
+  card: "#FFFFFF",
+  cardSoft: "#FCFAF6",
+  surfaceSoft: "#FCFAF6",
+  secondary: "#F2EEE8",
+  surfaceRaised: "#FFFFFF",
 
-  card: "#ffffff",
-  cardSoft: "#f9fafb",
+  text: "#202833",
+  textPrimary: "#202833",
+  textSecondary: "#5F6976",
+  muted: "#89929D",
 
-  text: "#1e293b",
-  textSecondary: "#64748b",
+  border: "#E9E4DA",
+  borderStrong: "#D7D1C7",
+  borderLight: "#F1EDE5",
+  cardBorder: "#E9E4DA",
+  divider: "#F1EDE5",
 
-  border: "#e2e8f0",
-  borderLight: "#e5e7eb",
+  ...semantic,
 
-  success: "#16a34a",
-  warning: "#f59e0b",
-  danger: "#dc2626",
+  info: brandPalette[600],
+  infoSoft: brandPalette[50],
+  infoBorder: brandPalette[200],
 
-  successSoft: "#dcfce7",
-  warningSoft: "#fef3c7",
-  dangerSoft: "#fee2e2",
+  // Compatibility aliases for older components. These deliberately resolve
+  // to brand/neutral colors rather than introducing another hue family.
+  purple: brandPalette[500],
+  purpleSoft: brandPalette[50],
+  purpleBorder: brandPalette[200],
+  gray: "#5F6976",
+  graySoft: "#F2EEE8",
 
-  info: "#0284c7",
-  infoSoft: "#e0f2fe",
+  white: "#FFFFFF",
+  black: "#171D25",
+  hover: "#FCFAF6",
+  active: brandPalette[50],
+  tableHeader: "#FAF7F1",
+  tableHover: "#FBF7F1",
+  inputHover: "#FEFCF8",
+  badgeBackground: "#F2EEE8",
 
-  purple: "#7e22ce",
-  purpleSoft: "#f3e8ff",
+  overlay: "rgba(23, 29, 37, 0.48)",
+  shadow: "0 24px 70px rgba(32, 40, 51, 0.16)",
 
-  gray: "#374151",
-  graySoft: "#f3f4f6",
+  // Legacy compatibility aliases now follow semantic success tones.
+  olive: semantic.success,
+  oliveSoft: semantic.successSoft,
 
-  muted: "#94a3b8",
+  chart: [
+    brandPalette[700],
+    brandPalette[500],
+    "#D3A66D",
+    "#64748B",
+    "#16804A",
+    "#A15C07",
+  ],
 
-  cardBorder: "#e5e7eb",
-
-  overlay: "rgba(0,0,0,.4)",
-  primaryLight: "#eff6ff",
-primaryBorder: "#bfdbfe",
-
-successBorder: "#86efac",
-warningBorder: "#fcd34d",
-dangerBorder: "#fca5a5",
-infoBorder: "#7dd3fc",
-purpleBorder: "#d8b4fe",
-
-hover: "#f8fafc",
-active: "#eef2ff",
-
-tableHeader: "#f8fafc",
-tableHover: "#f8fbff",
-
-inputHover: "#f8fafc",
-
-badgeBackground: "#f1f5f9",
-
-divider: "#edf2f7",
-  white: "#ffffff",
+  successText: "#12643A",
+  warningText: "#874A06",
+  dangerText: "#912018",
 };

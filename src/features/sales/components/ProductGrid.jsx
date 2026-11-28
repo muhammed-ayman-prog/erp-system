@@ -1,8 +1,5 @@
 import ProductCard from "./ProductCard";
-import {
-  memo,
-  useMemo
-} from "react";
+import { memo } from "react";
 
 function ProductGrid({
   productsWithStock,
@@ -11,6 +8,8 @@ function ProductGrid({
   t,
 }) {
   
+  const isRTL = t("dir") === "rtl";
+
   if (!productsWithStock.length) {
 
   return (
@@ -25,10 +24,6 @@ function ProductGrid({
     </div>
   );
 }
-const isRTL = useMemo(
-  () => t("dir") === "rtl",
-  [t]
-);
   return (
     
     <div className="products-grid">

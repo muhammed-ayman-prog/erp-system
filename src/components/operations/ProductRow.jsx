@@ -46,7 +46,7 @@ export default function ProductRow({
           "translateY(-2px)";
 
         e.currentTarget.style.boxShadow =
-          "0 10px 24px rgba(15,23,42,.08)";
+          "0 10px 24px color-mix(in srgb, var(--aps-brand-800) 8%, transparent)";
       }}
       onMouseLeave={(e) => {
         e.currentTarget.style.transform =
@@ -138,7 +138,7 @@ export default function ProductRow({
             });
           }}
         >
-          ✏️ {t("common.edit")}
+           {t("common.edit")}
         </AppButton>
 
         {/* History */}
@@ -149,7 +149,7 @@ export default function ProductRow({
             openProductHistory(product)
           }
         >
-          🕘 {t("common.history")}
+           {t("common.history")}
         </AppButton>
 
         {/* Archive */}
@@ -160,7 +160,7 @@ export default function ProductRow({
             handleArchiveProduct(product)
           }
         >
-          📦 {t("common.archive")}
+           {t("common.archive")}
         </AppButton>
       </Flex>
     </AppCard>

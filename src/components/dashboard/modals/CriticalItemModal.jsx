@@ -1,3 +1,4 @@
+import { X } from "lucide-react";
 import { useTranslate } from "../../../useTranslate";
 export default function
 CriticalItemModal({
@@ -18,7 +19,7 @@ CriticalItemModal({
     style={{
       position: "fixed",
       inset: 0,
-      background: "rgba(0,0,0,0.4)",
+      background: "color-mix(in srgb, var(--aps-text) 40%, transparent)",
       display: "flex",
       alignItems: "center",
       justifyContent: "center",
@@ -28,7 +29,7 @@ CriticalItemModal({
 
         <div onClick={(e) => e.stopPropagation()}
          style={{
-          background: "#fff",
+          background: "var(--aps-surface)",
           borderRadius: 16,
           padding: 20,
           width: 400,
@@ -50,17 +51,12 @@ CriticalItemModal({
             </h3>
 
             <button
-              onClick={() =>
-                setSelectedCriticalItem(null)
-              }
-              style={{
-                border: "none",
-                background: "transparent",
-                cursor: "pointer",
-                fontSize: 18
-              }}
+              type="button"
+              className="aps-icon-button"
+              aria-label="Close"
+              onClick={() => setSelectedCriticalItem(null)}
             >
-              ✖
+              <X size={18} />
             </button>
           </div>
 
@@ -74,7 +70,7 @@ CriticalItemModal({
                   display: "flex",
                   justifyContent: "space-between",
                   padding: "10px 0",
-                  borderBottom: "1px solid #eee"
+                  borderBottom: "1px solid var(--aps-surface-soft)"
                 }}
               >
                 <span>{b.branch}</span>
@@ -82,8 +78,8 @@ CriticalItemModal({
                 <strong style={{
                   color:
                     b.qty <= 0
-                      ? "#dc2626"
-                      : "#f59e0b"
+                      ? "var(--aps-danger)"
+                      : "var(--aps-brand-500)"
                 }}>
                   {b.qty}
                 </strong>

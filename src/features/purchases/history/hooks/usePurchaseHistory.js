@@ -7,27 +7,32 @@ import usePurchaseCatalog from "./usePurchaseCatalog";
 import { useAuth } from "../../../../store/useAuth";
 import { subscribeBranchScopedCollection } from "../../../../constants/branches";
 
+const EMPTY_PURCHASES = Object.freeze([]);
+
 export default function usePurchaseHistory() {
   const { branchId, isOwner } = usePurchaseBranch();
   const { user } = useAuth();
   const { productsMap } = usePurchaseCatalog();
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
-  const [purchases, setPurchases] = useState([]);
+  const scopeKey = `${user?.uid || ""}::${user?.role || ""}::${branchId || ""}::${isOwner ? "owner" : "branch"}`;
+  const hasValidScope = Boolean(user && branchId && (isOwner || branchId !== "all"));
+  const [historyState, setHistoryState] = useState({
+    scopeKey: "",
+    purchases: [],
+    loading: true,
+    error: null,
+  });
+  const currentState = historyState.scopeKey === scopeKey ? historyState : null;
+  const purchases = hasValidScope && currentState ? currentState.purchases : EMPTY_PURCHASES;
+  const loading = hasValidScope ? !currentState || currentState.loading : false;
+  const error = currentState?.error || null;
+
   const [search, setSearch] = useState("");
   const [fromDate, setFromDate] = useState("");
   const [toDate, setToDate] = useState("");
   const [openId, setOpenId] = useState(null);
 
   useEffect(() => {
-    setLoading(true);
-    setError(null);
-    setPurchases([]);
-
-    if (!branchId || (!isOwner && branchId === "all")) {
-      setLoading(false);
-      return undefined;
-    }
+    if (!hasValidScope) return undefined;
 
     return subscribeBranchScopedCollection({
       collectionRef: collection(db, "purchases"),
@@ -35,17 +40,14 @@ export default function usePurchaseHistory() {
       selectedBranch: branchId,
       orderByField: "createdAt",
       onData: (rows) => {
-        setPurchases(rows);
-        setLoading(false);
+        setHistoryState({ scopeKey, purchases: rows, loading: false, error: null });
       },
       onError: (loadError) => {
         console.error("Failed to load purchase history", loadError);
-        setError(loadError);
-        setPurchases([]);
-        setLoading(false);
+        setHistoryState({ scopeKey, purchases: [], loading: false, error: loadError });
       },
     });
-  }, [branchId, isOwner, user]);
+  }, [branchId, hasValidScope, scopeKey, user]);
 
   const filteredPurchases = useMemo(() => {
     const searchText = search.toLowerCase().trim();

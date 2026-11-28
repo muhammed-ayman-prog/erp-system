@@ -63,7 +63,7 @@ const [open, setOpen] =
 
           top: 0,
 
-          background: "rgba(255,255,255,0.9)",
+          background: "color-mix(in srgb, var(--aps-surface) 90%, transparent)",
           backdropFilter: "blur(6px)",
 
           zIndex: 10,
@@ -71,11 +71,11 @@ const [open, setOpen] =
           paddingBottom: 10,
 
           borderBottom:
-            "1px solid #f3f4f6"
+            "1px solid var(--aps-surface-soft)"
         }}
       >
         <span>
-          💤 {t("dashboard.deadStock")}
+           {t("dashboard.deadStock")}
         </span>
 
         <span>
@@ -91,7 +91,7 @@ const [open, setOpen] =
           style={{
             padding: "10px 0",
             borderBottom:
-              "1px solid #eee"
+              "1px solid var(--aps-surface-soft)"
           }}
         >
 
@@ -108,7 +108,7 @@ const [open, setOpen] =
             </strong>
 
             <span style={{
-              color: "#dc2626",
+              color: "var(--aps-danger)",
               fontWeight: "600"
             }}>
               {item.days === "Never"
@@ -120,7 +120,7 @@ const [open, setOpen] =
 
           <div style={{
             fontSize: 12,
-            color: "#6b7280",
+            color: "var(--aps-brand-600)",
             marginTop: 4
           }}>
             {t("common.qty")}:

@@ -15,7 +15,7 @@ from "../constants/popupStyles";
 import { useMemo } from "react";
 import {
   useSalesContext
-} from "../context/SalesContext";
+} from "../context/useSalesContext";
 export default function ProductPopup({
   selectedProduct,
   setSubTab,
@@ -129,7 +129,7 @@ const getContainerButtonStyle = (
 
   color:
     containerType === type
-      ? "#fff"
+      ? "var(--aps-surface)"
       : theme.colors.text,
 
   transform:
@@ -371,7 +371,7 @@ if (!popupState.showPopup) return null;
   t={t}
 />
 
-{/* 🔥 هنا تحط input الزيت */}
+{/*  هنا تحط input الزيت */}
 {needsOil && (
   <>
     {/* الزيت الأول */}
@@ -475,8 +475,8 @@ if (!popupState.showPopup) return null;
               }}
               style={{
                 border: "none",
-                background: "#fee2e2",
-                color: "#dc2626",
+                background: "var(--aps-surface-soft)",
+                color: "var(--aps-danger)",
                 padding: "7px 10px",
                 borderRadius: "8px",
                 cursor: "pointer"

@@ -36,7 +36,7 @@ export default function CartHeader({
           `1px solid ${theme.colors.border}`,
 
         boxShadow:
-          "0 4px 14px rgba(15,23,42,.06)",
+          "0 4px 14px color-mix(in srgb, var(--aps-brand-800) 6%, transparent)",
 
         position:
           "sticky",
@@ -169,13 +169,13 @@ export default function CartHeader({
                 borderRadius:12,
 
                 border:
-                  "1px solid #fecaca",
+                  "1px solid var(--aps-danger-soft)",
 
                 background:
-                  "#fff",
+                  "var(--aps-surface)",
 
                 color:
-                  "#ef4444",
+                  "var(--aps-danger)",
 
                 display:"flex",
 

@@ -38,9 +38,9 @@ export default function HistoryFilters({
   return (
     <div
       style={{
-        background:"#fff",
+        background:"var(--aps-surface)",
 
-        border:"1px solid #E5E7EB",
+        border:"1px solid var(--aps-bg)",
 
         borderRadius:16,
 
@@ -65,7 +65,7 @@ export default function HistoryFilters({
 
           gap:10,
 
-          border:"1px solid #E5E7EB",
+          border:"1px solid var(--aps-bg)",
 
           borderRadius:12,
 
@@ -77,7 +77,7 @@ export default function HistoryFilters({
 
         <Search
           size={18}
-          color="#64748B"
+          color="var(--aps-brand-600)"
         />
 
 
@@ -145,7 +145,7 @@ export default function HistoryFilters({
 
               fontWeight:600,
 
-              color:"#64748B",
+              color:"var(--aps-brand-600)",
             }}
           >
             {t("common.from")}
@@ -161,7 +161,7 @@ export default function HistoryFilters({
 
               gap:8,
 
-              border:"1px solid #E5E7EB",
+              border:"1px solid var(--aps-bg)",
 
               borderRadius:12,
 
@@ -173,7 +173,7 @@ export default function HistoryFilters({
 
             <CalendarRange
               size={17}
-              color="#64748B"
+              color="var(--aps-brand-600)"
               style={{
                 cursor:"pointer",
               }}
@@ -239,7 +239,7 @@ export default function HistoryFilters({
 
               fontWeight:600,
 
-              color:"#64748B",
+              color:"var(--aps-brand-600)",
             }}
           >
             {t("common.to")}
@@ -255,7 +255,7 @@ export default function HistoryFilters({
 
               gap:8,
 
-              border:"1px solid #E5E7EB",
+              border:"1px solid var(--aps-bg)",
 
               borderRadius:12,
 
@@ -267,7 +267,7 @@ export default function HistoryFilters({
 
             <CalendarRange
               size={17}
-              color="#64748B"
+              color="var(--aps-brand-600)"
               style={{
                 cursor:"pointer",
               }}

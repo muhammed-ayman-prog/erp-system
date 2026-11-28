@@ -248,7 +248,7 @@ export default function RefundModal(props) {
             style={{
               position: "fixed",
               inset: 0,
-              background: "rgba(0,0,0,0.5)",
+              background: "color-mix(in srgb, var(--aps-text) 50%, transparent)",
               display: "flex",
               justifyContent: "center",
               alignItems: "center",
@@ -257,7 +257,7 @@ export default function RefundModal(props) {
           >
             <div
               style={{
-                background: "#fff",
+                background: "var(--aps-surface)",
                 padding: "20px",
                 borderRadius: "12px",
                 width: "100%",
@@ -320,7 +320,7 @@ export default function RefundModal(props) {
                       </span>
 
                       {remaining === 0 && (
-                        <span style={{ color: "red", marginLeft: "6px" }}>
+                        <span style={{ color: "var(--aps-danger)", marginLeft: "6px" }}>
                           {t("invoices.refunded")}
                         </span>
                       )}
@@ -372,7 +372,7 @@ export default function RefundModal(props) {
                     <div
                       style={{
                         fontSize: "11px",
-                        color: "#888",
+                        color: "var(--aps-text-secondary)",
                         marginTop: "4px",
                       }}
                     >
@@ -391,7 +391,7 @@ export default function RefundModal(props) {
                   padding: "13px 14px",
                   borderRadius: "12px",
                   border: `1px solid ${theme.colors.border}`,
-                  background: theme.colors.cardSoft || "#f8fafc",
+                  background: theme.colors.cardSoft || "var(--aps-surface)",
                 }}
               >
                 <div
@@ -436,7 +436,7 @@ export default function RefundModal(props) {
                   <span>
                     {lang === "ar" ? "نصيب المرتجع من الخصم" : "Allocated invoice discount"}
                   </span>
-                  <strong style={{ color: "#dc2626", whiteSpace: "nowrap" }}>
+                  <strong style={{ color: "var(--aps-danger)", whiteSpace: "nowrap" }}>
                     - {formatMoney(refundPreview.discountShare)} {currencyLabel}
                   </strong>
                 </div>
@@ -457,7 +457,7 @@ export default function RefundModal(props) {
                   <strong
                     style={{
                       fontSize: "20px",
-                      color: "#16a34a",
+                      color: "var(--aps-success)",
                       whiteSpace: "nowrap",
                     }}
                   >
@@ -486,7 +486,7 @@ export default function RefundModal(props) {
                     padding: "10px 12px",
                     borderRadius: "10px",
                     border: `1px solid ${theme.colors.border}`,
-                    background: "#fff",
+                    background: "var(--aps-surface)",
                     outline: "none",
                     fontSize: "14px",
                   }}
@@ -513,7 +513,7 @@ export default function RefundModal(props) {
                   borderRadius: "10px",
                   border: "none",
                   background: theme.colors.primary,
-                  color: "#fff",
+                  color: "var(--aps-surface)",
                   fontWeight: "600",
                   cursor: loading ? "not-allowed" : "pointer",
                   opacity: loading || !hasValidRefund ? 0.6 : 1,

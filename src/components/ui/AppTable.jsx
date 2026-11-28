@@ -1,5 +1,6 @@
 import { theme } from "../../theme";
 import AppCard from "./AppCard";
+import AppSkeleton from "./AppSkeleton";
 
 export default function AppTable({
   columns = [],
@@ -27,8 +28,8 @@ export default function AppTable({
 
   if (loading) {
     return (
-      <AppCard>
-        Loading...
+      <AppCard padding="md">
+        <AppSkeleton variant="table" rows={5} />
       </AppCard>
     );
   }
@@ -36,8 +37,10 @@ export default function AppTable({
   return (
     <AppCard
       padding={0}
+      className="aps-table-scroll"
       style={{
         overflowX: "auto",
+        maxWidth: "100%",
       }}
     >
       <table

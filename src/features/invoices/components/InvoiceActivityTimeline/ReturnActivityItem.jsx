@@ -3,7 +3,6 @@ import AppBadge from "../../../../components/ui/AppBadge";
 export default function ReturnActivityItem({
   item,
   theme,
-  t,
 }) {
   const isOil =
     (item.container || item.containerType || "")

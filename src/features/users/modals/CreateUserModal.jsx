@@ -1,3 +1,4 @@
+import EmployeeAssignmentFields from "../components/EmployeeAssignmentFields";
 import AppModal
 from "../../../components/ui/AppModal";
 
@@ -25,7 +26,7 @@ export default function CreateUserModal({
           marginBottom: "10px",
         }}
       >
-        {t("users.addUser")} 👤
+        {t("users.addUser")}
       </h3>
 
       <div
@@ -39,7 +40,7 @@ export default function CreateUserModal({
           style={{
             padding: "10px 12px",
             borderRadius: "10px",
-            border: "1px solid #ddd",
+            border: "1px solid var(--aps-bg)",
             fontSize: "14px",
             width: "100%",
           }}
@@ -56,7 +57,7 @@ export default function CreateUserModal({
           style={{
             padding: "10px 12px",
             borderRadius: "10px",
-            border: "1px solid #ddd",
+            border: "1px solid var(--aps-bg)",
             fontSize: "14px",
             width: "100%",
           }}
@@ -74,7 +75,7 @@ export default function CreateUserModal({
           style={{
             padding: "10px 12px",
             borderRadius: "10px",
-            border: "1px solid #ddd",
+            border: "1px solid var(--aps-bg)",
             fontSize: "14px",
             width: "100%",
           }}
@@ -91,7 +92,7 @@ export default function CreateUserModal({
           style={{
             padding: "10px",
             borderRadius: "10px",
-            border: "1px solid #ddd",
+            border: "1px solid var(--aps-bg)",
             width: "100%",
           }}
           value={newUser.role}
@@ -99,6 +100,7 @@ export default function CreateUserModal({
             setNewUser({
               ...newUser,
               role: e.target.value,
+              employeeAssignments: e.target.value === "sales" ? (newUser.employeeAssignments || []) : [],
             })
           }
         >
@@ -146,7 +148,6 @@ export default function CreateUserModal({
                 display: "grid",
                 gridTemplateColumns:
                   "repeat(auto-fit, minmax(140px, 1fr))",
-                gap: "10px",
                 gap: "6px",
 
                 maxHeight:
@@ -157,7 +158,7 @@ export default function CreateUserModal({
                 overflowY: "auto",
 
                 border:
-                  "1px solid #ddd",
+                  "1px solid var(--aps-bg)",
 
                 borderRadius: "10px",
 
@@ -192,7 +193,7 @@ export default function CreateUserModal({
                         "10px",
 
                       background:
-                        "#f9f9fb",
+                        "var(--aps-surface)",
 
                       cursor:
                         "pointer",
@@ -222,13 +223,8 @@ export default function CreateUserModal({
                             ...newUser,
 
                             branchIds:
-                              newUser.branchIds.filter(
-                                (
-                                  id
-                                ) =>
-                                  id !==
-                                  branch.id
-                              ),
+                              newUser.branchIds.filter((id) => id !== branch.id),
+                            employeeAssignments: (newUser.employeeAssignments || []).filter((entry) => entry.branchId !== branch.id),
                           });
                         }
                       }}
@@ -252,6 +248,15 @@ export default function CreateUserModal({
             </div>
           </div>
         )}
+
+        <EmployeeAssignmentFields
+          role={newUser.role}
+          branchIds={newUser.branchIds}
+          branches={branches}
+          employeeAssignments={newUser.employeeAssignments || []}
+          isRTL={isRTL}
+          onChange={(employeeAssignments) => setNewUser({ ...newUser, employeeAssignments })}
+        />
 
         <AppButton
           onClick={

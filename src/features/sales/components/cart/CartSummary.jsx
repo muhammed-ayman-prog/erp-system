@@ -1,10 +1,11 @@
 import {
   useCartContext
-} from "../../context/CartContext";
+} from "../../context/useCartContext";
 
 import {
   useSalesContext
-} from "../../context/SalesContext";
+} from "../../context/useSalesContext";
+import { useAuth } from "../../../../store/useAuth";
 
 export default function CartSummary() {
   const {
@@ -22,6 +23,8 @@ const {
   discount,
   setDiscount
 } = checkoutState;
+const { user } = useAuth();
+const canApplyDiscount = user?.role === "owner";
 
   return (
     <div className="cart-footer">
@@ -32,7 +35,7 @@ const {
         justifyContent: "space-between",
         marginBottom: "6px"
       }}>
-        <span style={{ color: "#666" }}>
+        <span style={{ color: "var(--aps-text-secondary)" }}>
           {t("cart.subtotal")}
         </span>
 
@@ -42,13 +45,13 @@ const {
       </div>
 
       {/* Discount */}
-      {discount > 0 && (
+      {canApplyDiscount && discount > 0 && (
         <div style={{
           display: "flex",
           justifyContent: "space-between",
           marginBottom: "8px"
         }}>
-          <span style={{ color: "#666" }}>
+          <span style={{ color: "var(--aps-text-secondary)" }}>
             {t("cart.discount")}
           </span>
 
@@ -61,28 +64,32 @@ const {
       {/* Divider */}
       <div style={{
         height: "1px",
-        background: "#eee",
+        background: "var(--aps-surface-soft)",
         margin: "8px 0"
       }} />
 
-      {/* Discount Input */}
-      <input
-        type="number"
-        placeholder={t("cart.discount")}
-        value={discount === 0 ? "" : discount}
-        onChange={(e) =>
-          setDiscount(
-            Math.max(0, Number(e.target.value))
-          )
-        }
-        style={{
-          width: "100%",
-          padding: "10px",
-          marginBottom: "10px",
-          borderRadius: "10px",
-          border: `1px solid ${theme.colors.border}`
-        }}
-      />
+      {/* Invoice discounts are reserved for Owner and also validated by the server. */}
+      {canApplyDiscount && (
+        <input
+          type="number"
+          min="0"
+          max={subtotal}
+          step="0.01"
+          placeholder={t("cart.discount")}
+          value={discount === 0 ? "" : discount}
+          onChange={(e) => {
+            const parsed = Number(e.target.value);
+            setDiscount(Math.min(subtotal, Math.max(0, Number.isFinite(parsed) ? parsed : 0)));
+          }}
+          style={{
+            width: "100%",
+            padding: "10px",
+            marginBottom: "10px",
+            borderRadius: "10px",
+            border: `1px solid ${theme.colors.border}`
+          }}
+        />
+      )}
 
       {/* Total */}
       <div style={{
@@ -100,7 +107,7 @@ const {
         <span style={{
           fontWeight: "700",
           fontSize: "18px",
-          color: "#16a34a"
+          color: "var(--aps-success)"
         }}>
           {total} EGP
         </span>

@@ -1,3 +1,4 @@
+import { BarChart3 } from "lucide-react";
 function DashboardEmptyState({
   t
 }) {
@@ -10,22 +11,25 @@ function DashboardEmptyState({
 
       textAlign: "center",
 
-      color: "#6b7280",
+      color: "var(--aps-brand-600)",
 
-      background: "#fff",
+      background: "var(--aps-surface)",
 
       borderRadius: 16,
 
       marginBottom: 15,
 
-      border: "1px dashed #e5e7eb"
+      border: "1px dashed var(--aps-bg)"
 
     }}>
 
       <div style={{
-        fontSize: 22
+        display: "flex",
+        justifyContent: "center",
+        marginBottom: 10,
+        color: "var(--aps-brand-500)",
       }}>
-        📭
+        <BarChart3 size={25} strokeWidth={1.7} aria-hidden="true" />
       </div>
 
       <div>

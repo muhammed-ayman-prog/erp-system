@@ -38,8 +38,8 @@ export default function UsersFilters({
           flex: "1 1 160px",
           padding: "12px",
           borderRadius: "12px",
-          border: "1px solid #ddd",
-          background: "#fff",
+          border: "1px solid var(--aps-bg)",
+          background: "var(--aps-surface)",
         }}
       >
         <option value="all">

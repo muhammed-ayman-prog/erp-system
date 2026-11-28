@@ -1,3 +1,4 @@
+import { isInvoiceCancellationRecord, isCancelledInvoice } from "../utils/invoiceCancellation";
 import {
   useLayoutEffect,
   useState
@@ -88,6 +89,7 @@ const effectiveBranch = getEffectiveBranchId(user, selectedBranch);
 
       try {
         const salesDocs = snapshot.docs;
+        const activeSalesDocs = salesDocs.filter((document) => !isCancelledInvoice(document.data()));
         const returnsRows = await getBranchScopedCollection({
           collectionRef: collection(db, "returns"), user, selectedBranch: effectiveBranch,
         });
@@ -104,20 +106,22 @@ const effectiveBranch = getEffectiveBranchId(user, selectedBranch);
         let invoices = 0;
         const salesActivity = salesDocs.map((document) => {
           const sale = document.data();
+          const cancelled = isCancelledInvoice(sale);
           return {
-            type: "sale",
-            amount: sale.total || 0,
+            type: cancelled ? "invoiceCancelled" : "sale",
+            amount: cancelled ? -Math.abs(Number(sale.total || 0)) : Number(sale.total || 0),
             branch:
               sale.branchName &&
               sale.branchName !== "Unknown" &&
               sale.branchName.length > 5
                 ? sale.branchName
                 : dynamicBranchNames[sale.branchId]?.name || "Unknown",
-            date: sale.createdAt || null,
+            date: cancelled ? (sale.cancelledAt || sale.createdAt || null) : (sale.createdAt || null),
           };
         });
-        const returnsActivity = returnsRows.map((item) => {
-          return {
+        const returnsActivity = returnsRows
+          .filter((item) => !isInvoiceCancellationRecord(item))
+          .map((item) => ({
             type: item.returnType === "partial" ? "partialReturn" : "return",
             amount: item.totalRefund || 0,
             branch:
@@ -127,8 +131,7 @@ const effectiveBranch = getEffectiveBranchId(user, selectedBranch);
                 ? item.branchName
                 : dynamicBranchNames[item.branchId]?.name || "Unknown",
             date: item.createdAt || null,
-          };
-        });
+          }));
         const latestActivity = [...salesActivity, ...returnsActivity]
           .sort(
             (a, b) =>
@@ -143,7 +146,7 @@ const effectiveBranch = getEffectiveBranchId(user, selectedBranch);
         const dailyMap = {};
         const branchMap = {};
 
-        salesDocs.forEach((document) => {
+        activeSalesDocs.forEach((document) => {
           const sale = document.data();
           const date = new Date(
             sale.createdAt?.seconds * 1000 || Date.now()
@@ -182,8 +185,8 @@ const effectiveBranch = getEffectiveBranchId(user, selectedBranch);
           bestPercent = (best.total / totalSales) * 100;
         }
 
-        const topProducts = calculateTopProducts(salesDocs, range);
-        const topOils = calculateTopOils(salesDocs, range);
+        const topProducts = calculateTopProducts(activeSalesDocs, range);
+        const topOils = calculateTopOils(activeSalesDocs, range);
         salesByBranch.sort((a, b) => b.total - a.total);
 
         const { criticalStock, low, out } = await calculateCriticalStock(
@@ -194,14 +197,14 @@ const effectiveBranch = getEffectiveBranchId(user, selectedBranch);
         if (!active) return;
 
         const deadStockData = calculateDeadStock(
-          salesDocs,
+          activeSalesDocs,
           inventoryRows.map((row) => ({ id: row.id, data: () => row })),
           productsSnapshot.docs,
           user.role === "owner" && effectiveBranch === "all"
             ? null
             : effectiveBranch === ALL_ASSIGNED_BRANCHES ? null : effectiveBranch
         );
-        const fastMovingData = calculateFastMoving(salesDocs);
+        const fastMovingData = calculateFastMoving(activeSalesDocs);
 
         if (!active) return;
         setDeadStock(deadStockData);

@@ -3,58 +3,43 @@ export default function ProductsHeader({
   subTab,
   visibleProducts,
   theme,
-  t
+  t,
+  tt,
+  search = "",
+  customCategories = [],
 }) {
+  const customKey = String(mainTab || "").startsWith("custom:")
+    ? String(mainTab).slice("custom:".length)
+    : "";
+  const customCategory = customCategories.find(
+    (category) => category.key === customKey
+  );
+
+  let title = "";
+  if (search.trim()) {
+    title = tt("نتائج البحث الشامل", "Global search results");
+  } else if (customCategory) {
+    title = customCategory.name;
+  } else if (mainTab === "french") {
+    title = t("products.french");
+  } else if (mainTab === "oriental") {
+    title = `${t("products.oriental")} ${subTab?.toUpperCase() || ""}`;
+  } else if (mainTab === "body") {
+    title = `${t("products.body")} ${subTab || ""}`;
+  } else if (mainTab === "original") {
+    title = t("products.original");
+  }
+
+  const availableCount = visibleProducts.filter(
+    (product) => Number(product.quantity || 0) > 0
+  ).length;
 
   return (
-    <div style={{
-      display: "flex",
-      justifyContent: "space-between",
-      alignItems: "center",
-      marginBottom: "14px"
-    }}>
-
-      <div>
-
-        <div style={{
-          fontSize: "18px",
-          fontWeight: "700"
-        }}>
-
-          {mainTab === "french" &&
-            t("products.french")}
-
-          {mainTab === "oriental" &&
-            `${t("products.oriental")} ${subTab?.toUpperCase() || ""} 🌿`
-          }
-
-          {mainTab === "body" &&
-            `${t("products.body")} ${subTab || ""} ✨`
-          }
-
-          {mainTab === "original" &&
-            t("products.original")}
-
-        </div>
-
-        <div style={{
-          fontSize: "12px",
-          color: theme.colors.textSecondary,
-          marginTop: "3px"
-        }}>
-
-          {
-            visibleProducts.filter(
-              p => p.quantity > 0
-            ).length
-          }{" "}
-
-          {t("inventory.productsAvailable")}
-
-        </div>
-
+    <div className="products-header">
+      <div className="products-header__title">{title}</div>
+      <div className="products-header__meta" style={{ color: theme.colors.textSecondary }}>
+        {availableCount} {t("inventory.productsAvailable")}
       </div>
-
     </div>
   );
 }

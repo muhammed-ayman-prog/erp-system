@@ -1,3 +1,5 @@
+import { Search } from "lucide-react";
+
 export default function SalesSearch({
   lang,
   search,
@@ -25,11 +27,12 @@ export default function SalesSearch({
 
         opacity: 0.5,
 
-        fontSize: "15px",
-
-        pointerEvents: "none"
+        pointerEvents: "none",
+        display: "flex",
+        alignItems: "center",
+        color: theme.colors.textSecondary,
       }}>
-        🔍
+        <Search size={17} />
       </span>
 
       <input

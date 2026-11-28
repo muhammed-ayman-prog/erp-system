@@ -1,3 +1,4 @@
+import { BarChart3 } from "lucide-react";
 import {
 
   LineChart,
@@ -67,7 +68,7 @@ function DashboardCharts({
       top: 0,
 
       background:
-        "rgba(255,255,255,0.9)",
+        "color-mix(in srgb, var(--aps-surface) 90%, transparent)",
 
       backdropFilter:
         "blur(6px)",
@@ -77,7 +78,7 @@ function DashboardCharts({
       paddingBottom: 10,
 
       borderBottom:
-        "1px solid #f3f4f6"
+        "1px solid var(--aps-surface-soft)"
 
     }}>
 
@@ -91,12 +92,14 @@ function DashboardCharts({
 
     <div style={{
       textAlign: "center",
-      color: "#6b7280",
-      padding: 20
+      color: "var(--aps-text-muted)",
+      padding: 20,
+      display: "grid",
+      justifyItems: "center",
+      gap: 8,
     }}>
-
-      📊 {t("dashboard.noBranchData")}
-
+      <BarChart3 size={22} strokeWidth={1.7} aria-hidden="true" />
+      {t("dashboard.noBranchData")}
     </div>
 
   ) : (
@@ -148,7 +151,7 @@ function DashboardCharts({
 
               onMouseEnter={e =>
                 e.currentTarget.style.background =
-                  "#f9fafb"
+                  "var(--aps-surface)"
               }
 
               onMouseLeave={e =>
@@ -174,26 +177,27 @@ function DashboardCharts({
                 <span style={{
                   display: "flex",
                   alignItems: "center",
-                  gap: 6
+                  gap: 9,
+                  minWidth: 0,
                 }}>
-
-                  {
-
-                    index === 0
-                      ? "🥇"
-
-                      : index === 1
-                      ? "🥈"
-
-                      : index === 2
-                      ? "🥉"
-
-                      : "🏪"
-
-                  }
-
-                  {branch.name}
-
+                  <span
+                    aria-label={`Rank ${index + 1}`}
+                    style={{
+                      display: "inline-grid",
+                      placeItems: "center",
+                      width: 24,
+                      height: 24,
+                      borderRadius: 8,
+                      flex: "0 0 24px",
+                      background: index === 0 ? "var(--aps-brand-100)" : "var(--aps-surface-soft)",
+                      color: index === 0 ? "var(--aps-brand-800)" : "var(--aps-text-secondary)",
+                      fontSize: 11,
+                      fontWeight: 800,
+                    }}
+                  >
+                    {index + 1}
+                  </span>
+                  <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{branch.name}</span>
                 </span>
 
                 <strong style={{
@@ -205,8 +209,8 @@ function DashboardCharts({
                   color:
 
                     index === 0
-                      ? "#16a34a"
-                      : "#374151"
+                      ? "var(--aps-success)"
+                      : "var(--aps-brand-800)"
 
                 }}>
 
@@ -224,7 +228,7 @@ function DashboardCharts({
                 height: 8,
 
                 background:
-                  "#e5e7eb",
+                  "var(--aps-bg)",
 
                 borderRadius: 999,
 
@@ -241,8 +245,8 @@ function DashboardCharts({
                   background:
 
                     index === 0
-                      ? "#22c55e"
-                      : "#3b82f6"
+                      ? "var(--aps-success)"
+                      : "var(--aps-brand-600)"
 
                 }} />
 
@@ -270,11 +274,11 @@ function DashboardCharts({
 
             <div style={{
               textAlign: "center",
-              color: "#6b7280",
+              color: "var(--aps-brand-600)",
               padding: 20
             }}>
 
-              📊 {t("common.noData")}
+               {t("common.noData")}
 
             </div>
 
@@ -307,7 +311,7 @@ function DashboardCharts({
           padding: "10px 0",
 
           borderBottom:
-            "1px solid #eee",
+            "1px solid var(--aps-surface-soft)",
 
           borderRadius: 8,
 
@@ -318,7 +322,7 @@ function DashboardCharts({
 
         onMouseEnter={e =>
           e.currentTarget.style.background =
-            "#f9fafb"
+            "var(--aps-surface)"
         }
 
         onMouseLeave={e =>
@@ -337,7 +341,7 @@ function DashboardCharts({
 
                   whiteSpace: "nowrap",
 
-                  color: "#16a34a"
+                  color: "var(--aps-success)"
 
                 }}>
 

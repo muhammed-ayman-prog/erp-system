@@ -6,7 +6,7 @@ import {
   Split,
 } from "lucide-react";
 
-import { useSalesContext } from "../../context/SalesContext";
+import { useSalesContext } from "../../context/useSalesContext";
 
 export default function PaymentMethods() {
   const { theme, t, checkoutState } = useSalesContext();
@@ -28,19 +28,19 @@ export default function PaymentMethods() {
       key: "cash",
       label: t("payment.cash"),
       icon: <Banknote size={18} />,
-      color: "#22c55e",
+      color: "var(--aps-success)",
     },
     {
       key: "visa",
       label: t("payment.visa"),
       icon: <CreditCard size={18} />,
-      color: "#b8962e",
+      color: "var(--aps-brand-500)",
     },
     {
       key: "instapay",
       label: t("payment.instapay"),
       icon: <Wallet size={18} />,
-      color: "#8b5cf6",
+      color: "var(--aps-brand-600)",
     },
   ];
 
@@ -132,7 +132,7 @@ export default function PaymentMethods() {
               ? theme.colors.primary
               : theme.colors.secondary,
             color: !isSplitPayment
-              ? "#fff"
+              ? "var(--aps-surface)"
               : theme.colors.text,
             cursor: "pointer",
             fontWeight: 600,
@@ -156,7 +156,7 @@ export default function PaymentMethods() {
               ? theme.colors.primary
               : theme.colors.secondary,
             color: isSplitPayment
-              ? "#fff"
+              ? "var(--aps-surface)"
               : theme.colors.text,
             cursor: "pointer",
             fontWeight: 600,
@@ -196,8 +196,8 @@ export default function PaymentMethods() {
                 color:
                   paymentMethod === method.key
                     ? method.key === "visa"
-                      ? "#000"
-                      : "#fff"
+                      ? "var(--aps-text)"
+                      : "var(--aps-surface)"
                     : theme.colors.text,
                 fontWeight: 500,
                 transition: "all 0.25s ease",

@@ -225,6 +225,7 @@ useEffect(() => {
 }, [
   historyBranchToUse,
   user?.role,
+  assignedBranchIds,
   assignedBranchIdsKey,
 ]);
 
@@ -390,6 +391,20 @@ const resetForm = useCallback(() => {
             (product) => {
               const productCategory =
                 product.category;
+
+              // Custom ready-product categories (e.g. incense) are stored
+              // as metadata on existing product documents. Keep waste
+              // selection aligned with Sales and Purchases without adding
+              // a separate collection or changing stock behavior.
+              if (String(category).startsWith("custom:")) {
+                const customCategoryKey = category.slice("custom:".length);
+                return (
+                  String(product.type || "").toLowerCase() === "product" &&
+                  String(product.customCategoryKey || "") === customCategoryKey &&
+                  product.isArchived !== true &&
+                  product.archived !== true
+                );
+              }
 
               // ----------------------------------------
               // French

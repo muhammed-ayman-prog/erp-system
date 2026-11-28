@@ -13,7 +13,8 @@ import {
 from "../utils/permissions";
 
 export default function ProtectedRoute({
-  permissions = []
+  permissions = [],
+  ownerOnly = false,
 }) {
 
   const {
@@ -48,11 +49,13 @@ export default function ProtectedRoute({
     );
   }
 
-  // 👑 owner
-  if (
-    user?.role === "owner"
-  ) {
+  // Explicit Owner-only routes (for example, Pricing management).
+  if (ownerOnly && user?.role !== "owner") {
+    return <Navigate to="/home" replace />;
+  }
 
+  // Owner bypasses role permission lists.
+  if (user?.role === "owner") {
     return <Outlet />;
   }
 
@@ -69,10 +72,7 @@ export default function ProtectedRoute({
   if (!hasAccess) {
 
     return (
-      <Navigate
-        to="/dashboard"
-        replace
-      />
+      <Navigate to="/home" replace />
     );
   }
 

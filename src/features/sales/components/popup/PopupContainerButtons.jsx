@@ -1,7 +1,6 @@
 import AppButton from "../../../../components/ui/AppButton";
 
 export default function PopupContainerButtons({
-  containerType,
   setContainerType,
   getContainerButtonStyle,
   t

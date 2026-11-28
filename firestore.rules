@@ -9,7 +9,9 @@
       // =====================================
 
       function isLoggedIn() {
-        return request.auth != null;
+        return request.auth != null &&
+          exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+          get(/databases/$(database)/documents/users/$(request.auth.uid)).data.status == "active";
       }
 
       function getUser() {
@@ -19,30 +21,54 @@
       }
 
       function isOwner() {
-        return getUser().role == "owner";
+        return isLoggedIn() && getUser().role == "owner";
       }
 
       function isSupervisor() {
-        return getUser().role == "supervisor";
+        return isLoggedIn() && getUser().role == "supervisor";
       }
 
       function isBranchManager() {
-        return getUser().role == "branch_manager";
+        return isLoggedIn() && getUser().role == "branch_manager";
       }
 
       function isAssistantManager() {
-        return getUser().role == "assistant_manager";
+        return isLoggedIn() && getUser().role == "assistant_manager";
       }
 
       function isSales() {
-        return getUser().role == "sales";
+        return isLoggedIn() && getUser().role == "sales";
       }
 
       function hasBranchAccess(branchId) {
-
         return isOwner() ||
+          (getUser().get("branchIds", []) is list && branchId in getUser().get("branchIds", [])) ||
+          (getUser().get("branchId", "") is string && getUser().get("branchId", "") == branchId);
+      }
 
-          branchId in getUser().branchIds;
+      function canReadBranchFinancialData(branchId) {
+        // The assistant manager retains only the financial read permissions
+        // explicitly granted by the frontend role matrix (not cost ledgers).
+        return isOwner() ||
+          ((isSupervisor() || isBranchManager() || isAssistantManager()) && hasBranchAccess(branchId));
+      }
+
+      function canReadCostDetails(branchId) {
+        return isOwner();
+      }
+
+      function canReadDailyClosing(branchId) {
+        return isOwner() ||
+          ((isSupervisor() || isBranchManager()) && hasBranchAccess(branchId));
+      }
+
+      function canReadOwnSalesRecord() {
+        return isSales() &&
+          resource.data.get("branchId", "") is string &&
+          getUser().get("employeeIdsByBranch", {}).get(resource.data.get("branchId", ""), []) is list &&
+          resource.data.get("employeeId", "") is string &&
+          resource.data.get("employeeId", "") in getUser().get("employeeIdsByBranch", {}).get(resource.data.get("branchId", ""), []) &&
+          hasBranchAccess(resource.data.get("branchId", ""));
       }
 
     // =====================================
@@ -58,9 +84,9 @@
         isOwner()
       );
 
-    allow create: if isOwner();
+    allow create: if isLoggedIn() && isOwner();
 
-    allow update: if isOwner();
+    allow update: if isLoggedIn() && isOwner();
 
     allow delete: if false;
   }
@@ -80,6 +106,14 @@
 
         allow delete:
           if false;
+      }
+
+      // =====================================
+      // PRODUCT COSTS (sensitive financial data)
+      // =====================================
+      match /productCosts/{productId} {
+        allow read, create, update: if isLoggedIn() && isOwner();
+        allow delete: if false;
       }
 
       // =====================================
@@ -108,16 +142,11 @@
           resource.data.branchId
         );
 
+        // Inventory quantities are changed only by trusted callable functions.
+        // Owner-only manual corrections remain available through the audited operations UI.
         allow create, update:
-    if isLoggedIn() &&
-    (
-      isOwner() ||
-      isSupervisor() ||
-      isBranchManager()
-    ) &&
-    hasBranchAccess(
-      request.resource.data.branchId
-    );
+          if isLoggedIn() && isOwner() &&
+          hasBranchAccess(request.resource.data.branchId);
 
         allow delete:
           if false;
@@ -128,126 +157,109 @@
       // =====================================
 
 match /stock/{docId} {
-
-  allow read:
-    if isLoggedIn() &&
-    hasBranchAccess(
-      resource.data.branchId
-    );
-
-  // Waste creation: Owner and Branch Manager only.
-// Other stock creation keeps its existing permissions.
-allow create:
-  if isLoggedIn() &&
-  (
-    (
-      request.resource.data.type == "waste" &&
-      (
-        isOwner() ||
-        isBranchManager()
-      )
-    ) ||
-    (
-      request.resource.data.type != "waste" &&
-      (
-        isOwner() ||
-        isSupervisor() ||
-        isBranchManager()
-      )
-    )
-  ) &&
-  hasBranchAccess(
-    request.resource.data.branchId
-  );
-
-  // Waste records cannot be modified directly
-  // from the client. updateWaste uses Admin SDK.
-  allow update:
-    if isLoggedIn() &&
-    resource.data.type != "waste" &&
-    request.resource.data.type != "waste" &&
-    (
-      isOwner() ||
-      isSupervisor() ||
-      isBranchManager()
-    ) &&
-    hasBranchAccess(
-      resource.data.branchId
-    ) &&
-    hasBranchAccess(
-      request.resource.data.branchId
-    ) &&
-    request.resource.data.branchId ==
-      resource.data.branchId;
-
-  allow delete:
-    if false;
+  // Public stock ledger contains operational quantities only; financial values live in stockFinancials.
+  allow read: if isLoggedIn() && canReadBranchFinancialData(resource.data.branchId);
+  // Stock ledger records are append-only and written by callable Cloud Functions.
+  allow create, update, delete: if false;
 }
+
+      // Private stock movement costs. Public stock ledger documents never contain cost fields.
+      match /stockFinancials/{stockLogId} {
+        allow read: if isLoggedIn() && isOwner();
+        allow create, update, delete: if false;
+      }
 
       // =====================================
       // SALES
       // =====================================
 
       match /sales/{saleId} {
-
-        allow read:
-          if isLoggedIn() &&
-          hasBranchAccess(
-            resource.data.branchId
-          );
-
-        allow create:
-          if isLoggedIn() &&
-          hasBranchAccess(
-            request.resource.data.branchId
-          );
-
-        allow update:
-          if isLoggedIn() &&
-          (
-            isOwner() ||
-            isSupervisor() ||
-            isBranchManager() ||
-            isAssistantManager()
-          ) &&
-          hasBranchAccess(
-            resource.data.branchId
-          );
-
-        allow delete:
-          if false;
-              }
+        // Preserve branch-scoped access for managers while allowing a salesperson
+        // to query invoices tied to their linked POS employee record.
+        allow read: if isLoggedIn() && (
+          canReadOwnSalesRecord() ||
+          canReadBranchFinancialData(resource.data.branchId)
+        );
+        // Invoice creation, cancellation and refunds are callable-only.
+        allow create, update, delete: if false;
+      }
 
       // =====================================
       // RETURNS
       // =====================================
 
       match /returns/{returnId} {
+        allow read: if isLoggedIn() && (
+          canReadOwnSalesRecord() ||
+          canReadBranchFinancialData(resource.data.branchId)
+        );
+        // Refund and return records are written by callable Cloud Functions.
+        allow create, update, delete: if false;
+      }
 
-        allow read:
-          if isLoggedIn() &&
-          hasBranchAccess(
-            resource.data.branchId
-          );
+      // =====================================
+      // MONTHLY TARGETS & PERFORMANCE
+      // =====================================
 
-        allow create:
-    if isLoggedIn() &&
-    (
-      isOwner() ||
-      isSupervisor() ||
-      isBranchManager() ||
-      isAssistantManager()
-    ) &&
-    hasBranchAccess(
-      request.resource.data.branchId
-    );
-
-        allow update:
-          if isLoggedIn() &&
+      // Branch targets are visible to owners, supervisors and the assigned
+      // branch manager. Sales accounts never read branch-level target docs.
+      match /monthlyTargets/{targetId} {
+        allow read: if isLoggedIn() &&
+          (isOwner() || isSupervisor() || isBranchManager()) &&
           hasBranchAccess(resource.data.branchId);
 
-        allow delete:
-          if false;
+        // Owner and supervisor can manage branch targets. Supervisors are
+        // restricted to branchIds on their own user profile.
+        allow create: if isLoggedIn() &&
+          (isOwner() || (isSupervisor() && hasBranchAccess(request.resource.data.branchId))) &&
+          request.resource.data.branchId is string &&
+          request.resource.data.month is string &&
+          request.resource.data.branchTarget is map &&
+          request.resource.data.branchTarget.amount is number &&
+          request.resource.data.branchTarget.amount >= 0;
+
+        allow update: if isLoggedIn() &&
+          (isOwner() || (isSupervisor() && hasBranchAccess(resource.data.branchId))) &&
+          request.resource.data.branchId == resource.data.branchId &&
+          request.resource.data.month == resource.data.month &&
+          request.resource.data.branchTarget is map &&
+          request.resource.data.branchTarget.amount is number &&
+          request.resource.data.branchTarget.amount >= 0;
+
+        allow delete: if isLoggedIn() &&
+          (isOwner() || (isSupervisor() && hasBranchAccess(resource.data.branchId)));
+      }
+
+      // Employee targets are separate documents so a sales account can read
+      // only its own target. Managers/supervisors see their permitted teams.
+      match /monthlyEmployeeTargets/{employeeTargetId} {
+        allow read: if isLoggedIn() && (
+          isOwner() ||
+          ((isSupervisor() || isBranchManager()) && hasBranchAccess(resource.data.branchId)) ||
+          (isSales() &&
+            getUser().get("employeeIdsByBranch", {}).get(resource.data.get("branchId", ""), []) is list &&
+            resource.data.get("employeeId", "") in getUser().get("employeeIdsByBranch", {}).get(resource.data.get("branchId", ""), []) &&
+            hasBranchAccess(resource.data.get("branchId", "")))
+        );
+
+        allow create: if isLoggedIn() &&
+          (isOwner() || (isSupervisor() && hasBranchAccess(request.resource.data.branchId))) &&
+          request.resource.data.month is string &&
+          request.resource.data.branchId is string &&
+          request.resource.data.employeeId is string &&
+          request.resource.data.amount is number &&
+          request.resource.data.amount >= 0;
+
+        allow update: if isLoggedIn() &&
+          (isOwner() || (isSupervisor() && hasBranchAccess(resource.data.branchId))) &&
+          request.resource.data.month == resource.data.month &&
+          request.resource.data.branchId == resource.data.branchId &&
+          request.resource.data.employeeId == resource.data.employeeId &&
+          request.resource.data.amount is number &&
+          request.resource.data.amount >= 0;
+
+        allow delete: if isLoggedIn() &&
+          (isOwner() || (isSupervisor() && hasBranchAccess(resource.data.branchId)));
       }
 
       // =====================================
@@ -256,14 +268,11 @@ allow create:
 
       match /customers/{customerId} {
 
-        allow read:
-          if isLoggedIn();
+        // Customer PII and purchase history are readable only by the Owner.
+        // Sales users use lookupCustomerForSale, which returns minimal fields.
+        allow read: if isLoggedIn() && isOwner();
 
-        allow create, update:
-          if request.auth != null &&
-          get(
-            /databases/$(database)/documents/users/$(request.auth.uid)
-          ).data.role == "owner";
+        allow create, update: if isLoggedIn() && isOwner();
 
         allow delete:
           if false;
@@ -275,11 +284,7 @@ allow create:
 
       match /reports/{reportId} {
 
-        allow read:
-        if isLoggedIn() &&
-        hasBranchAccess(
-          resource.data.branchId
-        );
+        allow read: if isLoggedIn() && isOwner();
 
         allow write:
           if false;
@@ -290,25 +295,12 @@ allow create:
 
   match /purchases/{purchaseId} {
 
-    allow read:
-      if isLoggedIn() &&
-      hasBranchAccess(
-        resource.data.branchId
-      );
+    // Purchase records contain stock quantities and branch metadata, not cost
+    // or profit fields. Preserve the role matrix for the Purchases screen.
+    allow read: if isLoggedIn() && canReadBranchFinancialData(resource.data.branchId);
 
-    allow create, update:
-    if isLoggedIn() &&
-    (
-      isOwner() ||
-      isSupervisor() ||
-      isBranchManager()
-    ) &&
-    hasBranchAccess(
-      request.resource.data.branchId
-    );
-
-    allow delete:
-      if false;
+    // Purchase create and undo are handled by callable Cloud Functions.
+    allow create, update, delete: if false;
   }
   // =====================================
   // TRANSFERS
@@ -318,35 +310,55 @@ allow create:
 
     allow read:
     if isLoggedIn() &&
+    (isOwner() || isSupervisor() || isBranchManager()) &&
     (
-      hasBranchAccess(
-        resource.data.fromBranch
-      ) ||
-
-      hasBranchAccess(
-        resource.data.toBranch
-      )
+      hasBranchAccess(resource.data.fromBranch) ||
+      hasBranchAccess(resource.data.toBranch)
     );
 
-    allow create, update:
-    if isLoggedIn() &&
-    (
-      isOwner() ||
-      isSupervisor() ||
-      isBranchManager()
-    ) &&
-    (
-      hasBranchAccess(
-        request.resource.data.fromBranch
-      ) ||
+    allow create:
+      if isLoggedIn() && isOwner();
 
-      hasBranchAccess(
-        request.resource.data.toBranch
-      )
-    );
+    // Existing reverse/edit actions are owner-only. New transfers are written by Cloud Functions.
+    allow update:
+      if isLoggedIn() &&
+      isOwner() &&
+      hasBranchAccess(resource.data.fromBranch) &&
+      hasBranchAccess(resource.data.toBranch);
 
     allow delete:
       if false;
+  }
+
+  // =====================================
+  // TRANSFER REQUESTS
+  // =====================================
+
+  match /transferRequests/{requestId} {
+    allow read:
+      if isLoggedIn() &&
+      (
+        isOwner() ||
+        resource.data.requestedBy == request.auth.uid ||
+        request.auth.uid in resource.data.get("visibleTo", []) ||
+        (isSupervisor() && hasBranchAccess(resource.data.fromBranch))
+      );
+
+    // Requests are created and decided only by callable Cloud Functions.
+    allow create, update, delete: if false;
+  }
+
+  // =====================================
+  // IN-APP NOTIFICATIONS
+  // =====================================
+
+  match /notifications/{notificationId} {
+    allow read:
+      if isLoggedIn() &&
+      resource.data.userId == request.auth.uid;
+
+    // Notifications are server-generated; read state remains local to the client.
+    allow create, update, delete: if false;
   }
 
   // =====================================
@@ -356,21 +368,12 @@ allow create:
   match /adjustments/{adjustmentId} {
 
     allow read:
-    if isLoggedIn() &&
-    hasBranchAccess(
-      resource.data.branchId
-    );
+    if isLoggedIn() && canReadCostDetails(resource.data.branchId);
 
     allow create, update:
-    if isLoggedIn() &&
-    (
-      isOwner() ||
-      isSupervisor() ||
-      isBranchManager()
-    ) &&
-    hasBranchAccess(
-      request.resource.data.branchId
-    );
+      if isLoggedIn() &&
+      isOwner() &&
+      hasBranchAccess(request.resource.data.branchId);
 
     allow delete:
       if false;
@@ -383,26 +386,17 @@ allow create:
   match /productLogs/{logId} {
 
     allow read:
-    if isLoggedIn() &&
-    hasBranchAccess(
-      resource.data.branchId
-    );
+    if isLoggedIn() && canReadCostDetails(resource.data.branchId);
 
-    allow create:
-    if isLoggedIn() &&
-    hasBranchAccess(
-      request.resource.data.branchId
-    );
-
-    allow update, delete:
-      if false;
+    // Product history is a backend-owned record. Clients may not forge entries.
+    allow create, update, delete: if false;
   }
       // =====================================
       // EXPENSES
       // =====================================
 
       match /expenses/{expenseId} {
-  allow read: if isLoggedIn() && hasBranchAccess(resource.data.branchId);
+  allow read: if isLoggedIn() && canReadBranchFinancialData(resource.data.branchId);
   // All writes go through callable Cloud Functions (Admin SDK).
   allow create, update, delete: if false;
 }
@@ -414,28 +408,10 @@ allow create:
 
   allow read:
     if isLoggedIn() &&
-    hasBranchAccess(resource.data.branchId);
+    (isOwner() || ((isSupervisor() || isBranchManager()) && hasBranchAccess(resource.data.branchId)));
 
-  allow create:
-    if isLoggedIn() &&
-    (
-      isOwner() ||
-      isBranchManager()
-    ) &&
-    hasBranchAccess(
-      request.resource.data.branchId
-    );
-
-  allow update:
-    if isLoggedIn() &&
-    (
-      isOwner() ||
-      isSupervisor()
-    ) &&
-    hasBranchAccess(resource.data.branchId) &&
-    hasBranchAccess(request.resource.data.branchId);
-
-  allow delete: if false;
+  // Waste creation and edits are validated by the callable backend.
+  allow create, update, delete: if false;
 }
 
   // =====================================
@@ -443,7 +419,7 @@ allow create:
   // =====================================
 
   match /bonuses/{bonusId} {
-  allow read: if isLoggedIn() && hasBranchAccess(resource.data.branchId);
+  allow read: if isLoggedIn() && canReadDailyClosing(resource.data.branchId);
   // All writes go through callable Cloud Functions (Admin SDK).
   allow create, update, delete: if false;
 }
@@ -453,7 +429,7 @@ allow create:
   // =====================================
 
   match /loans/{loanId} {
-  allow read: if isLoggedIn() && hasBranchAccess(resource.data.branchId);
+  allow read: if isLoggedIn() && canReadDailyClosing(resource.data.branchId);
   // All writes go through callable Cloud Functions (Admin SDK).
   allow create, update, delete: if false;
 }
@@ -462,48 +438,17 @@ allow create:
   // RETURNED STOCK
   // =====================================
   match /returned_items/{docId} {
-
-    allow read:
-      if isLoggedIn() &&
-      hasBranchAccess(
-        resource.data.branchId
-      );
-
-    allow create:
-      if isLoggedIn() &&
-      (
-        isOwner() ||
-        isSupervisor() ||
-        isBranchManager() ||
-        isAssistantManager()
-      ) &&
-      hasBranchAccess(
-        request.resource.data.branchId
-      );
-
-    allow update:
-  if isLoggedIn() &&
-  hasBranchAccess(resource.data.branchId);
-
-    allow delete:
-      if false;
+    allow read: if isLoggedIn() && hasBranchAccess(resource.data.branchId);
+    // Returned-item lifecycle (create, resell, restore) is backend-only.
+    allow create, update, delete: if false;
   }
   match /returned_stock/{docId} {
 
     allow read:
-    if isLoggedIn() &&
-    hasBranchAccess(
-      resource.data.branchId
-    );
+    if isLoggedIn() && canReadCostDetails(resource.data.branchId);
 
-    allow create, update:
-    if isLoggedIn() &&
-    hasBranchAccess(
-      request.resource.data.branchId
-    );
-
-    allow delete:
-      if false;
+    // Returned stock lifecycle is managed by trusted Cloud Functions.
+    allow create, update, delete: if false;
   }
 
   // =====================================
@@ -512,26 +457,22 @@ allow create:
 
   match /logs/{logId} {
 
-    allow read:
-      if isLoggedIn() &&
-      isOwner();
+    allow read: if isLoggedIn() && isOwner();
 
-    allow create:
-      if isLoggedIn();
-
-    allow update, delete:
-      if false;
+    // Audit records are written by trusted Cloud Functions only.
+    allow create, update, delete: if false;
   }
   // =====================================
       // COUNTERS
       // =====================================
-  match /counters/{document=**} {
+  match /counters/{branchId} {
 
     allow read:
-      if isLoggedIn();
+      if isLoggedIn() && hasBranchAccess(branchId);
 
+    // Invoice counters are updated only inside the checkout callable.
     allow update:
-      if isLoggedIn();
+      if false;
 
     allow create:
       if isOwner();
@@ -558,11 +499,27 @@ allow create:
     if false;
       }
   // =====================================
+// PRIVATE SALES / RETURNS FINANCIAL DETAILS
+// =====================================
+match /saleFinancials/{invoiceId} {
+  allow read: if isLoggedIn() && isOwner();
+  allow write: if false;
+}
+match /returnFinancials/{returnId} {
+  allow read: if isLoggedIn() && isOwner();
+  allow write: if false;
+}
+match /returnedItemCosts/{returnedItemId} {
+  allow read: if isLoggedIn() && isOwner();
+  allow write: if false;
+}
+
+// =====================================
 // DAILY CLOSINGS
 // =====================================
 
 match /dailyClosings/{closingId} {
-  allow read: if isLoggedIn() && hasBranchAccess(resource.data.branchId);
+  allow read: if isLoggedIn() && canReadDailyClosing(resource.data.branchId);
   // Close/reopen operations are managed by callable Cloud Functions only.
   allow create, update, delete: if false;
 }

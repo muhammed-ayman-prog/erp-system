@@ -1,13 +1,5 @@
-import { useEffect, useState } from "react";
-
 export function useMounted() {
-
-  const [mounted, setMounted] =
-    useState(false);
-
-  useEffect(() => {
-    setMounted(true);
-  }, []);
-
-  return mounted;
+  // The application is a client-rendered Vite SPA; once this hook executes,
+  // the component is already mounted in the browser.
+  return true;
 }

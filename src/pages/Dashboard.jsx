@@ -3,7 +3,7 @@ import {
   useMemo
 } from "react";
 import { exportToExcel, exportToPDF } from "../utils/exportReports";
-import logo from "../assets/logo.png"; // ✅ اللوجو
+import logo from "../assets/logo.png"; //  اللوجو
 import { useTranslate } from "../useTranslate";
 import useIsMobile from
 "../hooks/useIsMobile";
@@ -60,7 +60,7 @@ export default function Dashboard() {
   
   
 
-  // 🔥 EXPORT
+  //  EXPORT
 
   const handleExcel = () => {
   exportToExcel(
@@ -73,11 +73,11 @@ export default function Dashboard() {
     exportToPDF(
       data.salesByBranch,
       `Sales_${range.from}_to_${range.to}`,
-      { logo } // ✅ اللوجو هنا
+      { logo } //  اللوجو هنا
     );
   };
 
-  // ✅ Export per branch
+  //  Export per branch
 
   if (loading) {
   return <DashboardSkeleton />;
@@ -85,9 +85,9 @@ export default function Dashboard() {
 
   if (noAuthorizedBranch) {
     return (
-      <div style={page}>
+      <div className="aps-dashboard-page" style={page}>
         <h2 style={{ marginBottom: "10px" }}>
-          📊 {t("dashboard.title")}
+          {t("dashboard.title")}
         </h2>
         <div role="status" style={{ padding: 25, textAlign: "center" }}>
           {t("dashboard.noAuthorizedBranch")}
@@ -97,9 +97,9 @@ export default function Dashboard() {
   }
 
   return (
-    <div style={page}>
+    <div className="aps-dashboard-page" style={page}>
     <h2 style={{ marginBottom: "10px" }}>
-      📊 {t("dashboard.title")}
+      {t("dashboard.title")}
     </h2>
       <DashboardHeader
 

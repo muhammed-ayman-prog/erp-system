@@ -44,7 +44,7 @@ export default function PurchaseMovementTimeline({ productsMap }) {
         onChange={(event) => setSearch(event.target.value)}
         placeholder={t("common.search")}
         aria-label={t("common.search")}
-        style={{ padding: "11px 14px", border: "1px solid #E5E7EB", borderRadius: 10 }}
+        style={{ padding: "11px 14px", border: "1px solid var(--aps-bg)", borderRadius: 10 }}
       />
 
       {loading && <div role="status">{t("common.loading")}</div>}
@@ -66,7 +66,7 @@ export default function PurchaseMovementTimeline({ productsMap }) {
         return (
           <article
             key={movement.id}
-            style={{ border: "1px solid #E5E7EB", borderRadius: 12, padding: 14, display: "grid", gap: 8 }}
+            style={{ border: "1px solid var(--aps-bg)", borderRadius: 12, padding: 14, display: "grid", gap: 8 }}
           >
             <strong>{productsMap[movement.productId]?.name || movement.productName || movement.productId || t("purchaseMovement.unavailable")}</strong>
             <div>{t("purchaseMovement.movementType")}: {t(isUndo ? "purchaseMovement.undoMovement" : "purchaseMovement.purchaseMovement")}</div>

@@ -1,3 +1,4 @@
+import { Activity } from "lucide-react";
 import { useState } from "react";
 
 import { useTranslate }
@@ -64,12 +65,12 @@ export default function LogsTable({
     <>
       <div
         style={{
-          background: "#fff",
+          background: "var(--aps-surface)",
           borderRadius: "20px",
-          border: "1px solid #e5e7eb",
+          border: "1px solid var(--aps-bg)",
           overflow: "hidden",
           boxShadow:
-            "0 4px 16px rgba(0,0,0,0.04)"
+            "0 4px 16px color-mix(in srgb, var(--aps-text) 4%, transparent)"
         }}
       >
         <div
@@ -79,7 +80,7 @@ export default function LogsTable({
             fontSize: "18px",
             fontWeight: "700",
             borderBottom:
-              "1px solid #e5e7eb"
+              "1px solid var(--aps-bg)"
           }}
         >
           {t("logs.auditRecords")}
@@ -110,7 +111,7 @@ export default function LogsTable({
                 }
                 style={{
                   border:
-                    "1px solid #e5e7eb",
+                    "1px solid var(--aps-bg)",
                   borderRadius:
                     "16px",
                   padding: "16px",
@@ -129,10 +130,11 @@ export default function LogsTable({
                       "12px"
                   }}
                 >
-                  <span>
-                    {logIcons[
-                      log.action
-                    ] || "📌"}
+                  <span className="aps-log-action-icon" aria-hidden="true">
+                    {(() => {
+                      const ActionIcon = logIcons[log.action] || Activity;
+                      return <ActionIcon size={16} strokeWidth={1.9} />;
+                    })()}
                   </span>
 
                   <strong>
@@ -203,7 +205,7 @@ export default function LogsTable({
                 <tr
                   style={{
                     background:
-                      "#f8fafc"
+                      "var(--aps-surface)"
                   }}
                 >
                 <Th>{t("logs.action")}</Th>
@@ -258,14 +260,14 @@ export default function LogsTable({
                       background:
                         hoveredRow ===
                         log.id
-                          ? "#f8fafc"
-                          : "#fff",
+                          ? "var(--aps-surface)"
+                          : "var(--aps-surface)",
 
                       transition:
                         "0.15s",
 
                       borderTop:
-                        "1px solid #f1f5f9"
+                        "1px solid var(--aps-surface-soft)"
                     }}
                   >
                     <Td>
@@ -281,10 +283,11 @@ export default function LogsTable({
                           gap: "10px"
                         }}
                       >
-                        <span>
-                          {logIcons[
-                            log.action
-                          ] || "📌"}
+                        <span className="aps-log-action-icon" aria-hidden="true">
+                          {(() => {
+                            const ActionIcon = logIcons[log.action] || Activity;
+                            return <ActionIcon size={16} strokeWidth={1.9} />;
+                          })()}
                         </span>
 
                         <span>
@@ -300,7 +303,7 @@ export default function LogsTable({
                       }
                     </Td>
                     <Td>
-                      <Badge color="#64748b">
+                      <Badge color="var(--aps-brand-600)">
                         {log.branchName || "-"}
                       </Badge>
                     </Td>
@@ -431,9 +434,9 @@ function Badge({
     <span
       style={{
         background:
-          color || "#64748b",
+          color || "var(--aps-brand-600)",
 
-        color: "#fff",
+        color: "var(--aps-surface)",
 
         padding:
           "6px 12px",
@@ -461,7 +464,7 @@ function EmptyState({
       style={{
         padding: "50px",
         textAlign: "center",
-        color: "#64748b"
+        color: "var(--aps-brand-600)"
       }}
     >
       {text}

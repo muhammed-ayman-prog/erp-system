@@ -41,7 +41,7 @@ export default function useUsersData() {
 
       console.error(err);
 
-      alert("Error loading data ❌");
+      alert("Error loading data ");
 
     } finally {
 

@@ -156,7 +156,7 @@ function CriticalStockCard({
 
           top: 0,
 
-          background: "rgba(255,255,255,0.9)",
+          background: "color-mix(in srgb, var(--aps-surface) 90%, transparent)",
           backdropFilter: "blur(6px)",
 
           zIndex: 10,
@@ -164,7 +164,7 @@ function CriticalStockCard({
           paddingBottom: 10,
 
           borderBottom:
-            "1px solid #f3f4f6"
+            "1px solid var(--aps-surface-soft)"
         }}
       >
 
@@ -173,50 +173,34 @@ function CriticalStockCard({
           alignItems: "center",
           gap: 6
         }}>
-
-          ⚠️
-
           {title}
-
           <span style={{
             fontSize: 13,
-            color: "#6b7280"
+            color: "var(--aps-brand-600)"
           }}>
-
             ({items.length})
-
           </span>
-
         </span>
-
         <span style={{
           fontSize: 18,
           fontWeight: "600"
         }}>
-
           {open ? "−" : "+"}
-
         </span>
-
       </h4>
-
       {open && sortedItems.map(
         (item, i) => (
-
         <div
-
           key={i}
-
           onClick={() =>
             onSelect(item)
           }
-
           style={{
 
             padding: "10px 0",
 
             borderBottom:
-              "1px solid #eee",
+              "1px solid var(--aps-surface-soft)",
 
             cursor: "pointer"
           }}
@@ -249,14 +233,14 @@ function CriticalStockCard({
               color:
 
                 item.severity === "out"
-                  ? "#dc2626"
+                  ? "var(--aps-danger)"
 
                   : item.severity ===
                     "critical"
 
-                  ? "#f97316"
+                  ? "var(--aps-brand-500)"
 
-                  : "#f59e0b",
+                  : "var(--aps-brand-500)",
 
               fontWeight: "700",
 
@@ -273,7 +257,7 @@ function CriticalStockCard({
 
             fontSize: 12,
 
-            color: "#6b7280",
+            color: "var(--aps-brand-600)",
 
             marginTop: 4
           }}>
@@ -325,7 +309,7 @@ function CriticalStockCard({
 
             marginTop: 5,
 
-            color: "#9ca3af"
+            color: "var(--aps-text-muted)"
           }}>
 
             {t("dashboard.threshold")}:

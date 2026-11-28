@@ -34,7 +34,7 @@ export default function CartSummary({
           theme.colors.card,
 
         boxShadow:
-          "0 6px 18px rgba(0,0,0,.04)",
+          "0 6px 18px color-mix(in srgb, var(--aps-text) 4%, transparent)",
       }}
     >
 

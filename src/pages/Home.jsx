@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { createElement, useEffect, useMemo, useState } from "react";
 import { motion, useReducedMotion } from "framer-motion";
 import { useNavigate } from "react-router-dom";
 import {
@@ -23,6 +23,7 @@ import {
   Sparkles,
   Store,
   Tags,
+  Target,
   Trash2,
   Users,
   UsersRound,
@@ -41,16 +42,16 @@ import { hasPermission } from "../utils/permissions";
 import { PERMISSIONS } from "../constants/permissions";
 
 const BRAND = {
-  ink: "#20283A",
-  muted: "#738096",
-  ivory: "#F8F5F0",
-  ivoryDeep: "#F1E8DC",
-  champagne: "#B98B65",
-  champagneSoft: "#F5EADF",
-  blue: "#356FE5",
-  blueSoft: "#EAF1FF",
-  border: "#E9E5DF",
-  white: "#FFFFFF",
+  ink: "var(--aps-text)",
+  muted: "var(--aps-text-secondary)",
+  ivory: "var(--aps-surface-soft)",
+  ivoryDeep: "var(--aps-bg)",
+  champagne: "var(--aps-brand-500)",
+  champagneSoft: "var(--aps-surface-soft)",
+  blue: "var(--aps-brand-600)",
+  blueSoft: "var(--aps-surface-soft)",
+  border: "var(--aps-border)",
+  white: "var(--aps-surface)",
 };
 
 const formatMoney = (value, lang) => {
@@ -61,6 +62,7 @@ const formatMoney = (value, lang) => {
 };
 
 export default function Home() {
+  void motion;
   const { t, tt, lang } = useTranslate();
   const navigate = useNavigate();
   const { user } = useAuth();
@@ -71,9 +73,7 @@ export default function Home() {
     typeof window !== "undefined" ? window.innerWidth : 1280
   );
   const [branchNames, setBranchNames] = useState({});
-  const [todaySales, setTodaySales] = useState(0);
-  const [todayOrders, setTodayOrders] = useState(0);
-  const [salesLoading, setSalesLoading] = useState(true);
+  const [todaySalesState, setTodaySalesState] = useState({ scope: "", sales: 0, orders: 0, loading: true });
   const [search, setSearch] = useState("");
 
   const isMobile = viewportWidth < 680;
@@ -106,15 +106,14 @@ export default function Home() {
 
   const effectiveBranch = getEffectiveBranchId(user, selectedBranch);
 
-  useEffect(() => {
-    if (!user || !hasPermission(user, PERMISSIONS.SALES_VIEW) || !effectiveBranch) {
-      setTodaySales(0);
-      setTodayOrders(0);
-      setSalesLoading(false);
-      return undefined;
-    }
+  const salesScopeKey = `${user?.uid || ""}:${user?.role || ""}:${effectiveBranch}`;
+  const canReadTodaySales = Boolean(user && hasPermission(user, PERMISSIONS.SALES_VIEW) && effectiveBranch);
+  const todaySales = canReadTodaySales && todaySalesState.scope === salesScopeKey ? todaySalesState.sales : 0;
+  const todayOrders = canReadTodaySales && todaySalesState.scope === salesScopeKey ? todaySalesState.orders : 0;
+  const salesLoading = canReadTodaySales && (todaySalesState.scope !== salesScopeKey || todaySalesState.loading);
 
-    setSalesLoading(true);
+  useEffect(() => {
+    if (!canReadTodaySales) return undefined;
 
     const now = new Date();
     const todayStart = new Date(now);
@@ -139,20 +138,16 @@ export default function Home() {
           orderCount += 1;
         });
 
-        setTodaySales(salesTotal);
-        setTodayOrders(orderCount);
-        setSalesLoading(false);
+        setTodaySalesState({ scope: salesScopeKey, sales: salesTotal, orders: orderCount, loading: false });
       },
       onError: (error) => {
         console.error("Home: today's sales listener failed", error);
-        setTodaySales(0);
-        setTodayOrders(0);
-        setSalesLoading(false);
+        setTodaySalesState({ scope: salesScopeKey, sales: 0, orders: 0, loading: false });
       },
     });
 
     return () => unsubscribe();
-  }, [user, effectiveBranch, isOwner]);
+  }, [user, effectiveBranch, isOwner, canReadTodaySales, salesScopeKey]);
 
   const currentHour = new Date().getHours();
   const greeting =
@@ -195,7 +190,7 @@ export default function Home() {
             subtitle: tt("إنشاء المبيعات وإتمام الطلبات", "Create sales and complete orders"),
             path: "/sales",
             icon: ShoppingCart,
-            color: "#21866B",
+            color: "var(--aps-success)",
             permission: PERMISSIONS.SALES_VIEW,
             featured: true,
           },
@@ -205,7 +200,7 @@ export default function Home() {
             subtitle: tt("مراجعة الفواتير وطباعتها", "Review and print invoices"),
             path: "/invoices",
             icon: FileText,
-            color: "#5277C8",
+            color: "var(--aps-brand-600)",
             permission: PERMISSIONS.SALES_VIEW,
           },
           {
@@ -214,7 +209,7 @@ export default function Home() {
             subtitle: tt("إدارة الاسترجاع والاستبدال", "Manage refunds and exchanges"),
             path: "/returns",
             icon: RefreshCw,
-            color: "#B77A42",
+            color: "var(--aps-brand-500)",
             permission: PERMISSIONS.RETURNS_VIEW,
           },
           {
@@ -223,7 +218,7 @@ export default function Home() {
             subtitle: tt("تسجيل ومراجعة مصروفات الفرع", "Record and review branch expenses"),
             path: "/expenses",
             icon: Receipt,
-            color: "#C36A61",
+            color: "var(--aps-danger)",
             permission: PERMISSIONS.EXPENSES_VIEW,
           },
           {
@@ -232,7 +227,7 @@ export default function Home() {
             subtitle: tt("مطابقة النقدية ووسائل الدفع", "Reconcile cash and payment methods"),
             path: "/daily-closing",
             icon: BadgeDollarSign,
-            color: "#248A83",
+            color: "var(--aps-brand-600)",
             permission: PERMISSIONS.REPORTS_VIEW,
           },
           {
@@ -241,8 +236,8 @@ export default function Home() {
             subtitle: tt("مراجعة التقفيلات السابقة", "Review previous daily closings"),
             path: "/daily-closing-history",
             icon: CalendarDays,
-            color: "#6D79B7",
-            permission: PERMISSIONS.REPORTS_VIEW,
+            color: "var(--aps-brand-600)",
+            ownerOnly: true,
           },
         ],
       },
@@ -260,7 +255,7 @@ export default function Home() {
             subtitle: tt("الأرصدة وحركة الأصناف", "Stock levels and item movements"),
             path: "/inventory",
             icon: Boxes,
-            color: "#477FC5",
+            color: "var(--aps-brand-600)",
             permission: PERMISSIONS.INVENTORY_VIEW,
             featured: true,
           },
@@ -270,7 +265,7 @@ export default function Home() {
             subtitle: tt("إضافة ومتابعة التوريدات", "Add and track stock purchases"),
             path: "/purchases",
             icon: PackagePlus,
-            color: "#548E9B",
+            color: "var(--aps-brand-600)",
             permission: PERMISSIONS.INVENTORY_VIEW,
           },
           {
@@ -279,7 +274,7 @@ export default function Home() {
             subtitle: tt("تسجيل الهالك وتسويات المخزون", "Record waste and stock adjustments"),
             path: "/waste",
             icon: Trash2,
-            color: "#B87354",
+            color: "var(--aps-brand-500)",
             permission: PERMISSIONS.WASTE_VIEW,
           },
           {
@@ -288,8 +283,8 @@ export default function Home() {
             subtitle: tt("إدارة أسعار المنتجات", "Manage product pricing"),
             path: "/pricing",
             icon: Tags,
-            color: "#9A79B8",
-            permission: PERMISSIONS.PRICING_VIEW,
+            color: "var(--aps-brand-500)",
+            ownerOnly: true,
           },
         ],
       },
@@ -307,7 +302,7 @@ export default function Home() {
             subtitle: tt("ملفات العملاء وسجل التعاملات", "Customer profiles and activity"),
             path: "/customers",
             icon: UsersRound,
-            color: "#9172B5",
+            color: "var(--aps-brand-500)",
             permission: PERMISSIONS.CUSTOMERS_VIEW,
             ownerOnly: true,
           },
@@ -317,7 +312,7 @@ export default function Home() {
             subtitle: tt("نظرة عامة على أداء النشاط", "An overview of business performance"),
             path: "/dashboard",
             icon: LayoutDashboard,
-            color: "#3D73B9",
+            color: "var(--aps-brand-600)",
             permission: PERMISSIONS.REPORTS_VIEW,
           },
           {
@@ -326,8 +321,39 @@ export default function Home() {
             subtitle: tt("تحليلات ومؤشرات الأداء", "Analytics and performance reports"),
             path: "/reports",
             icon: BarChart3,
-            color: "#328A96",
-            permission: PERMISSIONS.REPORTS_VIEW,
+            color: "var(--aps-brand-600)",
+            ownerOnly: true,
+          },
+        ],
+      },
+      {
+        id: "performance",
+        title: user?.role === "sales"
+          ? tt("أدائي وتارجتي", "My performance & target")
+          : tt("الأداء والتارجت", "Performance & targets"),
+        description: user?.role === "sales"
+          ? tt("تابع تارجتك ومبيعاتك وعدد القطع التي بعتها.", "View your own target, sales and pieces sold.")
+          : user?.role === "branch_manager"
+            ? tt("تابع أداء فرعك وفريق المبيعات.", "Monitor your branch and its sales team.")
+            : tt("تابع تحقيق المستهدفات وترتيب الفروع والسيلز.", "Track target achievement and branch and salesperson rankings."),
+        items: [
+          {
+            id: "targets-performance",
+            title: user?.role === "sales"
+              ? tt("أدائي وتارجتي", "My performance & target")
+              : tt("التارجت والأداء", "Targets & Performance"),
+            subtitle: user?.role === "sales"
+              ? tt("عرض شخصي فقط لمبيعاتك وتارجتك.", "Private view of your sales and target only.")
+              : user?.role === "branch_manager"
+                ? tt("عرض أداء الفرع وفريقه بدون تعديل التارجت.", "View your branch and team performance without editing targets.")
+                : user?.role === "supervisor"
+                  ? tt("متابعة وإدارة تارجت الفروع والفرق المسندة إليك.", "View and manage targets for your assigned branches and teams.")
+                  : tt("إدارة التارجت الشهري ومتابعة ترتيب الفروع والسيلز.", "Manage monthly targets and monitor branch and salesperson rankings."),
+            path: "/targets",
+            icon: Target,
+            color: "var(--aps-brand-600)",
+            permission: PERMISSIONS.TARGETS_VIEW,
+            featured: true,
           },
         ],
       },
@@ -345,7 +371,7 @@ export default function Home() {
             subtitle: tt("بيانات الفروع وإدارتها", "Branch details and management"),
             path: "/branches",
             icon: Building2,
-            color: "#B1845F",
+            color: "var(--aps-brand-500)",
             permission: PERMISSIONS.SETTINGS_VIEW,
           },
           {
@@ -354,7 +380,7 @@ export default function Home() {
             subtitle: tt("إدارة الحسابات وإمكانية الوصول", "Manage accounts and access"),
             path: "/users",
             icon: Users,
-            color: "#6378B5",
+            color: "var(--aps-brand-600)",
             permission: PERMISSIONS.USERS_VIEW,
           },
           {
@@ -363,7 +389,7 @@ export default function Home() {
             subtitle: tt("متابعة العمليات بين الفروع", "Track operational workflows"),
             path: "/operations",
             icon: ClipboardList,
-            color: "#4F8A79",
+            color: "var(--aps-success)",
             permission: PERMISSIONS.OPERATIONS_VIEW,
           },
           {
@@ -372,7 +398,7 @@ export default function Home() {
             subtitle: tt("متابعة التغييرات والإجراءات", "Review changes and user actions"),
             path: "/logs",
             icon: FileClock,
-            color: "#727E94",
+            color: "var(--aps-brand-600)",
             permission: PERMISSIONS.LOGS_VIEW,
           },
           {
@@ -381,7 +407,7 @@ export default function Home() {
             subtitle: tt("إعدادات الحساب والنظام", "Account and system preferences"),
             path: "/settings",
             icon: Settings2,
-            color: "#8A7C6D",
+            color: "var(--aps-brand-500)",
             permission: PERMISSIONS.SETTINGS_VIEW,
           },
         ],
@@ -456,10 +482,10 @@ export default function Home() {
           55%, 100% { transform: translateX(130%); }
         }
         .aps-home-shortcut { transition: transform .22s ease, box-shadow .22s ease, border-color .22s ease; }
-        .aps-home-shortcut:hover { transform: translateY(-4px); box-shadow: 0 16px 34px rgba(32,40,58,.09); border-color: rgba(185,139,101,.38) !important; }
-        .aps-home-shortcut:focus-visible { outline: 3px solid rgba(53,111,229,.28); outline-offset: 3px; }
+        .aps-home-shortcut:hover { transform: translateY(-4px); box-shadow: 0 16px 34px color-mix(in srgb, var(--aps-brand-800) 9%, transparent); border-color: color-mix(in srgb, var(--aps-brand-500) 38%, transparent) !important; }
+        .aps-home-shortcut:focus-visible { outline: 3px solid color-mix(in srgb, var(--aps-brand-600) 28%, transparent); outline-offset: 3px; }
         .aps-home-cta { transition: transform .2s ease, box-shadow .2s ease; }
-        .aps-home-cta:hover { transform: translateY(-2px); box-shadow: 0 12px 24px rgba(32,40,58,.13); }
+        .aps-home-cta:hover { transform: translateY(-2px); box-shadow: 0 12px 24px color-mix(in srgb, var(--aps-brand-800) 13%, transparent); }
         @media (prefers-reduced-motion: reduce) {
           .aps-home-shortcut, .aps-home-cta { transition: none !important; }
         }
@@ -481,8 +507,8 @@ export default function Home() {
           marginBottom: 22,
           borderRadius: 26,
           border: `1px solid ${BRAND.border}`,
-          background: "linear-gradient(115deg, #FFFEFC 0%, #F8F1E8 58%, #F1E5D7 100%)",
-          boxShadow: "0 14px 38px rgba(72,55,38,.055)",
+          background: "linear-gradient(115deg, var(--aps-surface) 0%, var(--aps-surface-soft) 58%, var(--aps-bg) 100%)",
+          boxShadow: "0 14px 38px color-mix(in srgb, var(--aps-brand-800) 5.5%, transparent)",
           isolation: "isolate",
         }}
       >
@@ -492,7 +518,7 @@ export default function Home() {
             width: 310,
             height: 310,
             borderRadius: "50%",
-            background: "radial-gradient(circle, rgba(185,139,101,.2), rgba(185,139,101,0) 70%)",
+            background: "radial-gradient(circle, color-mix(in srgb, var(--aps-brand-500) 20%, transparent), color-mix(in srgb, var(--aps-brand-500) 0%, transparent) 70%)",
             insetInlineEnd: isTablet ? -110 : "28%",
             top: -170,
             zIndex: -1,
@@ -507,9 +533,9 @@ export default function Home() {
               gap: 8,
               padding: "7px 11px",
               marginBottom: 16,
-              border: "1px solid rgba(185,139,101,.22)",
+              border: "1px solid color-mix(in srgb, var(--aps-brand-500) 22%, transparent)",
               borderRadius: 999,
-              background: "rgba(255,255,255,.62)",
+              background: "color-mix(in srgb, var(--aps-surface) 62%, transparent)",
               color: BRAND.champagne,
               fontSize: 11,
               fontWeight: 800,
@@ -542,7 +568,7 @@ export default function Home() {
             style={{
               maxWidth: 610,
               margin: "12px 0 0",
-              color: "#707B8E",
+              color: "var(--aps-brand-600)",
               fontSize: 14,
               lineHeight: 1.85,
             }}
@@ -574,14 +600,14 @@ export default function Home() {
                   gap: 9,
                   minHeight: 44,
                   padding: "0 17px",
-                  border: "1px solid #A87955",
+                  border: "1px solid var(--aps-brand-500)",
                   borderRadius: 12,
-                  background: "linear-gradient(135deg, #BD916D, #A87955)",
-                  color: "#fff",
+                  background: "linear-gradient(135deg, var(--aps-brand-500), var(--aps-brand-500))",
+                  color: "var(--aps-surface)",
                   fontWeight: 800,
                   fontSize: 13,
                   cursor: "pointer",
-                  boxShadow: "0 8px 18px rgba(168,121,85,.18)",
+                  boxShadow: "0 8px 18px color-mix(in srgb, var(--aps-brand-500) 18%, transparent)",
                 }}
               >
                 <ShoppingCart size={16} />
@@ -601,9 +627,9 @@ export default function Home() {
                   gap: 8,
                   minHeight: 44,
                   padding: "0 15px",
-                  border: "1px solid rgba(53,111,229,.18)",
+                  border: "1px solid color-mix(in srgb, var(--aps-brand-600) 18%, transparent)",
                   borderRadius: 12,
-                  background: "rgba(255,255,255,.72)",
+                  background: "color-mix(in srgb, var(--aps-surface) 72%, transparent)",
                   color: BRAND.ink,
                   fontWeight: 750,
                   fontSize: 13,
@@ -634,10 +660,10 @@ export default function Home() {
               flex: "0 0 auto",
               display: "grid",
               placeItems: "center",
-              border: "1px solid rgba(185,139,101,.23)",
+              border: "1px solid color-mix(in srgb, var(--aps-brand-500) 23%, transparent)",
               borderRadius: 30,
-              background: "rgba(255,255,255,.76)",
-              boxShadow: "0 18px 38px rgba(95,71,48,.09), inset 0 1px 0 rgba(255,255,255,.9)",
+              background: "color-mix(in srgb, var(--aps-surface) 76%, transparent)",
+              boxShadow: "0 18px 38px color-mix(in srgb, var(--aps-brand-700) 9%, transparent), inset 0 1px 0 color-mix(in srgb, var(--aps-surface) 90%, transparent)",
             }}
           >
             <img
@@ -667,9 +693,9 @@ export default function Home() {
                 marginTop: 12,
                 padding: "6px 10px",
                 borderRadius: 999,
-                background: "rgba(255,255,255,.72)",
-                border: "1px solid rgba(185,139,101,.18)",
-                color: "#7E735F",
+                background: "color-mix(in srgb, var(--aps-surface) 72%, transparent)",
+                border: "1px solid color-mix(in srgb, var(--aps-brand-500) 18%, transparent)",
+                color: "var(--aps-brand-700)",
                 fontSize: 11,
                 fontWeight: 700,
               }}
@@ -755,10 +781,10 @@ export default function Home() {
             border: `1px solid ${BRAND.border}`,
             borderRadius: 13,
             background: BRAND.white,
-            boxShadow: "0 3px 10px rgba(32,40,58,.025)",
+            boxShadow: "0 3px 10px color-mix(in srgb, var(--aps-brand-800) 2.5%, transparent)",
           }}
         >
-          <Search size={17} color="#8993A3" />
+          <Search size={17} color="var(--aps-text-muted)" />
           <input
             value={search}
             onChange={(event) => setSearch(event.target.value)}
@@ -811,7 +837,7 @@ export default function Home() {
               <h3 style={{ margin: 0, color: BRAND.ink, fontSize: 15, fontWeight: 850 }}>
                 {section.title}
               </h3>
-              <span style={{ color: "#8A94A4", fontSize: 11 }}>{section.description}</span>
+              <span style={{ color: "var(--aps-text-muted)", fontSize: 11 }}>{section.description}</span>
             </div>
 
             <div
@@ -851,7 +877,7 @@ export default function Home() {
             padding: 24,
             border: `1px dashed ${BRAND.border}`,
             borderRadius: 18,
-            background: "rgba(255,255,255,.72)",
+            background: "color-mix(in srgb, var(--aps-surface) 72%, transparent)",
             color: BRAND.muted,
             textAlign: "center",
           }}
@@ -872,7 +898,7 @@ export default function Home() {
           marginTop: 30,
           paddingTop: 15,
           borderTop: `1px solid ${BRAND.border}`,
-          color: "#929AAA",
+          color: "var(--aps-text-muted)",
           fontSize: 10,
           fontWeight: 700,
           letterSpacing: ".08em",
@@ -888,9 +914,9 @@ export default function Home() {
 
 function OverviewCard({ icon: Icon, label, value, note, tone, reduceMotion }) {
   const toneStyles = {
-    champagne: { background: "#F8F0E7", color: "#A97B55" },
-    blue: { background: "#EDF2FF", color: "#5274C4" },
-    green: { background: "#EAF4EF", color: "#4F8B70" },
+    champagne: { background: "var(--aps-surface-soft)", color: "var(--aps-brand-500)" },
+    blue: { background: "var(--aps-surface-soft)", color: "var(--aps-brand-600)" },
+    green: { background: "var(--aps-surface-soft)", color: "var(--aps-success)" },
   };
   const palette = toneStyles[tone] || toneStyles.blue;
 
@@ -905,8 +931,8 @@ function OverviewCard({ icon: Icon, label, value, note, tone, reduceMotion }) {
         padding: "16px 17px",
         border: `1px solid ${BRAND.border}`,
         borderRadius: 17,
-        background: "#FFFFFF",
-        boxShadow: "0 5px 18px rgba(32,40,58,.035)",
+        background: "var(--aps-surface)",
+        boxShadow: "0 5px 18px color-mix(in srgb, var(--aps-brand-800) 3.5%, transparent)",
       }}
     >
       <div
@@ -921,7 +947,7 @@ function OverviewCard({ icon: Icon, label, value, note, tone, reduceMotion }) {
           color: palette.color,
         }}
       >
-        <Icon size={20} />
+        {createElement(Icon, { size: 20 })}
       </div>
       <div style={{ minWidth: 0, flex: 1 }}>
         <div style={{ color: BRAND.muted, fontSize: 11, fontWeight: 700, marginBottom: 5 }}>{label}</div>
@@ -937,7 +963,7 @@ function OverviewCard({ icon: Icon, label, value, note, tone, reduceMotion }) {
         >
           {value}
         </div>
-        <div style={{ color: "#9AA3B1", fontSize: 10, marginTop: 5 }}>{note}</div>
+        <div style={{ color: "var(--aps-text-muted)", fontSize: 10, marginTop: 5 }}>{note}</div>
       </div>
     </motion.div>
   );
@@ -965,11 +991,11 @@ function ShortcutCard({ item, isMobile, lang, reduceMotion, onClick, index }) {
         padding: isMobile ? "12px 11px" : "15px 15px",
         border: `1px solid ${BRAND.border}`,
         borderRadius: 16,
-        background: "#FFFFFF",
+        background: "var(--aps-surface)",
         textAlign: "start",
         cursor: "pointer",
         fontFamily: "inherit",
-        boxShadow: "0 4px 14px rgba(32,40,58,.025)",
+        boxShadow: "0 4px 14px color-mix(in srgb, var(--aps-brand-800) 2.5%, transparent)",
         overflow: "hidden",
       }}
     >
@@ -997,7 +1023,7 @@ function ShortcutCard({ item, isMobile, lang, reduceMotion, onClick, index }) {
           color: item.color,
         }}
       >
-        <Icon size={21} strokeWidth={1.9} />
+        {createElement(Icon, { size: 21, strokeWidth: 1.9 })}
       </span>
       <span style={{ display: "block", minWidth: 0, flex: 1 }}>
         <span
@@ -1034,8 +1060,8 @@ function ShortcutCard({ item, isMobile, lang, reduceMotion, onClick, index }) {
           width: 27,
           height: 27,
           borderRadius: 9,
-          background: "#F8F7F4",
-          color: "#99A1AE",
+          background: "var(--aps-surface-soft)",
+          color: "var(--aps-text-muted)",
         }}
       >
         {lang === "ar" ? <ArrowUpLeft size={14} /> : <ArrowUpRight size={14} />}

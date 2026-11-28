@@ -1,54 +1,56 @@
+// Layout styles are token-driven; avoid reading window dimensions at module load.
 export const page = {
-  padding:
-    window.innerWidth < 768
-      ? 10
-      : 20
+  width: "100%",
+  maxWidth: "var(--aps-content-max-width, 1780px)",
+  padding: "var(--aps-space-4, 16px)",
+  marginInline: "auto",
 };
 
 export const topBar = {
   display: "flex",
   justifyContent: "space-between",
   flexWrap: "wrap",
-  gap: 10,
-  marginBottom: 15
+  gap: "var(--aps-space-3, 12px)",
+  marginBottom: "var(--aps-space-4, 16px)",
 };
 
 export const filter = {
   display: "flex",
-  gap: 10,
-  flexWrap: "wrap"
+  gap: "var(--aps-space-3, 12px)",
+  flexWrap: "wrap",
 };
 
 export const exportBtns = {
   display: "flex",
-  gap: 10,
+  gap: "var(--aps-space-2, 8px)",
   flexWrap: "wrap",
-  width: "100%"
+  width: "100%",
 };
 
 export const btn = {
-  padding: "10px 14px",
-  borderRadius: 10,
+  minHeight: "var(--aps-control-height-md, 42px)",
+  padding: "var(--aps-space-2, 8px) var(--aps-space-3, 12px)",
+  borderRadius: "var(--aps-radius-md, 12px)",
   cursor: "pointer",
-  background: "#fff",
-  border: "1px solid #e5e7eb",
+  background: "var(--aps-surface)",
+  border: "1px solid var(--aps-border)",
   flex: "1 1 120px",
   display: "flex",
   alignItems: "center",
   justifyContent: "center",
-  gap: "6px",
-  fontWeight: "500",
-  transition: "0.2s"
+  gap: "var(--aps-space-2, 8px)",
+  fontWeight: 650,
+  transition: "var(--aps-motion-normal, 200ms)",
 };
 
 export const alerts = {
-  padding: 14,
-  background: "#fff1f2",
-  borderRadius: 14,
-  marginBottom: 20,
-  border: "1px solid #fecaca",
+  padding: "var(--aps-space-3, 12px)",
+  background: "var(--aps-surface)",
+  borderRadius: "var(--aps-radius-lg, 16px)",
+  marginBottom: "var(--aps-space-5, 20px)",
+  border: "1px solid var(--aps-danger-border)",
   display: "flex",
   justifyContent: "space-between",
   alignItems: "center",
-  fontWeight: "600"
+  fontWeight: 650,
 };

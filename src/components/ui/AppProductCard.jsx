@@ -253,7 +253,7 @@ export default function AppProductCard({
           "translateY(-5px)";
 
         e.currentTarget.style.boxShadow =
-          "0 14px 30px rgba(37,99,235,.12)";
+          "0 14px 30px color-mix(in srgb, var(--aps-brand-600) 12%, transparent)";
 
         e.currentTarget.style.borderColor =
           theme.colors.primary;

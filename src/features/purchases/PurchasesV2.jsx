@@ -4,7 +4,7 @@ import { theme } from "../../theme";
 
 import { useTranslate } from "../../useTranslate";
 
-import { PurchaseProvider } from "./context/PurchaseContext";
+import { PurchaseProvider } from "./context/PurchaseContext.jsx";
 
 import Search from "./components/Search";
 import Categories from "./components/Categories";

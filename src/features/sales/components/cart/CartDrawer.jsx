@@ -1,3 +1,4 @@
+import { X } from "lucide-react";
 import AppDrawer from "../../../../components/ui/AppDrawer";
 import AppButton from "../../../../components/ui/AppButton";
 export default function CartDrawer({
@@ -57,20 +58,17 @@ export default function CartDrawer({
         }}>
 
           <h3>
-            {t("cart.title")} 🧾
+            {t("cart.title")}
           </h3>
 
           <AppButton
             variant="secondary"
-            onClick={() =>
-              setShowCart(false)
-            }
-
-            style={{
-              padding: "8px 12px"
-            }}
+            size="sm"
+            leftIcon={<X size={16} />}
+            onClick={() => setShowCart(false)}
+            style={{ padding: "8px 12px" }}
           >
-            ✖
+            {lang === "ar" ? "إغلاق" : "Close"}
           </AppButton>
 
         </div>

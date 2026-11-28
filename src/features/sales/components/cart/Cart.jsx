@@ -6,10 +6,10 @@
   import useCartActions from "../../hooks/useCartActions";
   import {
   useCartContext
-} from "../../context/CartContext";
+} from "../../context/useCartContext";
 import {
   useSalesContext
-} from "../../context/SalesContext";
+} from "../../context/useSalesContext";
 
  export default function Cart() {
  const {
@@ -21,7 +21,6 @@ import {
   productsWithStock,
   popupActions,
   customerState,
-  checkoutState,
   handleCheckoutAction,
   saleDate,
   setSaleDate,
@@ -67,7 +66,6 @@ const {
     display: "flex",
     flexDirection: "column"
   }}>
-          <h2>{t("cart.title")} 🧾</h2>
           <div className="cart-content">
           {cart.length === 0 && (
             <p style={{ color: theme.colors.textSecondary, textAlign: "center" }}>

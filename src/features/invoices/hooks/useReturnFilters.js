@@ -1,3 +1,4 @@
+import { isInvoiceCancellationRecord } from "../../../utils/invoiceCancellation";
 import { useMemo } from "react";
 import { isDateInRange } from "../../../utils/dateFilter";
 
@@ -18,6 +19,8 @@ export default function useReturnFilters({
 }) {
   return useMemo(() => {
     return returns.filter((r) => {
+      if (isInvoiceCancellationRecord(r)) return false;
+
       const searchableText = [
         r.invoiceId,
         r.productName,

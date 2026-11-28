@@ -57,7 +57,7 @@ export default function AppModal({
           overflowY: "auto",
 
           boxShadow:
-            theme.colors.shadow
+            theme.shadow.xl
         }}
       >
 

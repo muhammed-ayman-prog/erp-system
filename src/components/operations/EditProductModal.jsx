@@ -52,7 +52,7 @@ export default function EditProductModal({
               fontWeight: 700,
             }}
           >
-            ✏️ {t("products.editProduct")}
+             {t("products.editProduct")}
           </h3>
         </div>
 
@@ -299,7 +299,7 @@ export default function EditProductModal({
             marginTop: "8px",
           }}
         >
-          💾 {t("common.save")}
+           {t("common.save")}
         </AppButton>
       </div>
     </AppModal>

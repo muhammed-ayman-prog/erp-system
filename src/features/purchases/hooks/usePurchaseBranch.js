@@ -14,7 +14,7 @@ export default function usePurchaseBranch() {
 
   const authorizedBranchIds = useMemo(
     () => getAuthorizedBranchIds(user),
-    [user?.role, user?.branchIds]
+    [user]
   );
 
   const effectiveBranchId = useMemo(() => {

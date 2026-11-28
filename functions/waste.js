@@ -1,8 +1,9 @@
 const { onCall, HttpsError } = require("firebase-functions/v2/https");
 const admin = require("firebase-admin");
+const { FieldValue } = require("firebase-admin/firestore");
 
 const { withLog } = require("./utils/withLog");
-const { getCurrentUser } = require("./utils/getCurrentUser");
+const { requireRoles, assertBranchAccess } = require("./utils/authorization");
 
 const WASTE_TYPES = new Set([
   "tester",
@@ -135,6 +136,173 @@ const normalizeWasteItems = (items) => {
   });
 };
 
+
+
+exports.createWaste = onCall(
+  withLog(
+    {
+      action: "CREATE_WASTE",
+      module: "Waste",
+      severity: "warning",
+    },
+    async (request) => {
+      const { uid, caller } = await requireRoles(request, ["owner", "branch_manager"]);
+      const { branchId, items: rawItems, businessDate } = request.data || {};
+      if (
+        typeof branchId !== "string" ||
+        !branchId.trim() ||
+        branchId !== branchId.trim() ||
+        branchId === "all" ||
+        branchId === "__all_assigned__"
+      ) {
+        throw new HttpsError("invalid-argument", "A concrete branch is required");
+      }
+      assertBranchAccess(caller, branchId);
+
+      validateBusinessDate(businessDate);
+
+      if (!Array.isArray(rawItems) || rawItems.length === 0 || rawItems.length > 100) {
+        throw new HttpsError("invalid-argument", "Waste items are invalid");
+      }
+
+      const items = rawItems.map((item) => {
+        const productId = typeof item?.productId === "string" ? item.productId.trim() : "";
+        const quantity = Number(item?.quantity);
+        const wasteType = WASTE_TYPES.has(item?.wasteType) ? item.wasteType : null;
+        const note = typeof item?.note === "string" ? item.note.trim() : "";
+
+        if (!productId || !Number.isFinite(quantity) || quantity <= 0) {
+          throw new HttpsError("invalid-argument", "Invalid waste item");
+        }
+        if (item?.wasteType && !wasteType) {
+          throw new HttpsError("invalid-argument", "Invalid waste type");
+        }
+        if (wasteType === "other" && !note) {
+          throw new HttpsError("invalid-argument", "Notes are required for other waste");
+        }
+        if (note.length > 500) {
+          throw new HttpsError("invalid-argument", "Waste note is too long");
+        }
+        return { productId, quantity, wasteType, note };
+      });
+
+      const db = admin.firestore();
+      const branchSnap = await db.collection("branches").doc(branchId).get();
+      if (!branchSnap.exists) {
+        throw new HttpsError("not-found", "Branch not found");
+      }
+      const branchData = branchSnap.data() || {};
+      if (branchData.archived === true || branchData.isArchived === true || ["disabled", "inactive", "archived"].includes(String(branchData.status || "").toLowerCase())) {
+        throw new HttpsError("failed-precondition", "Branch is unavailable");
+      }
+      const branchName = branchData.name || "";
+
+      const quantitiesByProduct = new Map();
+      for (const item of items) {
+        quantitiesByProduct.set(
+          item.productId,
+          (quantitiesByProduct.get(item.productId) || 0) + item.quantity
+        );
+      }
+
+      const inventoryRefs = new Map(
+        [...quantitiesByProduct.keys()].map((productId) => [
+          productId,
+          db.collection("inventory").doc(`${branchId}_${productId}`),
+        ])
+      );
+      const productRefs = new Map(
+        [...quantitiesByProduct.keys()].map((productId) => [
+          productId,
+          db.collection("products").doc(productId),
+        ])
+      );
+
+      const wasteOperationId = db.collection("stock").doc().id;
+      const inventoryChanges = await db.runTransaction(async (transaction) => {
+        // Read every product and inventory record before starting writes.
+        const snapshots = new Map();
+        for (const productId of quantitiesByProduct.keys()) {
+          const productSnap = await transaction.get(productRefs.get(productId));
+          if (!productSnap.exists) {
+            throw new HttpsError("invalid-argument", `Product not found: ${productId}`);
+          }
+          const inventorySnap = await transaction.get(inventoryRefs.get(productId));
+          if (!inventorySnap.exists) {
+            throw new HttpsError("failed-precondition", `Inventory record missing for product ${productId}`);
+          }
+          const current = Number(inventorySnap.data()?.quantity ?? 0);
+          if (!Number.isFinite(current) || current < 0) {
+            throw new HttpsError("failed-precondition", "Invalid inventory quantity");
+          }
+          const requested = quantitiesByProduct.get(productId);
+          if (requested > current) {
+            throw new HttpsError("failed-precondition", "Waste quantity exceeds available stock");
+          }
+          snapshots.set(productId, {
+            ref: inventoryRefs.get(productId),
+            before: current,
+            after: current - requested,
+          });
+        }
+
+        const now = FieldValue.serverTimestamp();
+        for (const entry of snapshots.values()) {
+          transaction.update(entry.ref, {
+            quantity: entry.after,
+            updatedAt: now,
+          });
+        }
+
+        for (const item of items) {
+          const stockRef = db.collection("stock").doc();
+          transaction.set(stockRef, {
+            productId: item.productId,
+            quantity: item.quantity,
+            branchId,
+            type: "waste",
+            direction: "OUT",
+            movementType: "WASTE",
+            movementSource: "WASTE",
+            source: "WASTE",
+            wasteOperationId,
+            wasteType: item.wasteType,
+            note: item.wasteType === "other" ? item.note : "",
+            businessDate,
+            createdAt: now,
+            userId: uid,
+          });
+        }
+
+        return [...snapshots.entries()].map(([productId, entry]) => ({
+          productId,
+          before: entry.before,
+          after: entry.after,
+        }));
+      });
+
+      return {
+        success: true,
+        branchId,
+        branchName,
+        targetId: wasteOperationId,
+        targetName: `Waste operation ${wasteOperationId}`,
+        before: inventoryChanges.map(({ productId, before }) => ({ productId, quantity: before })),
+        after: inventoryChanges.map(({ productId, after }) => ({ productId, quantity: after })),
+        logDetails: {
+          operationId: wasteOperationId,
+          branchId,
+          branchName,
+          itemCount: items.length,
+          totalQuantity: items.reduce((sum, item) => sum + item.quantity, 0),
+          businessDate,
+        },
+        wasteOperationId,
+      };
+    }
+  )
+);
+
 exports.updateWaste = onCall(
   withLog(
     {
@@ -147,33 +315,7 @@ exports.updateWaste = onCall(
       // Authentication
       // ------------------------------------------
 
-      const uid = request.auth?.uid;
-
-      if (!uid) {
-        throw new HttpsError(
-          "unauthenticated",
-          "Login first"
-        );
-      }
-
-      const caller = await getCurrentUser(uid);
-
-      if (!caller || caller.status !== "active") {
-        throw new HttpsError(
-          "permission-denied",
-          "Active user required"
-        );
-      }
-
-      if (
-        caller.role !== "owner" &&
-        caller.role !== "supervisor"
-      ) {
-        throw new HttpsError(
-          "permission-denied",
-          "You cannot edit waste operations"
-        );
-      }
+      const { uid, caller } = await requireRoles(request, ["owner", "supervisor"]);
 
       // ------------------------------------------
       // Payload
@@ -312,18 +454,7 @@ exports.updateWaste = onCall(
       // Branch authorization
       // ------------------------------------------
 
-      if (
-        caller.role === "supervisor" &&
-        (
-          !Array.isArray(caller.branchIds) ||
-          !caller.branchIds.includes(branchId)
-        )
-      ) {
-        throw new HttpsError(
-          "permission-denied",
-          "You cannot edit waste in this branch"
-        );
-      }
+      assertBranchAccess(caller, branchId);
 
       const branchSnap = await db
         .collection("branches")
@@ -572,7 +703,7 @@ exports.updateWaste = onCall(
 
           const operationCreatedAt =
             currentRecords[0].data.createdAt ||
-            admin.firestore.FieldValue.serverTimestamp();
+            FieldValue.serverTimestamp();
 
           const afterRecords = [];
           const retainedIds = new Set();
@@ -588,7 +719,7 @@ exports.updateWaste = onCall(
                 {
                   quantity,
                   updatedAt:
-                    admin.firestore.FieldValue.serverTimestamp(),
+                    FieldValue.serverTimestamp(),
                 }
               );
             }
@@ -635,7 +766,7 @@ exports.updateWaste = onCall(
                 originalUserId,
 
               updatedAt:
-                admin.firestore.FieldValue.serverTimestamp(),
+                FieldValue.serverTimestamp(),
 
               updatedBy: uid,
 

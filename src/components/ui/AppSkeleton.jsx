@@ -2,7 +2,7 @@ import { theme } from "../../theme";
 
 const shimmer = {
   background:
-    "linear-gradient(90deg,#f1f5f9 25%,#e2e8f0 37%,#f1f5f9 63%)",
+    "linear-gradient(90deg,var(--aps-surface-soft) 25%,var(--aps-border) 50%,var(--aps-surface-soft) 75%)",
   backgroundSize: "400% 100%",
   animation: "app-skeleton-loading 1.4s ease infinite",
 };
