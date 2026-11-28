@@ -1,0 +1,175 @@
+/* APS compact mobile topbar.
+   Loaded after index.css so this only refines the existing mobile header. */
+@media (max-width: 600px) {
+  .aps-topbar {
+    display: flex;
+    width: 100%;
+    min-width: 0;
+    min-height: 0;
+    flex-flow: row wrap;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 8px;
+    padding: 8px 10px;
+    border-radius: 14px;
+    top: 6px;
+  }
+
+  /* First row: menu + page title, language and user controls. */
+  .aps-topbar-start {
+    order: 0;
+    display: flex;
+    min-width: 0;
+    flex: 1 1 120px;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .aps-topbar-menu-button {
+    display: inline-grid !important;
+    width: 38px;
+    height: 38px;
+    min-width: 38px;
+    flex: 0 0 38px;
+    border-radius: 11px;
+  }
+
+  .aps-topbar-context {
+    min-width: 0;
+    flex: 1 1 auto;
+  }
+
+  .aps-topbar-context strong {
+    display: block;
+    overflow: hidden;
+    font-size: 14px;
+    line-height: 1.35;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .aps-topbar-context span {
+    display: none;
+  }
+
+  /* Flatten the visual wrapper so its controls can share the first row. */
+  .aps-topbar-end {
+    display: contents;
+  }
+
+  .aps-topbar-language {
+    order: 1;
+    min-width: 0;
+    flex: 0 0 auto;
+  }
+
+  .aps-topbar-language .aps-topbar-pill {
+    display: inline-flex;
+    width: 48px;
+    min-width: 48px;
+    min-height: 38px;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    padding: 0 5px;
+    border-radius: 11px;
+  }
+
+  .aps-topbar-language .aps-topbar-pill > svg:last-child {
+    display: none;
+  }
+
+  .aps-topbar-user {
+    order: 2;
+    min-width: 0;
+    flex: 0 0 auto;
+  }
+
+  .aps-topbar-user .aps-user-button {
+    display: inline-grid;
+    width: 40px;
+    min-width: 40px;
+    height: 40px;
+    min-height: 40px;
+    place-items: center;
+    padding: 2px;
+    border-radius: 11px;
+  }
+
+  .aps-topbar-user .aps-user-button > svg,
+  .aps-topbar-user .aps-user-copy {
+    display: none;
+  }
+
+  .aps-topbar-user .aps-user-avatar {
+    width: 32px;
+    height: 32px;
+  }
+
+  /* Second row: branch selector spans the full available width. */
+  .aps-branch-select-wrap {
+    order: 3;
+    display: flex;
+    width: 100%;
+    min-width: 0;
+    max-width: none;
+    min-height: 40px;
+    flex: 0 0 100%;
+    align-items: center;
+    gap: 7px;
+    padding-inline: 9px;
+    border-radius: 11px;
+  }
+
+  .aps-branch-select-wrap > svg {
+    width: 15px;
+    height: 15px;
+    flex: 0 0 15px;
+  }
+
+  .aps-branch-select-wrap select {
+    display: block;
+    width: 100%;
+    min-width: 0 !important;
+    max-width: 100% !important;
+    height: 38px;
+    overflow: hidden;
+    padding-inline: 2px 20px;
+    font-size: 13px;
+    text-overflow: ellipsis;
+  }
+}
+
+@media (max-width: 360px) {
+  .aps-topbar {
+    gap: 7px;
+    padding: 7px 8px;
+  }
+
+  .aps-topbar-start {
+    gap: 7px;
+  }
+
+  .aps-topbar-menu-button {
+    width: 36px;
+    height: 36px;
+    min-width: 36px;
+    flex-basis: 36px;
+  }
+
+  .aps-topbar-context strong {
+    font-size: 13px;
+  }
+
+  .aps-topbar-language .aps-topbar-pill {
+    width: 44px;
+    min-width: 44px;
+  }
+
+  .aps-topbar-user .aps-user-button {
+    width: 38px;
+    min-width: 38px;
+    height: 38px;
+    min-height: 38px;
+  }
+}

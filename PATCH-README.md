@@ -1,92 +1,40 @@
-# APS Dashboard — Waste & Financial Operations Patch
+# APS Compact Mobile Topbar Patch
 
-## التوافق
+## Target
+- Project: ERP A Perfume Story (APS)
+- Source baseline used for the unchanged layout files: `ERP-System-Final(3).zip` (2026-11-26)
+- Scope: mobile topbar only (`max-width: 600px`)
 
-- مبني على نسخة لوحة التحكم التنفيذية التي تم تركيبها على مشروع `ERP-System-Final`، بما يشمل تعديلات السايدبار والتسمية العربية **«لوحة التحكم»**.
-- هذا باتش تراكمي ومركّز على الداشبورد: يستبدل ملفات الداشبورد والـHook والترجمة فقط، ولا يستبدل ملفات التنقل أو المسارات.
-- لا يحتاج إلى تثبيت أي dependency جديدة.
+## Files in this patch
+- `src/main.jsx` — adds one import for the isolated mobile topbar stylesheet.
+- `src/mobile-topbar.css` — compact mobile-only layout overrides.
 
-## طريقة التركيب
+## What changes
+- Reduces the mobile header from a tall multi-row arrangement to two compact rows.
+- Row 1 places the menu button and page title alongside language and user controls.
+- Row 2 keeps the branch selector full width.
+- Reduces mobile padding and control dimensions.
+- Includes a narrower-device adjustment for screens up to 360px.
 
-1. خذ نسخة احتياطية أو تأكد من حفظ التعديلات الحالية في Git.
-2. فك ضغط ZIP مباشرة داخل جذر المشروع، مثل:
-   `C:\Users\zSkull\ERP-System-Final`
-3. وافق على استبدال الملفات الموجودة.
-4. شغّل من PowerShell داخل المشروع:
+## What does not change
+- Desktop and tablet layout (all rules are scoped to `max-width: 600px`).
+- Navigation drawer behavior, branch-selection logic, user menu, language menu, roles, permissions, routes, Firebase, Firestore, Cloud Functions, and data.
+- No dependency changes and no Firebase deployment required.
 
+## Installation
+1. Back up the current project.
+2. Extract this ZIP into the project root, preserving folders and allowing `src/main.jsx` to be replaced.
+3. Run:
    ```powershell
    npm run lint
    npm run build
    ```
+4. Test Arabic RTL and English LTR on a narrow phone viewport, including branch selection, language menu, user menu, and navigation drawer.
 
-5. اختبر البيانات على Firebase Emulator أو بيئة اختبار قبل النشر.
+## Validation performed during patch preparation
+- Confirmed the import path points to the included stylesheet.
+- Parsed the new CSS successfully.
+- Confirmed the CSS rules are scoped to mobile widths only.
+- ZIP archive integrity checked.
 
-## الملفات
-
-- `src/pages/Dashboard.jsx` — إضافة ملخص الهالك والمصروفات والسلف والحوافز وتحليلات الفروع والموظفين.
-- `src/pages/Dashboard.css` — تنسيق البطاقات الجديدة وتجهيزها للموبايل.
-- `src/hooks/useExecutiveDashboardData.js` — تحميل بيانات المخزون/حركات الهالك والمنتجات وفق الصلاحيات الحالية ونطاق الفرع.
-- `src/i18n.js` — نصوص عربية وإنجليزية للإضافات، مع الإبقاء على تسمية Dashboard العربية «لوحة التحكم».
-
-## ما تمت إضافته
-
-### الهالك — كميات فقط
-
-- إجمالي عدد عمليات الهالك خلال الفترة المحددة.
-- إجمالي كميات هالك الزيوت بالملليلتر `ML`.
-- إجمالي كميات هالك باقي الأصناف بالقطعة `PCS`.
-- أكثر الزيوت تعرضًا للهالك، وأكثر الأصناف الأخرى تعرضًا للهالك، كل قائمة بوحدتها؛ لا يتم جمع `ML` و`PCS` في إجمالي واحد.
-- توزيع الهالك حسب الفرع مع عرض الكميات بوحداتها المنفصلة.
-- توزيع أسباب الهالك حسب عدد سجلات الأصناف المسجلة لكل سبب.
-- مقارنة كمية الزيوت وكمية القطع بالفترة السابقة، وإظهار تنبيه عند ارتفاع أي منهما بنسبة 25% أو أكثر، إذا كانت هناك قيمة موجبة للمقارنة السابقة.
-- **لا يتم احتساب أو عرض أي تكلفة مالية للهالك**؛ لأن تكلفة المنتجات غير مدخلة حاليًا.
-
-### المصروفات
-
-- إجمالي المصروفات وعدد عملياتها في الفترة المحددة.
-- أعلى تصنيفات المصروفات.
-- توزيع المصروفات حسب الفرع.
-- نسبة المصروفات إلى صافي المبيعات، وتظهر فقط عند اكتمال بيانات المبيعات والمرتجعات ووجود صافي مبيعات موجب.
-- نسبة التغير في المصروفات مقارنة بالفترة السابقة، مع عرض قيمة مصروفات الفترة السابقة.
-- تنبيه عند زيادة المصروفات بنسبة 25% أو أكثر مقارنة بالفترة السابقة، عندما يكون للفترة السابقة إجمالي موجب.
-
-### السلف
-
-- إجمالي مبالغ السلف المسجلة خلال الفترة وعدد العمليات وعدد الموظفين.
-- أعلى الموظفين في مبالغ السلف المسجلة.
-- توزيع مبالغ السلف المسجلة حسب الفرع.
-- لا يتم عرض «رصيد مستحق» أو «مبالغ مسددة» أو «سلف متأخرة»؛ لأن السجلات الحالية لا تحتوي على حركات سداد أو مواعيد استحقاق أو رصيد متبقٍ.
-
-### الحوافز
-
-- إجمالي مبالغ الحوافز المسجلة خلال الفترة وعدد السجلات وعدد الموظفين.
-- أعلى الموظفين في مبالغ الحوافز المسجلة.
-- توزيع مبالغ الحوافز المسجلة حسب الفرع.
-- لا يتم تصنيف الحوافز على أنها «معتمدة» أو «مدفوعة» أو «غير مدفوعة»؛ لأن السجلات الحالية لا تحتوي على حالة اعتماد أو حالة صرف.
-
-## الصلاحيات ونطاق البيانات
-
-- قسم الهالك يظهر فقط لمن لديه `WASTE_VIEW`.
-- قسم المصروفات والسلف والحوافز يظهر فقط لمن لديه `EXPENSES_VIEW`.
-- يتم تحميل السجلات باستخدام خدمة النطاق حسب الفرع الموجودة بالفعل في المشروع، ولا يتم توسيع أي صلاحية Role.
-- يتم تحميل قائمة المنتجات عند توفر صلاحية المخزون أو الهالك حتى يمكن عرض أسماء الأصناف ووحداتها.
-- روابط الهالك والمصروفات تفتح الصفحات الحالية، ولا يتم تغيير المسارات.
-
-## ملاحظات مهمة
-
-- التحليلات تعتمد على سجلات `stock` من نوع الهالك، وعلى بيانات `products` لتحديد الزيوت. يتم تصنيف الزيوت إلى `ML`، وباقي المنتجات إلى `PCS`.
-- إجماليات السلف والحوافز تعكس السجلات الموجودة داخل الفترة المحددة فقط؛ لا تمثل رصيدًا تراكميًا أو التزامًا قائمًا.
-- المقارنة والتنبيهات تستخدم الفترة السابقة المساوية للفترة الحالية في نموذج التقارير.
-- لم يتم تعديل Firestore Rules أو Cloud Functions أو Schema أو بيانات الإنتاج، ولا يلزم Firebase Deploy.
-- التحميل التاريخي للبيانات يتم ضمن النطاق المتاح للمستخدم؛ قد تزيد قراءات Firestore مع تراكم السجلات بمرور الوقت.
-
-## التحقق المنفذ على ملفات الباتش
-
-- تحويل JSX/JavaScript للملفات المعدلة باستخدام TypeScript transpilation: **PASS**.
-- فحص `node --check` للـHook: **PASS**.
-- تحليل CSS باستخدام PostCSS: **PASS**.
-- فحص 20 استيرادًا نسبيًا: **PASS**.
-- فحص 194 مرجع ترجمة مباشر في الداشبورد: لا توجد مفاتيح ناقصة بالإنجليزية أو العربية، **PASS**.
-- اختبار تجريبي لتجميع الهالك وفصل `ML` و`PCS` وترتيب الأصناف وعدّ العمليات: **PASS**.
-- اختبار تجريبي لإجماليات المصروفات والسلف والحوافز وتوزيعها حسب الموظف والفرع: **PASS**.
-- لم يتم تشغيل `npm run lint` أو `npm run build` بالكامل في بيئة تجهيز هذا الباتش لعدم توفر `node_modules`. يجب تشغيلهما بعد التركيب في بيئة المشروع.
+A full ESLint/Vite build must be run in the user's project environment.

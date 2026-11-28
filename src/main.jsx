@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 
 import App from "./App.jsx";
 import "./index.css";
+import "./mobile-topbar.css";
 
 import { useAuth } from "./store/useAuth";
 import { applyThemeVariables } from "./theme/cssVariables";
