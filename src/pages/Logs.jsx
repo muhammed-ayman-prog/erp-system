@@ -8,7 +8,7 @@ import {
   startAfter,
 } from "firebase/firestore";
 
-import { db } from "../firebase";
+import { db } from "../firebaseDb";
 import LogsStats from "../components/logs/LogsStats";
 import LogsFilters from "../components/logs/LogsFilters";
 import LogsTable from "../components/logs/LogsTable";

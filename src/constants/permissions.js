@@ -62,6 +62,14 @@ export const PERMISSIONS = {
     "inventory.adjust",
 
 
+  // =========================
+  // PURCHASES
+  // =========================
+
+  PURCHASES_VIEW:
+    "purchases.view",
+
+
 
   // =========================
   // PRODUCTS

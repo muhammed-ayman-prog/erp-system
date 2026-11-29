@@ -5,7 +5,7 @@ import {
   query,
   where,
 } from "firebase/firestore";
-import { db } from "../firebase";
+import { db } from "../firebaseDb";
 import { useEffect, useState, useMemo, useLayoutEffect } from "react";
 import Topbar from "../components/Topbar";
 import { useAuth } from "../store/useAuth";

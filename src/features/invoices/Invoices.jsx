@@ -1,4 +1,4 @@
-  import { db } from "../../firebase";
+  import { db } from "../../firebaseDb";
   import useInvoices from "./hooks/useInvoices";
   import { useEffect, useState, useMemo, useCallback } from "react";
   import printInvoice from "./utils/printInvoice";

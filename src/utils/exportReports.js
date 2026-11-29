@@ -1,12 +1,4 @@
-import {
-  createExcelWorkbook,
-  addJsonWorksheet,
-  downloadExcelWorkbook,
-} from "./excelExport";
-import { jsPDF } from "jspdf";
-import { autoTable } from "jspdf-autotable";
 import { theme } from "../theme";
-import "../assets/fonts/amiriFont";
 
 function safeSheetName(name, index) {
   const cleaned = String(name || `Sheet${index + 1}`)
@@ -28,6 +20,8 @@ function activeLanguage(explicitLanguage) {
 
 export const exportToExcel = async (sheets, fileName = "report", options = {}) => {
   const lang = activeLanguage(options.lang);
+  const { createExcelWorkbook, addJsonWorksheet, downloadExcelWorkbook } =
+    await import("./excelExport");
   const workbook = createExcelWorkbook();
   const isSheetBundle = Array.isArray(sheets) && sheets.length > 0 && sheets.every(
     (entry) => entry && typeof entry === "object" && Object.prototype.hasOwnProperty.call(entry, "data")
@@ -129,11 +123,21 @@ function tableRows(data, isArabic) {
   };
 }
 
-export function exportReportBundleToPDF(bundle, fileName = "APS_Report") {
-  const doc = new jsPDF({ orientation: "landscape", unit: "mm", format: "a4" });
+export async function exportReportBundleToPDF(bundle, fileName = "APS_Report") {
+  const [jsPdfModule, autoTableModule] = await Promise.all([
+    import("jspdf"),
+    import("jspdf-autotable"),
+  ]);
+  const JsPDF = jsPdfModule.jsPDF || jsPdfModule.default;
+  const autoTable = autoTableModule.autoTable || autoTableModule.default;
+  const doc = new JsPDF({ orientation: "landscape", unit: "mm", format: "a4" });
   const brand = hexToRgb(theme.colors.primary);
   const muted = [94, 103, 115];
   const isArabic = Boolean(bundle?.isArabic);
+  if (isArabic) {
+    const { registerAmiriFont } = await import("./registerAmiriFont");
+    await registerAmiriFont(doc);
+  }
   const font = isArabic ? "Amiri-Regular" : "helvetica";
   let currentY = 14;
 
@@ -239,7 +243,7 @@ export function exportReportBundleToPDF(bundle, fileName = "APS_Report") {
 }
 
 export const exportToPDF = (data, title = "Report", options = {}) => {
-  exportReportBundleToPDF({
+  return exportReportBundleToPDF({
     title,
     period: new Date().toLocaleDateString(),
     sections: [{ title, data }],

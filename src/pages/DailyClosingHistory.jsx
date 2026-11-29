@@ -30,7 +30,7 @@ import {
 import { collection } from "firebase/firestore";
 
 import { exportClosingPDF } from "../utils/exportClosingPDF";
-import { db } from "../firebase";
+import { db } from "../firebaseDb";
 import { useAuth } from "../store/useAuth";
 import { useApp } from "../store/useApp";
 import { useTranslate } from "../useTranslate";
@@ -848,7 +848,9 @@ export default function DailyClosingHistory() {
                             aria-label={lang === "ar" ? "تحميل PDF" : "Download PDF"}
                             onClick={(event) => {
                               event.stopPropagation();
-                              exportClosingPDF(item, lang);
+                              exportClosingPDF(item, lang).catch((error) => {
+                                console.error("Daily closing PDF export failed:", error);
+                              });
                             }}
                             style={{
                               width: 39,

@@ -6,7 +6,8 @@ import {
   where,
 } from "firebase/firestore";
 
-import { db, functions } from "../../../firebase";
+import { db } from "../../../firebaseDb";
+import { functions } from "../../../firebaseFunctions";
 import { httpsCallable } from "firebase/functions";
 import {
   isValidBusinessDate,

@@ -35,7 +35,7 @@ import {
   where,
 } from "firebase/firestore";
 
-import { db } from "../firebase";
+import { db } from "../firebaseDb";
 import { useTranslate } from "../useTranslate";
 import { useAuth } from "../store/useAuth";
 import { useApp } from "../store/useApp";
@@ -429,10 +429,14 @@ export default function Reports() {
     ...(user?.role === "owner" ? [{ sheet: "Audit_Logs", data: recordRows.logs }] : []),
   ];
 
-  const handleExcel = () => {
-    exportReportBundleToExcel(buildExportSheets(), `APS_Report_${range.from}_${range.to}`);
+  const handleExcel = async () => {
+    try {
+      await exportReportBundleToExcel(buildExportSheets(), `APS_Report_${range.from}_${range.to}`);
+    } catch (error) {
+      console.error("Reports Excel export failed:", error);
+    }
   };
-  const handlePDF = () => {
+  const handlePDF = async () => {
     const sections = [
       { title: label("أداء الفروع وتحقيق التارجت", "Branch performance & target achievement"), data: model.branchRows.map((row, index) => ({ rank: index + 1, branch: row.name, grossSales: money(row.grossSales, lang), returns: money(row.returnAmount, lang), netSales: money(row.netSales, lang), expenses: money(row.expenseAmount, lang), target: money(row.targetAmount, lang), achievement: percent(row.achievement, lang), invoices: row.invoiceCount, averageInvoice: money(row.averageInvoice, lang) })) },
       { title: label("نمو المبيعات والفواتير حسب الفرع", "Branch sales and invoice growth"), data: branchGrowthRows.map((row) => ({ branch: row.name, currentNetSales: money(row.netSales, lang), previousNetSales: money(row.previousNetSales, lang), salesGrowth: growthLabel(row.growth, lang), currentInvoices: row.invoiceCount, previousInvoices: row.previousInvoiceCount, invoiceGrowth: growthLabel(row.invoiceGrowth, lang), averageInvoice: money(row.averageInvoice, lang), averageInvoiceGrowth: growthLabel(row.averageInvoiceGrowth, lang) })) },
@@ -457,7 +461,8 @@ export default function Reports() {
       { title: label("التقفيلات اليومية", "Daily closings"), data: recordRows.closings },
       ...(user?.role === "owner" ? [{ title: label("سجل نشاط النظام", "System audit activity"), data: recordRows.logs }] : []),
     ];
-    exportReportBundleToPDF({
+    try {
+      await exportReportBundleToPDF({
       title: label("تقرير أداء A Perfume Story", "A Perfume Story Performance Report"),
       period: `${range.from} — ${range.to}`,
       summary: [
@@ -471,7 +476,10 @@ export default function Reports() {
       sections,
       logo,
       isArabic,
-    }, `APS_Report_${range.from}_${range.to}`);
+      }, `APS_Report_${range.from}_${range.to}`);
+    } catch (error) {
+      console.error("Reports PDF export failed:", error);
+    }
   };
 
   const tabs = [

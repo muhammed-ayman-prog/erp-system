@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { collection } from "firebase/firestore";
 
-import { db } from "../../../firebase";
+import { db } from "../../../firebaseDb";
 import { subscribeBranchScopedCollection } from "../../../constants/branches";
 
 export default function useReturns({ branchId, allBranches = false, user } = {}) {

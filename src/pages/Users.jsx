@@ -1,5 +1,5 @@
 import { useEffect, useState, useMemo } from "react";
-import { auth } from "../firebase";
+import { auth } from "../firebaseAuth";
 import { signOut } from "firebase/auth";
 import {
   createUserService,

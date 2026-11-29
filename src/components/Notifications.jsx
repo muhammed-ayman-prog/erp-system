@@ -1,6 +1,6 @@
 import { Bell, BellOff, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useState, useRef } from "react";
-import { db } from "../firebase";
+import { db } from "../firebaseDb";
 import {
   collection,
   onSnapshot,

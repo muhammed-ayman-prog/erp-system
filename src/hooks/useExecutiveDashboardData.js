@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { collection, getDocs, query, where } from "firebase/firestore";
 
-import { db } from "../firebase";
+import { db } from "../firebaseDb";
 import { getBranchScopedCollection, getBranchesForUser } from "../constants/branches";
 import { getEffectiveBranchId, ALL_ASSIGNED_BRANCHES } from "../utils/branchAccess";
 import { useAuth } from "../store/useAuth";
@@ -96,6 +96,7 @@ export default function useExecutiveDashboardData() {
       const canViewSales = hasPermission(user, PERMISSIONS.SALES_VIEW);
       const canViewExpenses = hasPermission(user, PERMISSIONS.EXPENSES_VIEW);
       const canViewInventory = hasPermission(user, PERMISSIONS.INVENTORY_VIEW);
+      const canViewPurchases = hasPermission(user, PERMISSIONS.PURCHASES_VIEW);
       const canViewWaste = hasPermission(user, PERMISSIONS.WASTE_VIEW);
       const canViewStockMovements = canViewInventory || canViewWaste;
       const canViewTargets = hasPermission(user, PERMISSIONS.TARGETS_VIEW);
@@ -107,7 +108,8 @@ export default function useExecutiveDashboardData() {
       const scopedCollectionNames = [
         ...(canViewSales ? ["sales", "returns"] : []),
         ...(canViewExpenses ? ["expenses", "loans", "bonuses"] : []),
-        ...(canViewInventory ? ["purchases", "inventory"] : []),
+        ...(canViewPurchases ? ["purchases"] : []),
+        ...(canViewInventory ? ["inventory"] : []),
         ...(canViewStockMovements ? ["stock"] : []),
         ...(canViewTargets && user.role !== "sales" ? ["monthlyTargets", "monthlyEmployeeTargets"] : []),
         ...(canViewClosings ? ["dailyClosings"] : []),

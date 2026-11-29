@@ -10,7 +10,7 @@ import {
   where,
   writeBatch,
 } from "firebase/firestore";
-import { db } from "../../../firebase";
+import { db } from "../../../firebaseDb";
 import logAction from "../../../utils/logAction";
 
 export function getMonthlyTargetId(month, branchId) {

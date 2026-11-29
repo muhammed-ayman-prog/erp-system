@@ -7,7 +7,7 @@ import {
 
 import toast from "react-hot-toast";
 
-import { db } from "../../../firebase";
+import { db } from "../../../firebaseDb";
 import { subscribeBranchScopedCollection } from "../../../constants/branches";
 import {
   createBonusService,

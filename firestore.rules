@@ -53,6 +53,11 @@
           ((isSupervisor() || isBranchManager() || isAssistantManager()) && hasBranchAccess(branchId));
       }
 
+      function canReadPurchases(branchId) {
+        return isOwner() ||
+          ((isSupervisor() || isAssistantManager()) && hasBranchAccess(branchId));
+      }
+
       function canReadCostDetails(branchId) {
         return isOwner();
       }
@@ -295,9 +300,10 @@ match /stock/{docId} {
 
   match /purchases/{purchaseId} {
 
-    // Purchase records contain stock quantities and branch metadata, not cost
-    // or profit fields. Preserve the role matrix for the Purchases screen.
-    allow read: if isLoggedIn() && canReadBranchFinancialData(resource.data.branchId);
+    // Purchase access is separate from inventory access. Branch Managers can
+    // view inventory, but purchases are limited to Owner, Supervisor and
+    // Assistant Manager within their authorized branch scope.
+    allow read: if isLoggedIn() && canReadPurchases(resource.data.branchId);
 
     // Purchase create and undo are handled by callable Cloud Functions.
     allow create, update, delete: if false;

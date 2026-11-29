@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { httpsCallable } from "firebase/functions";
-import { functions } from "../../../firebase";
+import { functions } from "../../../firebaseFunctions";
 
 export function useCustomerLookup(branchId) {
 

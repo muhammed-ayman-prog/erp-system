@@ -9,7 +9,7 @@ import {
   getDocs
 } from "firebase/firestore";
 
-import { db } from "../firebase";
+import { db } from "../firebaseDb";
 import calculateTopProducts from
 "../utils/dashboard/calculateTopProducts";
 

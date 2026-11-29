@@ -14,11 +14,6 @@ import { useAuth } from "../../store/useAuth";
 import { useApp } from "../../store/useApp";
 import { theme } from "../../theme";
 import { useTranslate } from "../../useTranslate";
-import {
-  createExcelWorkbook,
-  addJsonWorksheet,
-  downloadExcelWorkbook,
-} from "../../utils/excelExport";
 import ExpenseHeader from "./components/ExpenseHeader";
 import ExpenseTabs from "./components/ExpenseTabs";
 import ExpenseToolbar from "./components/ExpenseToolbar"; 
@@ -414,6 +409,8 @@ const exportToExcel = async () => {
   }));
 }
 
+  const { createExcelWorkbook, addJsonWorksheet, downloadExcelWorkbook } =
+    await import("../../utils/excelExport");
   const workbook = createExcelWorkbook();
   addJsonWorksheet(workbook, tab, data);
 

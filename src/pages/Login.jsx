@@ -20,7 +20,7 @@ import {
   Sparkles,
 } from "lucide-react";
 
-import { auth } from "../firebase";
+import { auth } from "../firebaseAuth";
 
 const getSavedEmail = () => {
   try {

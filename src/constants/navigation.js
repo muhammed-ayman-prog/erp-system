@@ -120,7 +120,7 @@ export const NAVIGATION_ITEMS = [
           PackagePlus,
 
         permission:
-          PERMISSIONS.INVENTORY_VIEW
+          PERMISSIONS.PURCHASES_VIEW
       },
 
       {

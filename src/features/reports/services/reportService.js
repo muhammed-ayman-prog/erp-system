@@ -5,7 +5,7 @@ import {
   where,
   Timestamp,
 } from "firebase/firestore";
-import { db } from "../../../firebase";
+import { db } from "../../../firebaseDb";
 
 const MONTHLY_FIELDS = {
   sales: ["businessDate", "saleDate", "createdAt"],

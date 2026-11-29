@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { collection, getDocs, limit, query, where } from "firebase/firestore";
-import { db } from "../../../../firebase";
+import { db } from "../../../../firebaseDb";
 
 export default function usePurchaseStockDetails(purchaseId, branchId) {
   const [result, setResult] = useState({ key: "", movements: [], error: null, loading: false, unavailable: true });

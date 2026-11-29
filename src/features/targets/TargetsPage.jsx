@@ -12,7 +12,7 @@ import {
   UserRound,
 } from "lucide-react";
 import { collection, getDocs, query, where } from "firebase/firestore";
-import { db } from "../../firebase";
+import { db } from "../../firebaseDb";
 import { useAuth } from "../../store/useAuth";
 import { useApp } from "../../store/useApp";
 import { useTranslate } from "../../useTranslate";

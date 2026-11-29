@@ -6,7 +6,7 @@ import {
   onSnapshot,
 } from "firebase/firestore";
 
-import { db } from "../../../firebase";
+import { db } from "../../../firebaseDb";
 import { useAuth } from "../../../store/useAuth";
 import { getBranchesForUser, subscribeBranchScopedCollection } from "../../../constants/branches";
 import { getEffectiveBranchId } from "../../../utils/branchAccess";

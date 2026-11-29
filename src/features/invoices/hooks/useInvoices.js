@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { collection } from "firebase/firestore";
 
-import { db } from "../../../firebase";
+import { db } from "../../../firebaseDb";
 import { subscribeBranchScopedCollection } from "../../../constants/branches";
 
 export default function useInvoices({ branchId, allBranches = false, user }) {

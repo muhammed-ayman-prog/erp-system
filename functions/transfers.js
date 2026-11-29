@@ -50,6 +50,13 @@ function validateTransferDate(value) {
   return value;
 }
 
+function normalizeRole(role) {
+  const normalized = typeof role === "string"
+    ? role.trim().toLowerCase().replace(/[\s-]+/g, "_")
+    : "";
+  return normalized === "manager" ? "branch_manager" : normalized;
+}
+
 function requireAuth(request) {
   if (!request.auth?.uid) {
     throw new HttpsError("unauthenticated", "Login first");
@@ -62,7 +69,7 @@ async function requireActiveUser(uid) {
   if (!user || user.status !== "active") {
     throw new HttpsError("permission-denied", "Active user required");
   }
-  return { ...user };
+  return { ...user, role: normalizeRole(user.role) };
 }
 
 function validateTransferInput(data = {}) {
@@ -214,8 +221,8 @@ async function getRequestNotificationRecipients(requester, fromBranch) {
     .filter((user) => {
       if (user.status !== "active" || user.uid === requester.uid) return false;
       if (user.role === "owner") return true;
-      return requester.role === "branch_manager"
-        && user.role === "supervisor"
+      return normalizeRole(requester.role) === "branch_manager"
+        && normalizeRole(user.role) === "supervisor"
         && ((Array.isArray(user.branchIds) && user.branchIds.includes(fromBranch)) || user.branchId === fromBranch);
     })
     .map((user) => user.uid);
@@ -329,6 +336,7 @@ async function decideTransferRequest(request, decision) {
     }
 
     const transferRequest = requestSnap.data();
+    const requestedByRole = normalizeRole(transferRequest.requestedByRole);
     if (transferRequest.status !== "pending") {
       throw new HttpsError("failed-precondition", "This request has already been processed");
     }
@@ -336,14 +344,14 @@ async function decideTransferRequest(request, decision) {
       throw new HttpsError("permission-denied", "You cannot approve or reject your own request");
     }
 
-    if (transferRequest.requestedByRole === "branch_manager") {
+    if (requestedByRole === "branch_manager") {
       if (!["owner", "supervisor"].includes(user.role)) {
         throw new HttpsError("permission-denied", "Only a supervisor or owner can review this request");
       }
       if (user.role === "supervisor") {
         assertCanRequestFromBranch(user, transferRequest.fromBranch);
       }
-    } else if (transferRequest.requestedByRole === "supervisor") {
+    } else if (requestedByRole === "supervisor") {
       if (user.role !== "owner") {
         throw new HttpsError("permission-denied", "Only the owner can review a supervisor request");
       }
@@ -374,7 +382,7 @@ async function decideTransferRequest(request, decision) {
       }, context, {
         uid: transferRequest.requestedBy,
         name: transferRequest.requestedByName,
-        role: transferRequest.requestedByRole,
+        role: requestedByRole,
       }, undefined, { uid, name: user.name });
       transferId = transferRef.id;
       transferRefHolder.id = transferId;

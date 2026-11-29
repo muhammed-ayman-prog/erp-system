@@ -4,10 +4,8 @@ import {
   getDocs,
 } from "firebase/firestore";
 
-import {
-  functions,
-  db,
-} from "../../../firebase";
+import { functions } from "../../../firebaseFunctions";
+import { db } from "../../../firebaseDb";
 
 
 // ==========================

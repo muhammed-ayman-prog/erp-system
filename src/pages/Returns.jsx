@@ -3,7 +3,7 @@ import { PackageSearch, ClipboardList } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { collection } from "firebase/firestore";
 
-import { db } from "../firebase";
+import { db } from "../firebaseDb";
 import { useTranslate } from "../useTranslate";
 import { useAuth } from "../store/useAuth";
 import { useApp } from "../store/useApp";

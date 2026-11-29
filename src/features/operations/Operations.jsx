@@ -1,5 +1,5 @@
   import { useEffect, useState, useMemo } from "react";
-  import { db } from "../../firebase";
+  import { db } from "../../firebaseDb";
   import {
     addDoc,
     collection,

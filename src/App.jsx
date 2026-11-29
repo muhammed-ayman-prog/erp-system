@@ -1,72 +1,38 @@
-import {
-  lazy,
-  Suspense,
-  useLayoutEffect,
-} from "react";
+import { lazy, Suspense, useLayoutEffect } from "react";
 import { BrowserRouter as Router, Routes, Route, Navigate } from "react-router-dom";
+import { Toaster } from "react-hot-toast";
 import { useAuth } from "./store/useAuth";
 import { useTranslate } from "./useTranslate";
-
-import Login from "./pages/Login";
-import SalesPage from "./features/sales/pages/SalesPage";;
-import DailyClosing from "./pages/DailyClosing";
-import Branches from "./pages/Branches";
-import Users from "./pages/Users";
-import Settings from "./pages/Settings";
-import Operations from "./pages/Operations";
-import Expenses from "./features/expenses";
-import Waste from "./features/waste/Waste";
-import Returns from "./pages/Returns";
-import Layout from "./components/Layout";
-import DailyClosingHistory
-from "./pages/DailyClosingHistory";
 import ProtectedRoute from "./routes/ProtectedRoute";
-import {
-  PERMISSIONS
-} from "./constants/permissions";
-import { Toaster } from "react-hot-toast";
-import Splash from "./pages/Splash";
-import Home from "./pages/Home";
-import PurchaseHistory from "./features/purchases/history/PurchaseHistory";
-const Dashboard = lazy(() =>
-  import("./pages/Dashboard")
-);
+import { PERMISSIONS } from "./constants/permissions";
 
-const Reports = lazy(() =>
-  import("./pages/Reports")
-);
+// Route-level code splitting keeps feature pages out of the initial application bundle.
+const Layout = lazy(() => import("./components/Layout"));
+const Login = lazy(() => import("./pages/Login"));
+const Splash = lazy(() => import("./pages/Splash"));
+const Home = lazy(() => import("./pages/Home"));
+const SalesPage = lazy(() => import("./features/sales/pages/SalesPage"));
+const DailyClosing = lazy(() => import("./pages/DailyClosing"));
+const DailyClosingHistory = lazy(() => import("./pages/DailyClosingHistory"));
+const Branches = lazy(() => import("./pages/Branches"));
+const Users = lazy(() => import("./pages/Users"));
+const Settings = lazy(() => import("./pages/Settings"));
+const Operations = lazy(() => import("./pages/Operations"));
+const Expenses = lazy(() => import("./features/expenses"));
+const Waste = lazy(() => import("./features/waste/Waste"));
+const Returns = lazy(() => import("./pages/Returns"));
+const PurchaseHistory = lazy(() => import("./features/purchases/history/PurchaseHistory"));
+const Dashboard = lazy(() => import("./pages/Dashboard"));
+const Reports = lazy(() => import("./pages/Reports"));
+const TargetsPage = lazy(() => import("./features/targets/TargetsPage"));
+const Inventory = lazy(() => import("./pages/Inventory"));
+const Customers = lazy(() => import("./pages/Customers"));
+const CustomerProfile = lazy(() => import("./pages/CustomerProfile"));
+const PurchasesV2 = lazy(() => import("./features/purchases/PurchasesV2"));
+const Invoices = lazy(() => import("./features/invoices/Invoices"));
+const Logs = lazy(() => import("./pages/Logs"));
+const Pricing = lazy(() => import("./pages/Pricing"));
 
-const TargetsPage = lazy(() =>
-  import("./features/targets/TargetsPage")
-);
-
-const Inventory = lazy(() =>
-  import("./pages/Inventory")
-);
-
-const Customers = lazy(() =>
-  import("./pages/Customers")
-);
-
-const CustomerProfile = lazy(() =>
-  import("./pages/CustomerProfile")
-);
-
-const PurchasesV2 = lazy(() =>
-  import("./features/purchases/PurchasesV2")
-);
-
-const Invoices = lazy(() =>
-  import("./features/invoices/Invoices")
-);
-
-const Logs = lazy(() =>
-  import("./pages/Logs")
-);
-
-const Pricing = lazy(() =>
-  import("./pages/Pricing")
-);
 function AppLoading() {
   const { t } = useTranslate();
 
@@ -196,7 +162,7 @@ function App() {
               <Route
                 element={
                   <ProtectedRoute
-                    permissions={[PERMISSIONS.INVENTORY_VIEW]}
+                    permissions={[PERMISSIONS.PURCHASES_VIEW]}
                   />
                 }
               >

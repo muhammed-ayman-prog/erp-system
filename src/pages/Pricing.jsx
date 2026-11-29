@@ -23,7 +23,7 @@ import { LOG_ACTIONS } from "../constants/logActions";
 import { LOG_MODULES } from "../constants/logModules";
 import { useAuth } from "../store/useAuth";
 import { useTranslate } from "../useTranslate";
-import { db } from "../firebase";
+import { db } from "../firebaseDb";
 import toast from "react-hot-toast";
 import "./Pricing.css";
 

@@ -6,7 +6,7 @@ import {
   where,
 } from "firebase/firestore";
 
-import { db } from "../../../firebase";
+import { db } from "../../../firebaseDb";
 
 const EMPTY_RETURN_ITEMS = Object.freeze([]);
 

@@ -30,7 +30,8 @@ import {
   AlertCircle
 } from "lucide-react";
 
-import { db, functions } from "../firebase";
+import { db } from "../firebaseDb";
+import { functions } from "../firebaseFunctions";
 
 import { useAuth } from "../store/useAuth";
 

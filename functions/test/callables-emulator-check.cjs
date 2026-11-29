@@ -398,6 +398,9 @@ async function main() {
   await check('Sales cannot create purchases', async () => {
     await expectStatus('Sales createPurchase', 'createPurchase', sales, { branchId: branchA, items: [{ productId, quantity: 1 }] }, 'PERMISSION_DENIED');
   });
+  await check('Branch Manager cannot create purchases', async () => {
+    await expectStatus('Branch Manager createPurchase', 'createPurchase', managerA, { branchId: branchA, items: [{ productId, quantity: 1 }] }, 'PERMISSION_DENIED');
+  });
   await check('Assistant Manager can create a purchase in their assigned branch', async () => {
     const result = await expectSuccess('Assistant createPurchase', 'createPurchase', assistantA, {
       branchId: branchA, items: [{ productId, quantity: 2 }],
@@ -405,6 +408,9 @@ async function main() {
     createdPurchaseId = result.purchaseId;
     if (!createdPurchaseId) throw new Error('createPurchase did not return purchaseId');
     cleanupDocs.set('purchases', [...(cleanupDocs.get('purchases') || []), createdPurchaseId]);
+  });
+  await check('Branch Manager cannot undo purchases', async () => {
+    await expectStatus('Branch Manager undoPurchase', 'undoPurchase', managerA, { purchaseId: createdPurchaseId || 'qa-nonexistent' }, 'PERMISSION_DENIED');
   });
   await check('Assistant Manager cannot undo purchases (backend role policy)', async () => {
     await expectStatus('Assistant undoPurchase', 'undoPurchase', assistantA, { purchaseId: createdPurchaseId || 'qa-nonexistent' }, 'PERMISSION_DENIED');

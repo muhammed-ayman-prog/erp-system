@@ -32,7 +32,7 @@ import {
 } from "lucide-react";
 
 import { collection, where } from "firebase/firestore";
-import { db } from "../firebase";
+import { db } from "../firebaseDb";
 import { useAuth } from "../store/useAuth";
 import { useApp } from "../store/useApp";
 import { getBranchNames, subscribeBranchScopedCollection } from "../constants/branches";
@@ -266,7 +266,7 @@ export default function Home() {
             path: "/purchases",
             icon: PackagePlus,
             color: "var(--aps-brand-600)",
-            permission: PERMISSIONS.INVENTORY_VIEW,
+            permission: PERMISSIONS.PURCHASES_VIEW,
           },
           {
             id: "waste",

@@ -1,11 +1,3 @@
-import {
-  createExcelWorkbook,
-  addJsonWorksheet,
-  downloadExcelWorkbook,
-} from "../../../utils/excelExport";
-import jsPDF from "jspdf";
-import autoTable from "jspdf-autotable";
-import "../../../assets/fonts/amiriFont";
 
 const n = (value) => Number.isFinite(Number(value)) ? Number(value) : 0;
 const money = (value, lang) => `${new Intl.NumberFormat(lang === "ar" ? "ar-EG" : "en-US", { maximumFractionDigits: 2 }).format(n(value))} ${lang === "ar" ? "جنيه" : "EGP"}`;
@@ -266,6 +258,8 @@ function createWorkbookSheets(report, lang, branchName) {
 }
 
 export async function exportMonthlyReportExcel(report, { lang = "ar", month, branchName = "" } = {}) {
+  const { createExcelWorkbook, addJsonWorksheet, downloadExcelWorkbook } =
+    await import("../../../utils/excelExport");
   const workbook = createExcelWorkbook();
   const sheets = createWorkbookSheets(report, lang, branchName);
 
@@ -283,13 +277,23 @@ export async function exportMonthlyReportExcel(report, { lang = "ar", month, bra
 }
 
 export async function exportMonthlyReportPDF(report, { lang = "ar", month, branchName = "" } = {}) {
+  const [jsPdfModule, autoTableModule] = await Promise.all([
+    import("jspdf"),
+    import("jspdf-autotable"),
+  ]);
+  const JsPDF = jsPdfModule.jsPDF || jsPdfModule.default;
+  const autoTable = autoTableModule.default || autoTableModule.autoTable;
   const ar = lang === "ar";
   const t = (a, e) => ar ? a : e;
-  const doc = new jsPDF({ orientation: "landscape", unit: "mm", format: "a4" });
+  const doc = new JsPDF({ orientation: "landscape", unit: "mm", format: "a4" });
+  if (ar) {
+    const { registerAmiriFont } = await import("../../../utils/registerAmiriFont");
+    await registerAmiriFont(doc);
+  }
   const pageWidth = doc.internal.pageSize.getWidth();
   const textAlign = ar ? "right" : "left";
   const textX = ar ? pageWidth - 14 : 14;
-  const font = "Amiri-Regular";
+  const font = ar ? "Amiri-Regular" : "helvetica";
   doc.setFont(font, "normal");
   doc.setLanguage(ar ? "ar" : "en");
   doc.setTextColor(122, 54, 9);

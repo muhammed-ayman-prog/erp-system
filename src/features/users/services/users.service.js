@@ -7,10 +7,8 @@ import {
   httpsCallable,
 } from "firebase/functions";
 
-import {
-  db,
-  functions,
-} from "../../../firebase";
+import { db } from "../../../firebaseDb";
+import { functions } from "../../../firebaseFunctions";
 
 // ======================
 // GET USERS

@@ -5,7 +5,7 @@ import {
   query,
   where,
 } from "firebase/firestore";
-import { db } from "../../../firebase";
+import { db } from "../../../firebaseDb";
 
 const sortNewestFirst = (items) =>
   items.sort((a, b) => {

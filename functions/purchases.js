@@ -28,7 +28,7 @@ exports.createPurchase = onCall(
     },
     async (request) => {
 
-      const allowedPurchaseRoles = ["owner", "supervisor", "branch_manager", "assistant_manager"];
+      const allowedPurchaseRoles = ["owner", "supervisor", "assistant_manager"];
       const { uid: callerUid, caller: userData } = await requireRoles(request, allowedPurchaseRoles);
       const { branchId, items } = request.data || {};
 
@@ -184,7 +184,7 @@ exports.undoPurchase = onCall(
       severity: "warning",
     },
     async (request) => {
-      const allowedRoles = ["owner", "supervisor", "branch_manager"];
+      const allowedRoles = ["owner", "supervisor"];
       const { uid: callerUid, caller } = await requireRoles(request, allowedRoles);
 
       const purchaseId = request.data?.purchaseId;

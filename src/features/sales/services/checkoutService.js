@@ -1,5 +1,5 @@
 import { httpsCallable } from "firebase/functions";
-import { functions } from "../../../firebase";
+import { functions } from "../../../firebaseFunctions";
 
 /**
  * Checkout writes are performed by the callable backend so inventory,

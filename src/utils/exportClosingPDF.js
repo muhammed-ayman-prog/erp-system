@@ -1,7 +1,3 @@
-import jsPDF from "jspdf";
-import autoTable from "jspdf-autotable";
-
-import "../assets/fonts/amiriFont";
 import logo from "../assets/logo.png";
 
 // ======================================================
@@ -301,13 +297,19 @@ const getStatus = (
 // EXPORT
 // ======================================================
 
-export const exportClosingPDF = (
+export const exportClosingPDF = async (
   item,
   lang = "ar"
 ) => {
+  const [jsPdfModule, autoTableModule] = await Promise.all([
+    import("jspdf"),
+    import("jspdf-autotable"),
+  ]);
+  const JsPDF = jsPdfModule.jsPDF || jsPdfModule.default;
+  const autoTable = autoTableModule.default || autoTableModule.autoTable;
 
-  const isArabic =
-    lang === "ar";
+  const isArabic = lang === "ar";
+  const pdfFont = isArabic ? "Amiri-Regular" : "helvetica";
 
   const t =
     TEXT[lang];
@@ -323,7 +325,7 @@ export const exportClosingPDF = (
   // ======================================================
 
   const doc =
-    new jsPDF({
+    new JsPDF({
 
       orientation:
         "portrait",
@@ -336,10 +338,14 @@ export const exportClosingPDF = (
 
     });
 
-  doc.setFont(
-    "Amiri-Regular",
-    "normal"
-  );
+  // Fetch and register the Arabic font only for Arabic PDFs.
+  // English PDFs use jsPDF's built-in Helvetica font and avoid the extra font request.
+  if (isArabic) {
+    const { registerAmiriFont } = await import("./registerAmiriFont");
+    await registerAmiriFont(doc);
+  }
+
+  doc.setFont(pdfFont, "normal");
 
   doc.setLanguage(
     isArabic
@@ -426,10 +432,7 @@ export const exportClosingPDF = (
   // TITLE
   // ======================================================
 
-  doc.setFont(
-    "Amiri-Regular",
-    "normal"
-  );
+  doc.setFont(pdfFont, "normal");
 
   doc.setFontSize(24);
 
@@ -522,7 +525,7 @@ export const exportClosingPDF = (
     styles: {
 
       font:
-        "Amiri-Regular",
+        pdfFont,
 
       fontStyle:
         "normal",
@@ -741,7 +744,7 @@ export const exportClosingPDF = (
     styles: {
 
       font:
-        "Amiri-Regular",
+        pdfFont,
 
       fontStyle:
         "normal",
@@ -778,7 +781,7 @@ export const exportClosingPDF = (
     headStyles: {
 
       font:
-        "Amiri-Regular",
+        pdfFont,
 
       fontStyle:
         "normal",

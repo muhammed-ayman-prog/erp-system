@@ -1,6 +1,13 @@
 const { HttpsError } = require("firebase-functions/v2/https");
 const { getCurrentUser } = require("./getCurrentUser");
 
+function normalizeRole(role) {
+  const normalized = typeof role === "string"
+    ? role.trim().toLowerCase().replace(/[\s-]+/g, "_")
+    : "";
+  return normalized === "manager" ? "branch_manager" : normalized;
+}
+
 function normalizeBranchIds(user) {
   const values = Array.isArray(user?.branchIds) ? user.branchIds : [];
   const ids = values.filter((id) => typeof id === "string" && id.trim());
@@ -15,7 +22,9 @@ async function requireActiveCaller(request) {
   if (!caller || caller.status !== "active") {
     throw new HttpsError("permission-denied", "Active user account required");
   }
-  return { uid, caller };
+  // Keep legacy "manager" profiles aligned with the canonical branch_manager
+  // role before any callable role checks run.
+  return { uid, caller: { ...caller, role: normalizeRole(caller.role) } };
 }
 
 async function requireRoles(request, allowedRoles) {
@@ -61,6 +70,7 @@ function validateText(value, label, max = 200, required = false) {
 }
 
 module.exports = {
+  normalizeRole,
   normalizeBranchIds,
   requireActiveCaller,
   requireRoles,

@@ -9,7 +9,7 @@ import {
   onSnapshot,
   updateDoc
 } from "firebase/firestore";
-import { db } from "../firebase";
+import { db } from "../firebaseDb";
 import {
   LineChart,
   Line,

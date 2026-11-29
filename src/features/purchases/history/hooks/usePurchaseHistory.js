@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { collection } from "firebase/firestore";
 
-import { db } from "../../../../firebase";
+import { db } from "../../../../firebaseDb";
 import usePurchaseBranch from "../../hooks/usePurchaseBranch";
 import usePurchaseCatalog from "./usePurchaseCatalog";
 import { useAuth } from "../../../../store/useAuth";

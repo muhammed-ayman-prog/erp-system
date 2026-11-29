@@ -1,8 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
-import {
-  auth,
-  db,
-} from "../firebase";
+import { auth } from "../firebaseAuth";
+import { db } from "../firebaseDb";
 import {
   EmailAuthProvider,
   reauthenticateWithCredential,
@@ -52,6 +50,7 @@ const getRoleLabel = (role, isArabic) => {
     owner: isArabic ? "مالك النظام" : "Owner",
     admin: isArabic ? "مدير" : "Admin",
     manager: isArabic ? "مدير فرع" : "Branch Manager",
+    branch_manager: isArabic ? "مدير فرع" : "Branch Manager",
     employee: isArabic ? "موظف" : "Employee",
   };
   return roles[role] || role || (isArabic ? "مستخدم" : "User");

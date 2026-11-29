@@ -5,7 +5,6 @@ import { ChevronLeft, ChevronRight, X } from "lucide-react";
 import Topbar from "./Topbar";
 import { useAuth } from "../store/useAuth";
 import { useApp } from "../store/useApp";
-import { subscribeBranches } from "../constants/branches";
 import { getEffectiveBranchId } from "../utils/branchAccess";
 import { useTranslate } from "../useTranslate";
 import { NAVIGATION_ITEMS } from "../constants/navigation";
@@ -82,25 +81,44 @@ export default function Layout() {
   }, [user?.status, logout]);
 
   useEffect(() => {
-    const unsubscribe = subscribeBranches(
-      user,
-      (data) => {
-        setBranches(
-          data
-            .filter((branch) => branch.isArchived !== true)
-            .sort((a, b) => (a.name || "").localeCompare(b.name || ""))
-        );
-      },
-      (error) => {
-        console.error("Layout: failed to load authorized branches", {
-          uid: user?.uid,
-          role: user?.role,
-          error,
-        });
-      }
-    );
+    let cancelled = false;
+    let unsubscribe = () => {};
 
-    return () => unsubscribe();
+    // Load the Firestore-backed branch service after the authenticated shell mounts.
+    import("../constants/branches")
+      .then(({ subscribeBranches }) => {
+        if (cancelled) return;
+
+        const stop = subscribeBranches(
+          user,
+          (data) => {
+            setBranches(
+              data
+                .filter((branch) => branch.isArchived !== true)
+                .sort((a, b) => (a.name || "").localeCompare(b.name || ""))
+            );
+          },
+          (error) => {
+            console.error("Layout: failed to load authorized branches", {
+              uid: user?.uid,
+              role: user?.role,
+              error,
+            });
+          }
+        );
+
+        if (typeof stop === "function") unsubscribe = stop;
+      })
+      .catch((error) => {
+        if (!cancelled) {
+          console.error("Layout: failed to initialize branch subscription", error);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+      unsubscribe();
+    };
   }, [user]);
 
   useLayoutEffect(() => {

@@ -4,15 +4,8 @@ import {
   signOut,
 } from "firebase/auth";
 
-import {
-  doc,
-  getDoc,
-} from "firebase/firestore";
-
-import {
-  auth,
-  db,
-} from "../firebase";
+import { auth } from "../firebaseAuth";
+import { normalizeRole } from "../utils/permissions";
 
 let authUnsub = null;
 
@@ -23,17 +16,20 @@ export const useAuth = create((set) => ({
 
   setUser: (user) =>
   set({
-    user,
+    user: user ? { ...user, role: normalizeRole(user.role) } : null,
     loading: false,
   }),
 
-updateUser: (data) =>
-  set((state) => ({
-    user: {
-      ...state.user,
-      ...data,
-    },
-  })),
+  updateUser: (data) =>
+    set((state) => ({
+      user: state.user
+        ? {
+            ...state.user,
+            ...data,
+            role: normalizeRole(data?.role ?? state.user.role),
+          }
+        : state.user,
+    })),
 
   initAuth: () => {
 
@@ -55,16 +51,20 @@ updateUser: (data) =>
           return;
         }
 
+        // Keep protected routes behind the auth/profile bootstrap while Firestore
+        // is loaded on demand, including immediately after a successful sign-in.
+        set({ loading: true });
+
         try {
 
-          const userRef = doc(
-            db,
-            "users",
-            firebaseUser.uid
-          );
+          // Firestore is loaded only after Auth confirms a signed-in user.
+          const [{ db }, { doc, getDoc }] = await Promise.all([
+            import("../firebaseDb"),
+            import("firebase/firestore"),
+          ]);
 
-          const snap =
-            await getDoc(userRef);
+          const userRef = doc(db, "users", firebaseUser.uid);
+          const snap = await getDoc(userRef);
 
           // ❌ User not found in Firestore
           if (!snap.exists()) {
@@ -115,7 +115,7 @@ updateUser: (data) =>
                 data.name || "",
 
               role:
-                data.role || "",
+                normalizeRole(data.role),
 
               // ✅ New system
               branchIds:

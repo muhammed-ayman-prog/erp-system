@@ -1,6 +1,7 @@
 import { httpsCallable } from "firebase/functions";
 import { collection, query, where, getDocs } from "firebase/firestore";
-import { db, functions } from "../../../firebase";
+import { db } from "../../../firebaseDb";
+import { functions } from "../../../firebaseFunctions";
 
 export default async function handlePartialRefund({
   loading,

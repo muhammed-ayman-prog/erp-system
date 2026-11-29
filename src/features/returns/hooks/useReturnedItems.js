@@ -10,7 +10,7 @@ import {
   useState
 } from "react";
 
-import { db } from "../../../firebase";
+import { db } from "../../../firebaseDb";
 import { useAuth } from "../../../store/useAuth";
 export function useReturnedItems(
   selectedBranch

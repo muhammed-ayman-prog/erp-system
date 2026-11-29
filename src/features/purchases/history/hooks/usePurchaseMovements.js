@@ -7,7 +7,7 @@ import {
   startAfter,
 } from "firebase/firestore";
 
-import { db } from "../../../../firebase";
+import { db } from "../../../../firebaseDb";
 import { buildBranchScopedQueries } from "../../../../constants/branches";
 import usePurchaseBranch from "../../hooks/usePurchaseBranch";
 

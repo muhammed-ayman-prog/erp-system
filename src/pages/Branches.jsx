@@ -34,7 +34,7 @@ import {
   Target,
 } from "lucide-react";
 
-import { db } from "../firebase";
+import { db } from "../firebaseDb";
 import { useTranslate } from "../useTranslate";
 import { useAuth } from "../store/useAuth";
 import { useApp } from "../store/useApp";
