@@ -492,7 +492,7 @@ export default function Splash() {
         <motion.div className="aps-intro__copy" {...reveal(0.12)}>
           <div className="aps-intro__eyebrow">
             <span className="aps-intro__eyebrow-line" />
-            THE A PERFUME STORY WORKSPACE
+             A PERFUME STORY WORKSPACE
           </div>
 
           <h1 className="aps-intro__headline">
