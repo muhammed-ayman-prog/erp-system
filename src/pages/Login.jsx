@@ -1,4 +1,4 @@
-import { motion } from "framer-motion";
+import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { useEffect, useState } from "react";
 import {
   signInWithEmailAndPassword,
@@ -30,31 +30,124 @@ const getSavedEmail = () => {
   }
 };
 
-const getAuthErrorMessage = (error) => {
+const isValidEmail = (value) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
+
+const getSavedLanguage = () => {
+  try {
+    return localStorage.getItem("apsLoginLanguage") === "ar" ? "ar" : "en";
+  } catch {
+    return "en";
+  }
+};
+
+const LOGIN_COPY = {
+  en: {
+    headerMeta: "Business management platform",
+    languageToggle: "العربية",
+    languageLabel: "Switch language to Arabic",
+    eyebrow: "A PERFUME STORY WORKSPACE",
+    storyTitle: "Your business,",
+    storyAccent: "beautifully in sync.",
+    storyCopy: "A considered workspace for sales, inventory, branch operations and business insights — bringing every part of your brand together.",
+    inventory: "Inventory",
+    sales: "Sales",
+    insights: "Insights",
+    kicker: "Welcome to your workspace",
+    formTitle: "Welcome back.",
+    formSubtitle: "Sign in to continue to your business workspace.",
+    emailLabel: "Email address",
+    emailPlaceholder: "name@company.com",
+    passwordLabel: "Password",
+    passwordPlaceholder: "Enter your password",
+    showPassword: "Show password",
+    hidePassword: "Hide password",
+    rememberEmail: "Remember email",
+    forgotPassword: "Forgot password?",
+    sendingReset: "Sending link...",
+    signIn: "Sign in to workspace",
+    signingIn: "Signing you in...",
+    securityNote: "Secure access · Your account is protected",
+    footerMiddle: "One brand. One workspace.",
+    footerRight: "APS business platform",
+    emailRequired: "Enter your email address first.",
+    credentialsRequired: "Enter your email and password to continue.",
+    invalidCredentials: "The email or password you entered is incorrect.",
+    accountDisabled: "This account has been disabled. Please contact your administrator.",
+    tooManyAttempts: "Too many attempts. Please wait a moment and try again.",
+    networkError: "Connection problem. Check your internet and try again.",
+    invalidEmail: "Please enter a valid email address.",
+    loginError: "We couldn't sign you in. Please try again.",
+    resetSent: "If an account is registered with this email, password reset instructions will be sent.",
+    resetError: "We couldn't send the reset email. Please try again.",
+  },
+  ar: {
+    headerMeta: "منصة إدارة الأعمال",
+    languageToggle: "English",
+    languageLabel: "تغيير اللغة إلى الإنجليزية",
+    eyebrow: "مساحة عمل A PERFUME STORY",
+    storyTitle: "أعمالك،",
+    storyAccent: "في تناغم تام.",
+    storyCopy: "مساحة متكاملة لإدارة المبيعات والمخزون وعمليات الفروع ورؤى الأعمال، تجمع كل تفاصيل علامتك التجارية في مكان واحد.",
+    inventory: "المخزون",
+    sales: "المبيعات",
+    insights: "التحليلات",
+    kicker: "مرحبًا بك في مساحة عملك",
+    formTitle: "أهلًا بعودتك.",
+    formSubtitle: "سجّل الدخول للمتابعة إلى مساحة عملك.",
+    emailLabel: "البريد الإلكتروني",
+    emailPlaceholder: "name@company.com",
+    passwordLabel: "كلمة المرور",
+    passwordPlaceholder: "أدخل كلمة المرور",
+    showPassword: "إظهار كلمة المرور",
+    hidePassword: "إخفاء كلمة المرور",
+    rememberEmail: "تذكر البريد الإلكتروني",
+    forgotPassword: "نسيت كلمة المرور؟",
+    sendingReset: "جارٍ إرسال الرابط...",
+    signIn: "تسجيل الدخول إلى النظام",
+    signingIn: "جارٍ تسجيل الدخول...",
+    securityNote: "دخول آمن · حسابك محمي",
+    footerMiddle: "علامة واحدة. مساحة عمل واحدة.",
+    footerRight: "منصة APS لإدارة الأعمال",
+    emailRequired: "أدخل بريدك الإلكتروني أولًا.",
+    credentialsRequired: "أدخل البريد الإلكتروني وكلمة المرور للمتابعة.",
+    invalidCredentials: "البريد الإلكتروني أو كلمة المرور غير صحيحة.",
+    accountDisabled: "هذا الحساب غير مفعّل. يرجى التواصل مع مسؤول النظام.",
+    tooManyAttempts: "محاولات كثيرة. يرجى الانتظار قليلًا ثم المحاولة مرة أخرى.",
+    networkError: "مشكلة في الاتصال. تحقق من الإنترنت وحاول مرة أخرى.",
+    invalidEmail: "يرجى إدخال بريد إلكتروني صحيح.",
+    loginError: "تعذر تسجيل الدخول. حاول مرة أخرى.",
+    resetSent: "إذا كان هناك حساب مسجل بهذا البريد، فسيتم إرسال تعليمات إعادة تعيين كلمة المرور إليه.",
+    resetError: "تعذر إرسال رسالة إعادة التعيين. حاول مرة أخرى.",
+  },
+};
+
+const getAuthErrorMessage = (error, copy) => {
   switch (error?.code) {
     case "auth/invalid-credential":
     case "auth/wrong-password":
     case "auth/user-not-found":
-      return "The email or password you entered is incorrect.";
+      return copy.invalidCredentials;
     case "auth/user-disabled":
-      return "This account has been disabled. Please contact your administrator.";
+      return copy.accountDisabled;
     case "auth/too-many-requests":
-      return "Too many attempts. Please wait a moment and try again.";
+      return copy.tooManyAttempts;
     case "auth/network-request-failed":
-      return "Connection problem. Check your internet and try again.";
+      return copy.networkError;
     case "auth/invalid-email":
-      return "Please enter a valid email address.";
+      return copy.invalidEmail;
     default:
-      return "We couldn't sign you in. Please try again.";
+      return copy.loginError;
   }
 };
-
 export default function Login() {
-  void motion;
   const navigate = useNavigate();
+  const reduceMotion = useReducedMotion();
 
   const [email, setEmail] = useState(getSavedEmail);
-  const [remember, setRemember] = useState(Boolean(getSavedEmail()));
+  const [remember, setRemember] = useState(() => Boolean(getSavedEmail()));
+  const [language, setLanguage] = useState(getSavedLanguage);
+  const isArabic = language === "ar";
+  const copy = LOGIN_COPY[language];
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -71,13 +164,29 @@ export default function Login() {
     setNotice({ message, type });
   };
 
+  const handleLanguageToggle = () => {
+    setLanguage((current) => {
+      const nextLanguage = current === "ar" ? "en" : "ar";
+      try {
+        localStorage.setItem("apsLoginLanguage", nextLanguage);
+      } catch (storageError) {
+        console.warn("Could not save login language preference:", storageError);
+      }
+      return nextLanguage;
+    });
+  };
+
   const handleLogin = async (event) => {
     event.preventDefault();
-    if (loading) return;
+    if (loading || resetting) return;
 
     const normalizedEmail = email.trim();
     if (!normalizedEmail || !password) {
-      showNotice("Enter your email and password to continue.");
+      showNotice(copy.credentialsRequired);
+      return;
+    }
+    if (!isValidEmail(normalizedEmail)) {
+      showNotice(copy.invalidEmail);
       return;
     }
 
@@ -99,7 +208,7 @@ export default function Login() {
       navigate("/home", { replace: true });
     } catch (error) {
       console.error("Login error:", error);
-      showNotice(getAuthErrorMessage(error));
+      showNotice(getAuthErrorMessage(error, copy));
     } finally {
       setLoading(false);
     }
@@ -108,29 +217,40 @@ export default function Login() {
   const handleResetPassword = async () => {
     const normalizedEmail = email.trim();
     if (!normalizedEmail) {
-      showNotice("Enter your email address first.");
+      showNotice(copy.emailRequired);
       return;
     }
+    if (!isValidEmail(normalizedEmail)) {
+      showNotice(copy.invalidEmail);
+      return;
+    }
+    if (resetting || loading) return;
 
     try {
       setResetting(true);
       await sendPasswordResetEmail(auth, normalizedEmail);
-      showNotice("Password reset instructions have been sent to your email.", "success");
+      showNotice(copy.resetSent, "success");
     } catch (error) {
       console.error("Password reset error:", error);
-      const message = error?.code === "auth/invalid-email"
-        ? "Please enter a valid email address."
-        : error?.code === "auth/user-not-found"
-        ? "No account was found with this email address."
-        : "We couldn't send the reset email. Please try again.";
-      showNotice(message);
+      if (error?.code === "auth/user-not-found") {
+        // Keep the same response for existing and non-existing accounts.
+        showNotice(copy.resetSent, "success");
+      } else if (error?.code === "auth/invalid-email") {
+        showNotice(copy.invalidEmail);
+      } else if (error?.code === "auth/network-request-failed") {
+        showNotice(copy.networkError);
+      } else if (error?.code === "auth/too-many-requests") {
+        showNotice(copy.tooManyAttempts);
+      } else {
+        showNotice(copy.resetError);
+      }
     } finally {
       setResetting(false);
     }
   };
 
   return (
-    <div className="aps-login-page" dir="ltr">
+    <div className="aps-login-page" lang={language} dir={isArabic ? "rtl" : "ltr"}>
       <style>{`
         @keyframes aps-float {
           0%, 100% { transform: translate3d(0, 0, 0) rotate(0deg); }
@@ -148,7 +268,6 @@ export default function Login() {
           to { transform: rotate(360deg); }
         }
         .aps-login-page {
-          direction: ltr;
           min-height: 100vh;
           min-height: 100svh;
           position: relative;
@@ -267,6 +386,44 @@ export default function Login() {
         .aps-notice.success { border-color: var(--aps-bg); }
         .aps-notice-icon { flex: 0 0 auto; width: 23px; height: 23px; display: grid; place-items: center; border-radius: 8px; background: var(--aps-surface-soft); color: var(--aps-brand-500); }
         .aps-notice.success .aps-notice-icon { background: var(--aps-surface-soft); color: var(--aps-success); }
+        .aps-header-actions { display: flex; align-items: center; gap: 18px; }
+        .aps-language-toggle {
+          min-height: 34px; padding: 0 12px; border: 1px solid color-mix(in srgb, var(--aps-brand-500) 30%, transparent);
+          border-radius: 999px; background: color-mix(in srgb, var(--aps-surface) 58%, transparent);
+          color: var(--aps-brand-600); font-size: 10px; font-weight: 850; cursor: pointer;
+          transition: background .2s ease, border-color .2s ease, transform .2s ease;
+        }
+        .aps-language-toggle:hover { background: var(--aps-surface); border-color: var(--aps-brand-500); transform: translateY(-1px); }
+        .aps-language-toggle:focus-visible, .aps-password-toggle:focus-visible, .aps-text-button:focus-visible, .aps-submit:focus-visible {
+          outline: 3px solid color-mix(in srgb, var(--aps-brand-500) 40%, transparent); outline-offset: 3px;
+        }
+        .aps-text-button:disabled { cursor: wait; opacity: .6; }
+        .aps-input[type="email"], .aps-input[type="text"] { direction: ltr; text-align: left; }
+        .aps-input[type="password"] { direction: ltr; text-align: left; }
+        .aps-login-page[dir="rtl"] .aps-story-panel,
+        .aps-login-page[dir="rtl"] .aps-form-card { text-align: right; }
+        .aps-login-page[dir="rtl"] .aps-header-meta { text-transform: none; letter-spacing: 0; }
+        .aps-login-page[dir="rtl"] .aps-story-title { letter-spacing: 0; line-height: 1.28; }
+        .aps-login-page[dir="rtl"] .aps-story-title em { letter-spacing: 0; font-style: normal; }
+        .aps-login-page[dir="rtl"] .aps-story-copy { margin-inline-start: 0; margin-inline-end: auto; }
+        .aps-login-page[dir="rtl"] .aps-form-logo-wrap { margin-inline-start: 0; margin-inline-end: auto; }
+        .aps-login-page[dir="rtl"] .aps-eyebrow,
+        .aps-login-page[dir="rtl"] .aps-form-kicker,
+        .aps-login-page[dir="rtl"] .aps-form-title,
+        .aps-login-page[dir="rtl"] .aps-form-subtitle,
+        .aps-login-page[dir="rtl"] .aps-field-label,
+        .aps-login-page[dir="rtl"] .aps-remember,
+        .aps-login-page[dir="rtl"] .aps-text-button,
+        .aps-login-page[dir="rtl"] .aps-submit,
+        .aps-login-page[dir="rtl"] .aps-security-note,
+        .aps-login-page[dir="rtl"] .aps-login-footer { letter-spacing: 0; }
+        .aps-login-page[dir="rtl"] .aps-visual-stage { right: auto; left: 5%; }
+        .aps-login-page[dir="rtl"] .aps-input-icon { left: auto; right: 15px; }
+        .aps-login-page[dir="rtl"] .aps-input { padding: 0 46px 0 45px; }
+        .aps-login-page[dir="rtl"] .aps-password-toggle { right: auto; left: 12px; }
+        .aps-login-page[dir="rtl"] .aps-notice { right: auto; left: 22px; text-align: right; }
+        .aps-login-page[dir="rtl"] .aps-submit svg { transform: rotate(180deg); }
+        .aps-login-page[dir="rtl"] .aps-brand-name { direction: ltr; }
         @media (max-width: 980px) {
           .aps-login-main { grid-template-columns: minmax(0, .95fr) minmax(360px, .9fr); gap: 38px; }
           .aps-story-title { font-size: clamp(40px, 5vw, 58px); }
@@ -276,6 +433,8 @@ export default function Login() {
           .aps-login-header, .aps-login-main, .aps-login-footer { width: min(100% - 36px, 500px); }
           .aps-login-header { padding: 18px 0; }
           .aps-header-meta { font-size: 8px; letter-spacing: .12em; }
+          .aps-header-actions { gap: 10px; }
+          .aps-language-toggle { min-height: 32px; padding-inline: 10px; }
           .aps-login-main { display: block; padding: 28px 0 36px; }
           .aps-story-panel { display: none; }
           .aps-form-wrap { max-width: 480px; margin: 0 auto; }
@@ -283,8 +442,12 @@ export default function Login() {
           .aps-login-footer { font-size: 8px; letter-spacing: .08em; }
         }
         @media (max-width: 420px) {
-          .aps-brand-name { font-size: 9px; letter-spacing: .16em; }
-          .aps-header-meta { max-width: 120px; text-align: right; line-height: 1.5; }
+          .aps-brand-name { font-size: 8px; letter-spacing: .1em; }
+          .aps-brand-logo { width: 36px; height: 36px; }
+          .aps-brand-lockup { gap: 8px; }
+          .aps-header-meta { max-width: 78px; font-size: 7px; letter-spacing: 0; text-align: right; line-height: 1.35; }
+          .aps-header-actions { gap: 8px; }
+          .aps-language-toggle { min-height: 30px; padding-inline: 9px; font-size: 9px; }
           .aps-form-card { padding: 26px 20px; border-radius: 22px; }
           .aps-form-options { align-items: flex-start; }
           .aps-login-footer span:last-child { display: none; }
@@ -296,44 +459,57 @@ export default function Login() {
 
       <div className="aps-login-noise" />
 
-      <AnimateNotice notice={notice} />
+      <AnimatePresence mode="wait">
+        {notice && <AnimateNotice key={`${notice.type}-${notice.message}`} notice={notice} />}
+      </AnimatePresence>
 
       <header className="aps-login-header">
         <div className="aps-brand-lockup">
           <img className="aps-brand-logo" src="/logo.png" alt="A Perfume Story" />
           <span className="aps-brand-name">A PERFUME STORY</span>
         </div>
-        <div className="aps-header-meta">
-          <span className="aps-live-dot" />
-          BUSINESS MANAGEMENT PLATFORM
+        <div className="aps-header-actions">
+          <div className="aps-header-meta">
+            <span className="aps-live-dot" />
+            {copy.headerMeta}
+          </div>
+          <button
+            className="aps-language-toggle"
+            type="button"
+            onClick={handleLanguageToggle}
+            aria-label={copy.languageLabel}
+            lang={isArabic ? "en" : "ar"}
+          >
+            {copy.languageToggle}
+          </button>
         </div>
       </header>
 
       <main className="aps-login-main">
         <motion.section
           className="aps-story-panel"
-          initial={{ opacity: 0, x: -24 }}
+          initial={reduceMotion ? false : { opacity: 0, x: isArabic ? 24 : -24 }}
           animate={{ opacity: 1, x: 0 }}
-          transition={{ duration: 0.8, ease: [0.22, 1, 0.36, 1] }}
+          transition={reduceMotion ? { duration: 0 } : { duration: 0.8, ease: [0.22, 1, 0.36, 1] }}
         >
           <div className="aps-eyebrow">
             <span className="aps-eyebrow-line" />
-            THE A PERFUME STORY WORKSPACE
+            {copy.eyebrow}
           </div>
 
           <h1 className="aps-story-title">
-            Your business,
-            <em>beautifully in sync.</em>
+            {copy.storyTitle}
+            <em>{copy.storyAccent}</em>
           </h1>
 
           <p className="aps-story-copy">
-            A considered workspace for sales, inventory, branch operations and business insights — bringing every part of your brand together.
+            {copy.storyCopy}
           </p>
 
           <div className="aps-feature-row">
-            <span className="aps-feature-pill"><Check size={13} /> INVENTORY</span>
-            <span className="aps-feature-pill"><ArrowUpRight size={13} /> SALES</span>
-            <span className="aps-feature-pill"><Sparkles size={13} /> INSIGHTS</span>
+            <span className="aps-feature-pill"><Check size={13} /> {copy.inventory}</span>
+            <span className="aps-feature-pill"><ArrowUpRight size={13} /> {copy.sales}</span>
+            <span className="aps-feature-pill"><Sparkles size={13} /> {copy.insights}</span>
           </div>
 
           <div className="aps-visual-stage" aria-hidden="true">
@@ -347,22 +523,22 @@ export default function Login() {
 
         <motion.section
           className="aps-form-wrap"
-          initial={{ opacity: 0, y: 22, scale: 0.985 }}
+          initial={reduceMotion ? false : { opacity: 0, y: 22, scale: 0.985 }}
           animate={{ opacity: 1, y: 0, scale: 1 }}
-          transition={{ duration: 0.75, delay: 0.12, ease: [0.22, 1, 0.36, 1] }}
+          transition={reduceMotion ? { duration: 0 } : { duration: 0.75, delay: 0.12, ease: [0.22, 1, 0.36, 1] }}
         >
           <div className="aps-form-card">
             <div className="aps-form-logo-wrap">
               <img src="/logo.png" alt="A Perfume Story logo" />
             </div>
 
-            <p className="aps-form-kicker">WELCOME TO YOUR WORKSPACE</p>
-            <h2 className="aps-form-title">Welcome back.</h2>
-            <p className="aps-form-subtitle">Sign in to continue to your business workspace.</p>
+            <p className="aps-form-kicker">{copy.kicker}</p>
+            <h2 className="aps-form-title">{copy.formTitle}</h2>
+            <p className="aps-form-subtitle">{copy.formSubtitle}</p>
 
-            <form onSubmit={handleLogin}>
+            <form onSubmit={handleLogin} aria-busy={loading || resetting} noValidate>
               <div className="aps-field">
-                <label className="aps-field-label" htmlFor="login-email">Email address</label>
+                <label className="aps-field-label" htmlFor="login-email">{copy.emailLabel}</label>
                 <div className="aps-input-wrap">
                   <span className="aps-input-icon"><Mail size={17} /></span>
                   <input
@@ -371,7 +547,11 @@ export default function Login() {
                     type="email"
                     autoComplete="username"
                     inputMode="email"
-                    placeholder="name@company.com"
+                    autoCapitalize="none"
+                    autoCorrect="off"
+                    spellCheck={false}
+                    dir="ltr"
+                    placeholder={copy.emailPlaceholder}
                     value={email}
                     onChange={(event) => setEmail(event.target.value)}
                     required
@@ -380,7 +560,7 @@ export default function Login() {
               </div>
 
               <div className="aps-field">
-                <label className="aps-field-label" htmlFor="login-password">Password</label>
+                <label className="aps-field-label" htmlFor="login-password">{copy.passwordLabel}</label>
                 <div className="aps-input-wrap">
                   <span className="aps-input-icon"><LockKeyhole size={17} /></span>
                   <input
@@ -388,7 +568,8 @@ export default function Login() {
                     className="aps-input"
                     type={showPassword ? "text" : "password"}
                     autoComplete="current-password"
-                    placeholder="Enter your password"
+                    dir="ltr"
+                    placeholder={copy.passwordPlaceholder}
                     value={password}
                     onChange={(event) => setPassword(event.target.value)}
                     required
@@ -397,7 +578,7 @@ export default function Login() {
                     className="aps-password-toggle"
                     type="button"
                     onClick={() => setShowPassword((current) => !current)}
-                    aria-label={showPassword ? "Hide password" : "Show password"}
+                    aria-label={showPassword ? copy.hidePassword : copy.showPassword}
                     aria-pressed={showPassword}
                   >
                     {showPassword ? <EyeOff size={17} /> : <Eye size={17} />}
@@ -412,7 +593,7 @@ export default function Login() {
                     checked={remember}
                     onChange={(event) => setRemember(event.target.checked)}
                   />
-                  Remember email
+                  {copy.rememberEmail}
                 </label>
                 <button
                   className="aps-text-button"
@@ -420,22 +601,22 @@ export default function Login() {
                   onClick={handleResetPassword}
                   disabled={resetting || loading}
                 >
-                  {resetting ? "Sending link..." : "Forgot password?"}
+                  {resetting ? copy.sendingReset : copy.forgotPassword}
                 </button>
               </div>
 
               <button className="aps-submit" type="submit" disabled={loading || resetting}>
                 {loading ? (
-                  <><span className="aps-spinner" /> <span>Signing you in...</span></>
+                  <><span className="aps-spinner" /> <span>{copy.signingIn}</span></>
                 ) : (
-                  <><span>Sign in to workspace</span> <ArrowRight size={17} /></>
+                  <><span>{copy.signIn}</span> <ArrowRight size={17} /></>
                 )}
               </button>
             </form>
 
             <div className="aps-security-note">
               <ShieldCheck size={15} />
-              Secure access · Your account is protected
+              {copy.securityNote}
             </div>
           </div>
         </motion.section>
@@ -443,8 +624,8 @@ export default function Login() {
 
       <footer className="aps-login-footer">
         <span>© {new Date().getFullYear()} A PERFUME STORY</span>
-        <span>ONE BRAND. ONE WORKSPACE.</span>
-        <span>APS BUSINESS PLATFORM</span>
+        <span>{copy.footerMiddle}</span>
+        <span>{copy.footerRight}</span>
       </footer>
     </div>
   );
@@ -456,7 +637,8 @@ function AnimateNotice({ notice }) {
   return (
     <motion.div
       className={`aps-notice ${notice.type === "success" ? "success" : ""}`}
-      role="status"
+      role={notice.type === "error" ? "alert" : "status"}
+      aria-live={notice.type === "error" ? "assertive" : "polite"}
       initial={{ opacity: 0, y: -12, scale: 0.98 }}
       animate={{ opacity: 1, y: 0, scale: 1 }}
       exit={{ opacity: 0, y: -8 }}
