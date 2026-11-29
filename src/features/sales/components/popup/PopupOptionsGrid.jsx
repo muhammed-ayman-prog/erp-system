@@ -6,7 +6,6 @@ export default function PopupOptionsGrid({
   selectedSize,
   setSelectedSize,
 
-  isMusk,
   isMobile,
 
   formatContainerName,
@@ -50,22 +49,8 @@ export default function PopupOptionsGrid({
           if (
             containerType === "sample"
           ) {
-
-            if (isMusk) {
-
-              return (
-
-                (sub === "sample" || sub === "samples") &&
-
-                !p.name
-                  ?.toLowerCase()
-                  .includes("tester") &&
-
-                !p.name
-                  ?.includes("تستر")
-              );
-            }
-
+            // Tester containers are valid sample options for Musk too.
+            // Keep filtering by the sample subcategory, not display name.
             return (
               sub === "sample" ||
               sub === "samples"
