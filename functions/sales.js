@@ -401,6 +401,20 @@ function validatePayment(payload, calculatedSubtotal) {
   return { subtotal: roundMoney(subtotal), discount: roundMoney(discount), total: roundMoney(total), payments: cleanedPayments };
 }
 
+/**
+ * Invoice discounts are granted to Owner and Branch Manager only.
+ * Keep this check on the server: client-side field visibility is not security.
+ */
+function assertDiscountPermission(caller, discount) {
+  if (discount > 0 && !["owner", "branch_manager"].includes(caller?.role)) {
+    throw new HttpsError("permission-denied", "You are not authorized to apply an invoice discount");
+  }
+}
+
+// Exposed for the focused permission unit test; functions/index.js exports only
+// the callable endpoints below, so this helper is not deployed as a callable.
+exports._assertDiscountPermission = assertDiscountPermission;
+
 exports.createSale = onCall(
   withLog(
     { action: "CREATE_INVOICE", module: "Sales", severity: "success" },
@@ -476,9 +490,7 @@ exports.createSale = onCall(
           : asNumber(item.price) * asNumber(item.qty));
       }, 0));
       const totals = validatePayment(payload, cartSubtotal);
-      if (totals.discount > 0 && caller.role !== "owner") {
-        throw new HttpsError("permission-denied", "Only the owner can apply an invoice discount");
-      }
+      assertDiscountPermission(caller, totals.discount);
 
       const isOwnerBackdatedSale = Boolean(payload.saleDate);
       if (isOwnerBackdatedSale && caller.role !== "owner") {

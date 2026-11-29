@@ -6,6 +6,8 @@ import {
   useSalesContext
 } from "../../context/useSalesContext";
 import { useAuth } from "../../../../store/useAuth";
+import { PERMISSIONS } from "../../../../constants/permissions";
+import { hasPermission } from "../../../../utils/permissions";
 
 export default function CartSummary() {
   const {
@@ -24,7 +26,7 @@ const {
   setDiscount
 } = checkoutState;
 const { user } = useAuth();
-const canApplyDiscount = user?.role === "owner";
+const canApplyDiscount = hasPermission(user, PERMISSIONS.SALES_DISCOUNT);
 
   return (
     <div className="cart-footer">
@@ -68,7 +70,7 @@ const canApplyDiscount = user?.role === "owner";
         margin: "8px 0"
       }} />
 
-      {/* Invoice discounts are reserved for Owner and also validated by the server. */}
+      {/* Discount visibility is permission-based and validated again by the server. */}
       {canApplyDiscount && (
         <input
           type="number"
