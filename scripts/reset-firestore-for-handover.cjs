@@ -250,6 +250,7 @@ function resolveRequiredBranches(branchDocs) {
         name: String(document.data()?.name || ""),
         code: String(document.data()?.code || ""),
         key: branch.key,
+        data: document.data() || {},
       });
     } else if (found.length === 0) {
       problems.push(`Missing branch: ${branch.label}`);
@@ -337,6 +338,20 @@ async function main() {
   const branchesToDeleteRecursive = branchesToDelete;
   const archivedProductsToDelete = archivedProducts;
 
+  // Capture only the staff-related fields from retained branches so they can be
+  // restored from the pre-reset backup if the handover reset needs rollback.
+  const retainedBranchStaffBackup = selectedBranches.map((branch) => {
+    const data = branch.data || {};
+    return {
+      branchId: branch.id,
+      branchName: branch.name,
+      managerFieldExisted: Object.prototype.hasOwnProperty.call(data, "manager"),
+      manager: serialize(data.manager ?? null),
+      employeesFieldExisted: Object.prototype.hasOwnProperty.call(data, "employees"),
+      employees: serialize(data.employees ?? null),
+    };
+  });
+
   const pricingDocs = await getAllDocuments(db.collection("pricing"));
   const pricingForArchivedProducts = pricingDocs.filter((document) => {
     const productId = String(document.data()?.productId || "");
@@ -358,6 +373,18 @@ async function main() {
     console.log(`  ${branch.name} | id=${branch.id} | code=${branch.code}`);
   }
   console.log(`  Matched ${selectedBranches.length} of ${REQUIRED_BRANCHES.length} required branches.`);
+
+  console.log("\n[RESET — manager and employees on retained branches]");
+  for (const branch of retainedBranchStaffBackup) {
+    const managerPresent = typeof branch.manager === "string"
+      ? Boolean(branch.manager.trim())
+      : branch.manager !== null && branch.manager !== undefined;
+    const employeeCount = Array.isArray(branch.employees) ? branch.employees.length : 0;
+    console.log(`  ${branch.branchName} | manager: ${managerPresent ? "set" : "empty"} | employees: ${employeeCount}`);
+  }
+  console.log('  Apply will set manager = "" and employees = [] for all eight retained branches.');
+  console.log("  Original manager/employees values will be saved in the local backup before any changes.");
+
   if (branchProblems.length) {
     console.log("\n[BRANCH MATCH ISSUES — destructive mode will refuse to run]");
     branchProblems.forEach((problem) => console.log(`  - ${problem}`));
@@ -437,6 +464,7 @@ async function main() {
       deletedAuthUsers: authUsersToDelete.map(authUserBackupRecord),
       note: "Firestore data and Authentication account metadata are backed up. Firebase Authentication passwords cannot be exported or restored from this backup.",
     },
+    retainedBranchStaffBeforeReset: retainedBranchStaffBackup,
     countsBefore: {
       allBranches: branchDocs.length,
       branchesToDelete: branchesToDelete.length,
@@ -460,7 +488,14 @@ async function main() {
   console.log(`  Backup saved: ${backupPath}`);
   console.log(`  Backed up ${backupDocuments.length} Firestore document(s) recursively.`);
 
-  console.log("\n[2/5] Removing test Authentication accounts and Firestore profiles...");
+  console.log("\n[2/6] Clearing manager and employees fields on the eight retained branches...");
+  const clearBranchStaffOperations = selectedBranches.map((branch) => (batch) => {
+    batch.update(branch.ref, { manager: "", employees: [] });
+  });
+  await commitInChunks(db, clearBranchStaffOperations);
+  console.log("  Cleared manager and employees fields on all eight retained branches.");
+
+  console.log("\n[3/6] Removing test Authentication accounts and Firestore profiles...");
   for (const user of authUsersToDelete) {
     await auth.deleteUser(user.uid);
   }
@@ -468,7 +503,7 @@ async function main() {
     await db.recursiveDelete(document.ref);
   }
 
-  console.log("\n[3/5] Clearing operational data and removing test branches/products...");
+  console.log("\n[4/6] Clearing operational data and removing test branches/products...");
   for (const collectionName of CLEAR_COLLECTIONS) {
     await db.recursiveDelete(db.collection(collectionName));
     console.log(`  Cleared ${collectionName}`);
@@ -485,7 +520,7 @@ async function main() {
     await db.recursiveDelete(document.ref);
   }
 
-  console.log("\n[4/5] Resetting inventory and invoice counters for the eight retained branches...");
+  console.log("\n[5/6] Resetting inventory and invoice counters for the eight retained branches...");
   const expectedInventoryIds = new Set();
   const inventoryOperations = [];
   for (const branch of selectedBranches) {
@@ -535,12 +570,21 @@ async function main() {
   }
   await commitInChunks(db, counterOperations);
 
-  console.log("\n[5/5] Verifying the final handover state...");
+  console.log("\n[6/6] Verifying the final handover state...");
   const errors = [];
   const branchesAfter = await getAllDocuments(db.collection("branches"));
   const branchIdsAfter = new Set(branchesAfter.map((document) => document.id));
   if (branchesAfter.length !== 8 || [...selectedBranchIdSet].some((id) => !branchIdsAfter.has(id))) {
     errors.push(`branches: expected exactly the selected 8, found ${branchesAfter.length}`);
+  }
+  for (const document of branchesAfter) {
+    const data = document.data() || {};
+    if (String(data.manager ?? "").trim() !== "") {
+      errors.push(`branches/${document.id}: manager was not cleared`);
+    }
+    if (!Array.isArray(data.employees) || data.employees.length !== 0) {
+      errors.push(`branches/${document.id}: employees was not reset to an empty array`);
+    }
   }
 
   const productsAfter = await getAllDocuments(db.collection("products"));
@@ -601,6 +645,8 @@ async function main() {
   }
 
   console.log("  PASS: exactly the eight requested branches remain.");
+  console.log("  PASS: manager fields are empty and employee lists are empty on all retained branches.");
+  console.log("  PASS: pre-reset manager/employees values are included in the local backup for recovery.");
   console.log("  PASS: all archived products and their linked pricing records were removed.");
   console.log("  PASS: active products and general pricing records were preserved.");
   console.log("  PASS: productCosts is empty; missing costs resolve to zero in the current sales calculation.");

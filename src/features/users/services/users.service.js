@@ -9,6 +9,7 @@ import {
 
 import { db } from "../../../firebaseDb";
 import { functions } from "../../../firebaseFunctions";
+import { sortUsersByCreationDate } from "../utils/userCreationSort";
 
 // ======================
 // GET USERS
@@ -19,7 +20,7 @@ export const getUsersService = async () => {
     collection(db, "users")
   );
 
-  return snap.docs.map((doc) => {
+  const users = snap.docs.map((doc) => {
     const data = doc.data();
 
     return {
@@ -28,6 +29,11 @@ export const getUsersService = async () => {
       status: data.status || "active",
     };
   });
+
+  // Firestore getDocs() does not guarantee collection order.
+  // Sort locally to avoid requiring a composite index and keep legacy
+  // records without createdAt visible at the end of the list.
+  return sortUsersByCreationDate(users);
 };
 
 // ======================

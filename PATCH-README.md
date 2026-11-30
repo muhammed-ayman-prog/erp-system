@@ -1,25 +1,20 @@
-# APS Localization Lint Fix Patch
+# APS Users Oldest-to-Newest Sort Patch
 
-This patch fixes the three lint findings reported after applying `APS-Full-Arabic-Localization-Patch.zip`.
+## Change
+- User Management now sorts accounts by their Firestore `createdAt` value in ascending order (oldest first, newest last).
+- Supports Firestore Timestamp, Date, epoch seconds/milliseconds, and ISO date strings.
+- Uses a stable sort so accounts created at the same time retain their existing relative order.
+- Legacy records without a readable `createdAt` are kept at the end because their actual creation order cannot be inferred reliably.
+- Sorting is done in the client after fetching the collection. No Firestore index, Cloud Function, security rule, or database migration is required.
 
-## Files included
-
-- `src/features/sales/components/ProductPopup.jsx`
-  - Adds `lang` to the `useMemo` dependency list so the formatted container unit follows language changes and React Compiler/exhaustive-deps warnings are resolved.
-- `src/pages/Reports.jsx`
-  - Removes the unused `localizePaymentMethod` helper that triggered `no-unused-vars`. No report column currently consumes that helper, so this removes dead code without changing report output.
-- `src/pages/Returns.jsx`
-  - Passes the current `lang` value to the four Returns summary cards, fixing the undefined identifier while preserving locale-aware number formatting.
+## Files
+- `src/features/users/services/users.service.js`
+- `src/features/users/utils/userCreationSort.js`
 
 ## Apply
-
-Extract this ZIP into the project root and overwrite the three files.
-
-Then run:
+Extract the ZIP into the project root, then run:
 
 ```powershell
 npm run lint
 npm run build
 ```
-
-This is a frontend-only patch. It does not change Cloud Functions, Firestore rules, indexes, or business logic.

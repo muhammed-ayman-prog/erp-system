@@ -1,6 +1,6 @@
 # APS — Final Firestore handover reset
 
-This patch updates the earlier reset script for the final handover requirements. It is a destructive production-data tool. Its default mode is **read-only preview**.
+This patch updates the production handover reset script. It is a destructive production-data tool. Its default mode is **read-only preview**; no data is changed unless all explicit `--apply` confirmation flags are supplied.
 
 ## Exact final state requested
 
@@ -15,7 +15,15 @@ This patch updates the earlier reset script for the final handover requirements.
 - City Stars 1 / سيتي ستارز (the existing code's `City Stars` label is treated as City Stars 1)
 - City Stars 2 / سيتي ستارز 2
 
-The script matches each branch against the Firestore `branches` document's `name` field. It refuses destructive execution unless every requested branch matches exactly once. Preview output shows the matching document ID and code so you can inspect the exact eight before applying.
+The script matches each branch against the Firestore `branches` document's `name` field. It refuses destructive execution unless every requested branch matches exactly once. Preview output shows matching document IDs and codes.
+
+### Retained branch staff fields — newly included
+
+- On each of the eight retained branch documents, `manager` will be set to an empty string (`""`).
+- On each of the eight retained branch documents, `employees` will be set to an empty array (`[]`).
+- No other fields on those eight branch documents are intentionally changed.
+- **Before the first write**, the script saves the original `manager` and `employees` values for all eight retained branches in the local backup file under `retainedBranchStaffBeforeReset`. The backup also records whether each field existed before the reset, so the original state is documented accurately.
+- Preview mode shows whether each branch currently has a manager value and how many employee entries are present. It does not display employee names.
 
 ### Users
 
@@ -60,9 +68,10 @@ Extract the patch into the APS project root, preserving the `scripts` folder. It
 
    ```powershell
    gcloud auth application-default login
+   gcloud auth application-default set-quota-project erp-system-8179a
    ```
 
-5. Run a preview and inspect the eight branch IDs/names, archived products, admin identity, user counts, and collection counts:
+5. Run a fresh preview using this updated script and inspect the eight branch IDs/names, branch manager/employee counts, archived products, admin identity, user counts, and collection counts:
 
    ```powershell
    node .\scripts\reset-firestore-for-handover.cjs --dry-run
@@ -70,19 +79,25 @@ Extract the patch into the APS project root, preserving the `scripts` folder. It
 
    Preview mode makes no changes. If any of the eight branches is missing or duplicated, do not apply; fix the branch name or tell the developer so the aliases can be adjusted.
 
-## Execute only after reviewing preview
+## Execute only after reviewing the updated preview
 
 ```powershell
 node .\scripts\reset-firestore-for-handover.cjs --apply --confirm-project erp-system-8179a --confirm-reset APS-FINAL-HANDOVER
 ```
 
-The script creates a local JSON backup before applying changes. The backup contains sensitive company, customer, financial, and user information. Store it securely and do not send it in public channels. The backup does **not** contain passwords and cannot restore deleted Firebase Authentication accounts with their original passwords.
+The script creates a local JSON backup **before its first production write**. That backup includes:
+
+- All Firestore documents the script will delete or alter, recursively where applicable.
+- Original `manager` and `employees` field values and field-presence flags for each of the eight retained branches.
+- Authentication account metadata for accounts being deleted (not passwords).
+
+The backup contains sensitive company, customer, employee, financial, and user information. Store it securely and do not send it in public channels. Firebase Authentication passwords cannot be exported or restored from this backup; deleted accounts would need to be recreated and assigned new passwords.
 
 ## After reset — mandatory go-live steps
 
 - Re-enter and physically reconcile the actual opening inventory for all eight branches before the first sale. Inventory quantities are deliberately zero after reset.
-- Add new employees/users from the retained Owner account.
+- Add new employees/users from the retained Owner account; branch employee lists will be empty until you add the new employees.
 - Enter actual product costs later from the owner interface when ready to calculate profit margins. Until then, cost/profit calculations will use zero cost.
 - Test a sale, invoice numbering, return flow, purchase receipt, transfer, and daily closing before opening to all employees.
 
-The script does not change product records that are not archived, general pricing configuration, the eight retained branch records (including their existing employee arrays), Firebase project settings, deployed functions, hosting, or Firebase Storage.
+The script does not change active product records, general pricing configuration, other fields on the eight retained branch records, Firebase project settings, deployed functions, hosting, or Firebase Storage.
