@@ -443,14 +443,20 @@ if (!grade) return 0; // A / B / C
 
   //  FRENCH
   if (cat.includes("french")) {
-    //  BOX → fixed product price
-if (containerType === "box") {
-  return product.price || 0;
-}
+    // BOX → use the selected container's saved selling price, matching
+    // ProductPopup and the server's canonical pricing source.
+    if (containerType === "box") {
+      const selectedBoxPrice = Number(
+        size && typeof size === "object"
+          ? (size.sellingPrice ?? size.price ?? 0)
+          : 0
+      );
+      return Number.isFinite(selectedBoxPrice) && selectedBoxPrice > 0
+        ? selectedBoxPrice
+        : 0;
+    }
 
-  
-
-  //  Bottle / Sample → من pricing
+    //  Bottle / Sample → من pricing
   const found = pricing.find(p =>
     p.category === "french" &&
     p.container === containerType &&

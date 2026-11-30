@@ -71,9 +71,11 @@ function resolveCanonicalItem(item, catalog) {
     if (containerType === "box") {
       const container = item.containerId ? catalog.products.get(String(item.containerId)) : null;
       if (!container || container.isArchived) throw new HttpsError("failed-precondition", "Selected box/container is unavailable");
-      const basePrice = isFrench
-        ? toNumber(product.sellingPrice ?? product.price)
-        : toNumber(container.sellingPrice ?? container.price);
+      // The selected container record is the authoritative base price for every box.
+      // The previous French-only branch read the oil product's price instead, while
+      // the sales UI displays the selected box's price. This caused valid French box
+      // sales to fail server-side with "Selected box has no valid selling price".
+      const basePrice = toNumber(container.sellingPrice ?? container.price);
       if (basePrice <= 0) throw new HttpsError("failed-precondition", "Selected box has no valid selling price");
       const extraGrade = isMusk ? "B" : isOriental ? grade : null;
       const extra = extraGrade
