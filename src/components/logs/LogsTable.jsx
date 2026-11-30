@@ -3,7 +3,7 @@ import { useState } from "react";
 
 import { useTranslate }
   from "../../useTranslate";
-import { localizeUnknownValue, localizeTranslationKey } from "../../utils/displayLabels";
+import { localizeUnknownValue, localizeTranslationKey, localizeSystemValue } from "../../utils/displayLabels";
 
 import useIsMobile
   from "../../hooks/useIsMobile";
@@ -165,7 +165,7 @@ export default function LogsTable({
                   label={t(
                     "logs.target"
                   )}
-                  value={localizeUnknownValue(log.targetName, t)}
+                  value={localizeSystemValue(log.targetName, t)}
                 />
 
                 <MobileRow
@@ -307,7 +307,7 @@ export default function LogsTable({
                     </Td>
 
                     <Td>
-                      {localizeUnknownValue(log.targetName || "-", t)}
+                      {localizeSystemValue(log.targetName || "-", t)}
                     </Td>
 
                     <Td>

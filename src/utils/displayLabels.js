@@ -13,3 +13,21 @@ export function localizeTranslationKey(key, fallbackValue, t) {
     ? translated
     : localizeUnknownValue(fallbackValue, t);
 }
+
+
+// Translate only known system-generated labels. User-entered names remain untouched.
+const SYSTEM_VALUE_TRANSLATIONS = {
+  "branch daily target": "expenses.branchDailyTarget",
+};
+
+export function localizeSystemValue(value, t) {
+  const normalized = String(value ?? "").trim().toLowerCase();
+  const translationKey = SYSTEM_VALUE_TRANSLATIONS[normalized];
+
+  if (translationKey) {
+    const translated = t(translationKey);
+    if (translated && translated !== translationKey) return translated;
+  }
+
+  return localizeUnknownValue(value, t);
+}

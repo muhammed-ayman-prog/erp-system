@@ -1,20 +1,19 @@
-# APS Users Oldest-to-Newest Sort Patch
+# APS Audit Logs Localization Fix
 
-## Change
-- User Management now sorts accounts by their Firestore `createdAt` value in ascending order (oldest first, newest last).
-- Supports Firestore Timestamp, Date, epoch seconds/milliseconds, and ISO date strings.
-- Uses a stable sort so accounts created at the same time retain their existing relative order.
-- Legacy records without a readable `createdAt` are kept at the end because their actual creation order cannot be inferred reliably.
-- Sorting is done in the client after fetching the collection. No Firestore index, Cloud Function, security rule, or database migration is required.
+## What this fixes
 
-## Files
-- `src/features/users/services/users.service.js`
-- `src/features/users/utils/userCreationSort.js`
+- Adds Arabic and English labels for `ADD_BRANCH_DAILY_TARGET` and `UPDATE_BRANCH_DAILY_TARGET` in `logs.logActions`.
+- Translates the system-generated target name `Branch Daily Target` in the audit log table (desktop and mobile) and the audit details drawer.
+- Keeps user-entered target names, branch names, and user names unchanged.
+- No Firebase Functions, Firestore rules, indexes, or database records are changed.
 
 ## Apply
-Extract the ZIP into the project root, then run:
+
+Extract this ZIP into the project root and overwrite the included files. Then run:
 
 ```powershell
 npm run lint
 npm run build
 ```
+
+This is a frontend-only localization fix.

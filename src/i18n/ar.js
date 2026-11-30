@@ -611,6 +611,8 @@ export const translations = {
         ADD_BONUS: "إضافة حافز",
         UPDATE_BONUS: "تعديل حافز",
         DELETE_BONUS: "حذف حافز",
+        ADD_BRANCH_DAILY_TARGET: "إضافة تارجت يومي للفرع",
+        UPDATE_BRANCH_DAILY_TARGET: "تعديل تارجت يومي للفرع",
 
         CREATE_BRANCH: "إنشاء فرع",
         UPDATE_BRANCH: "تعديل فرع",
@@ -1148,6 +1150,11 @@ export const translations = {
         tahara: "طهارة",
         rumman: "رمان",
         crystal: "كريستال",
+        muskTahara: "مسك طهارة",
+        muskRumman: "مسك رمان",
+        muskCrystal: "مسك كريستال",
+        halfTola: "نصف تولة",
+        tola: "تولة",
       },
     },
 

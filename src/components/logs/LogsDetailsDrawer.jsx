@@ -7,7 +7,7 @@ import useIsMobile
 
 import { useTranslate }
   from "../../useTranslate";
-import { localizeUnknownValue, localizeTranslationKey } from "../../utils/displayLabels";
+import { localizeUnknownValue, localizeTranslationKey, localizeSystemValue } from "../../utils/displayLabels";
 const detailLabels = {
   invoiceNumber:
     "logs.invoiceNumber",
@@ -211,7 +211,7 @@ export default function LogsDetailsDrawer({
 
     <GridItem
       label={t("logs.target")}
-      value={localizeUnknownValue(log.targetName, t)}
+      value={localizeSystemValue(log.targetName, t)}
     />
 
     <GridItem

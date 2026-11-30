@@ -206,6 +206,8 @@ export const translations = {
         ADD_BONUS: "Add Bonus",
         UPDATE_BONUS: "Update Bonus",
         DELETE_BONUS: "Delete Bonus",
+        ADD_BRANCH_DAILY_TARGET: "Add Branch Daily Target",
+        UPDATE_BRANCH_DAILY_TARGET: "Update Branch Daily Target",
 
         CREATE_BRANCH: "Create Branch",
         UPDATE_BRANCH: "Update Branch",
@@ -1087,6 +1089,11 @@ export const translations = {
         tahara: "Tahara",
         rumman: "Rumman",
         crystal: "Crystal",
+        muskTahara: "Musk Tahara",
+        muskRumman: "Musk Rumman",
+        muskCrystal: "Musk Crystal",
+        halfTola: "Half Tola",
+        tola: "Tola",
       },
       categories:{
         makhmaria:"Makhmaria"

@@ -1,4 +1,5 @@
 import { localizeProductCategory } from "../utils/productLabels";
+import { getActiveMuskPricingTypes, shouldShowPricingRecord } from "../utils/pricingVisibility";
 import AsyncActionButton from "../components/ui/AsyncActionButton";
 import { useEffect, useMemo, useState } from "react";
 import {
@@ -80,20 +81,17 @@ export default function Pricing() {
         );
         setProductsMap(productsMapData);
 
+        const activeMuskTypes = getActiveMuskPricingTypes(allProducts);
         const data = snapshot.docs.map((pricingDoc) => ({
           id: pricingDoc.id,
           ...pricingDoc.data(),
         }));
 
-        const filteredPricing = data.filter((item) => {
-          if (!item.productId) return true;
-          const product = productsMapData.get(item.productId);
-          return (
-            !!product &&
-            product.isArchived !== true &&
-            product.archived !== true
-          );
-        });
+        // Shared musk prices have no productId. Hide only tiers that no active
+        // musk product uses, while preserving their saved price for restoration.
+        const filteredPricing = data.filter((item) =>
+          shouldShowPricingRecord(item, productsMapData, activeMuskTypes)
+        );
 
         setPricing(
           filteredPricing.sort((a, b) => {
@@ -259,14 +257,17 @@ export default function Pricing() {
       const productName = item.productId
         ? productsMap.get(item.productId)?.name || ""
         : "";
-      const searchable = [
+      const rawValues = [
         productName,
         item.size,
         item.category,
         item.grade,
         item.container,
+      ].filter(Boolean);
+      const searchable = [
+        ...rawValues,
+        ...rawValues.map((value) => localizeProductCategory(value, t)),
       ]
-        .filter(Boolean)
         .join(" ")
         .toLocaleLowerCase();
       return searchable.includes(normalizedSearch);
@@ -394,14 +395,18 @@ export default function Pricing() {
 
   const currencyLabel = tt("جنيه", "EGP");
   const priceRow = (item) => {
-    const productName = item.productId
+    const rawProductName = item.productId
       ? productsMap.get(item.productId)?.name || item.size || "—"
       : item.size || item.category || "—";
+    const productName = item.productId
+      ? rawProductName
+      : localizeProductCategory(rawProductName, t);
     const pending = pendingPricing[item.id];
     const current = Number(item.price ?? 0);
     const changed = pending !== undefined && Number(pending) !== current;
     const label = [item.container, item.grade, item.category]
       .filter(Boolean)
+      .map((value) => localizeProductCategory(value, t))
       .join(" · ");
 
     return (
