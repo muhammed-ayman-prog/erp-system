@@ -14,9 +14,11 @@ from "react-router-dom";
 import timeAgo from
 "../utils/timeAgo";
 import { useAuth } from "../store/useAuth";
+import { useTranslate } from "../useTranslate";
 export default function Notifications() {
   const { user } = useAuth();
   const { selectedBranch, lang } = useApp();
+  const { t } = useTranslate();
   const [notifications, setNotifications] = useState([]);
   const [systemNotificationsState, setSystemNotificationsState] = useState({
     userId: null,
@@ -549,7 +551,7 @@ onMouseLeave={(e) => {
               ) : (
                 <>
                   <strong style={{ fontSize: "13px" }}>
-                    {n.name} ({branchesById[n.branchId]?.name || "Unknown"})
+                    {n.name} ({branchesById[n.branchId]?.name || t("common.unknown")})
                   </strong>
                   <div
                     style={{
@@ -563,8 +565,8 @@ onMouseLeave={(e) => {
                     }}
                   >
                     {n.quantity === 0
-                      ? "Out of stock"
-                      : `Low stock (${n.quantity})`}
+                      ? t("common.outOfStock")
+                      : `${t("common.lowStock")} (${Number(n.quantity || 0).toLocaleString(lang === "ar" ? "ar-EG" : "en-US")})`}
                   </div>
                 </>
               )}
@@ -576,7 +578,7 @@ onMouseLeave={(e) => {
                   marginTop: "4px"
                 }}
               >
-                {timeAgo(n.createdAt)}
+                {timeAgo(n.createdAt, lang)}
               </div>
             </div>
           ))}

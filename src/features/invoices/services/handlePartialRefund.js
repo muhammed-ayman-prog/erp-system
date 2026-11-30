@@ -76,7 +76,7 @@ export default async function handlePartialRefund({
     }
   } catch (error) {
     console.error("Partial refund error:", error);
-    toast.error(error?.message || t("common.error"));
+    toast.error(error || t("common.error"));
   } finally {
     setLoading(false);
   }

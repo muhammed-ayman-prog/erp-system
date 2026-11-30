@@ -6,7 +6,7 @@ export default function LogsStats({
   todayLogs = 0,
   failedLogs = 0,
 }) {
-  const { t } = useTranslate();
+  const { t, lang } = useTranslate();
 
   const cards = [
     { title: t("logs.totalLogs"), value: totalLogs, Icon: FileText, tone: "brand" },
@@ -23,7 +23,7 @@ export default function LogsStats({
           </span>
           <div className="aps-logs-stat-copy">
             <span>{title}</span>
-            <strong>{value.toLocaleString()}</strong>
+            <strong>{value.toLocaleString(lang === "ar" ? "ar-EG" : "en-US")}</strong>
           </div>
         </article>
       ))}

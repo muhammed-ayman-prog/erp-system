@@ -6,6 +6,7 @@ import {
 
 import { useAuth }
 from "../store/useAuth";
+import { useTranslate } from "../useTranslate";
 
 import {
   hasPermission
@@ -21,6 +22,7 @@ export default function ProtectedRoute({
     user,
     loading
   } = useAuth();
+  const { t } = useTranslate();
 
   const location =
     useLocation();
@@ -30,7 +32,7 @@ export default function ProtectedRoute({
 
     return (
       <div>
-        Loading...
+        {t("common.loading")}
       </div>
     );
   }

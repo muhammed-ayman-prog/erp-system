@@ -1,3 +1,5 @@
+import { currencyLabel, volumeUnitLabel } from "../utils/localeLabels";
+import AsyncActionButton from "../components/ui/AsyncActionButton";
 import { lazy, useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import {
@@ -34,6 +36,7 @@ import { db } from "../firebaseDb";
 import { useTranslate } from "../useTranslate";
 import { useAuth } from "../store/useAuth";
 import { isDateInRange } from "../utils/dateFilter";
+import { localizeProductCategory } from "../utils/productLabels";
 import { isCancelledInvoice, isInvoiceCancellationRecord } from "../utils/invoiceCancellation";
 import {
   businessDateKeyToUtcDate,
@@ -45,7 +48,7 @@ import {
   getCustomerReturnAmount,
   resolveCustomerTier,
 } from "../features/customers/utils/customerTier";
-import toast from "react-hot-toast";
+import toast from "../utils/localizedToast";
 import DeferredChart from "../components/ui/DeferredChart";
 import "./customers.css";
 
@@ -82,8 +85,8 @@ function formatRecordDate(record, fields, locale) {
     : "—";
 }
 
-function formatMoney(value) {
-  return `${(Number(value) || 0).toLocaleString()} EGP`;
+function formatMoney(value, lang) {
+  return `${(Number(value) || 0).toLocaleString(lang === "ar" ? "ar-EG" : "en-US")} ${currencyLabel(lang)}`;
 }
 
 function getInitials(name) {
@@ -393,22 +396,22 @@ export default function CustomerProfile() {
         <article className="aps-profile-stat-card">
           <span className="aps-profile-stat-icon"><Wallet size={17} /></span>
           <span className="aps-profile-stat-label">{t("customer.grossRevenue")}</span>
-          <strong>{formatMoney(metrics.grossRevenue)}</strong>
+          <strong>{formatMoney(metrics.grossRevenue, lang)}</strong>
         </article>
         <article className="aps-profile-stat-card">
           <span className="aps-profile-stat-icon"><ShoppingBag size={17} /></span>
           <span className="aps-profile-stat-label">{t("customer.orders")}</span>
-          <strong>{filteredSales.length.toLocaleString()}</strong>
+          <strong>{filteredSales.length.toLocaleString(locale)}</strong>
         </article>
         <article className="aps-profile-stat-card is-refund">
           <span className="aps-profile-stat-icon"><RotateCcw size={17} /></span>
           <span className="aps-profile-stat-label">{t("customer.refunded")}</span>
-          <strong>{formatMoney(metrics.refundedAmount)}</strong>
+          <strong>{formatMoney(metrics.refundedAmount, lang)}</strong>
         </article>
         <article className="aps-profile-stat-card is-net">
           <span className="aps-profile-stat-icon"><TrendingUp size={17} /></span>
           <span className="aps-profile-stat-label">{t("customer.netSpending")}</span>
-          <strong>{formatMoney(metrics.netSpent)}</strong>
+          <strong>{formatMoney(metrics.netSpent, lang)}</strong>
         </article>
       </section>
 
@@ -489,7 +492,7 @@ export default function CustomerProfile() {
                     <div className="aps-profile-product-row" key={name}>
                       <span className="aps-profile-product-rank">{index + 1}</span>
                       <span className="aps-profile-product-name">{name}</span>
-                      <strong>{quantity.toLocaleString()} <small>{t("common.qty")}</small></strong>
+                      <strong>{quantity.toLocaleString(locale)} <small>{t("common.qty")}</small></strong>
                     </div>
                   ))}
                 </div>
@@ -533,9 +536,9 @@ export default function CustomerProfile() {
                 ))}
                 {(customer.tags || []).length === 0 && <span className="aps-profile-no-tags">{tt("لا توجد تصنيفات إضافية", "No additional tags")}</span>}
               </div>
-              <button type="button" className="aps-profile-save-notes" onClick={saveCustomerNotes}>
+              <AsyncActionButton type="button" className="aps-profile-save-notes" onClick={saveCustomerNotes}>
                 <Save size={15} />{t("customer.saveNotes")}
-              </button>
+              </AsyncActionButton>
             </article>
 
             <article className="aps-profile-panel aps-profile-loyalty-panel">
@@ -560,7 +563,7 @@ export default function CustomerProfile() {
               )}
               <div className="aps-profile-average-row">
                 <span>{t("customer.avgOrder")}</span>
-                <strong>{formatMoney(Math.round(metrics.avgSpend))}</strong>
+                <strong>{formatMoney(Math.round(metrics.avgSpend), lang)}</strong>
               </div>
             </article>
           </aside>
@@ -595,9 +598,9 @@ export default function CustomerProfile() {
                           <small>{sale.branchName || t("common.unknown")} · {formatRecordDate(sale, ["saleDate", "createdAt"], locale)}</small>
                         </span>
                         <span className="aps-profile-history-value">
-                          <strong>{formatMoney(saleNet)}</strong>
+                          <strong>{formatMoney(saleNet, lang)}</strong>
                           {cancelled && <small className="is-cancelled">{tt("ملغاة", "Cancelled")}</small>}
-                          {!cancelled && sale.refundedAmount > 0 && <small className="is-refunded">{tt("تم استرداد", "Refunded")} {formatMoney(sale.refundedAmount)}</small>}
+                          {!cancelled && sale.refundedAmount > 0 && <small className="is-refunded">{tt("تم استرداد", "Refunded")} {formatMoney(sale.refundedAmount, lang)}</small>}
                         </span>
                         <span className="aps-profile-history-chevron">{isOpen ? <ChevronUp size={17} /> : <ChevronDown size={17} />}</span>
                       </button>
@@ -611,9 +614,9 @@ export default function CustomerProfile() {
                             <div className="aps-profile-purchase-item" key={`${sale.id}-${index}`}>
                               <div>
                                 <strong>{item.name || t("common.unknown")}</strong>
-                                <small>{item.containerType || item.container || "—"}{item.size ? ` · ${item.size}` : ""}</small>
+                                <small>{localizeProductCategory(item.containerName || item.containerType || item.container, t)}{item.size ? ` · ${item.size}` : ""}</small>
                               </div>
-                              <span>{Number(item.qty) || 0} × {formatMoney(item.price)}</span>
+                              <span>{Number(item.qty) || 0} × {formatMoney(item.price, lang)}</span>
                             </div>
                           ))}
                           {(sale.items || []).length === 0 && <span className="aps-profile-no-tags">{t("common.noData")}</span>}
@@ -658,7 +661,7 @@ export default function CustomerProfile() {
                         <small>{formatRecordDate({ refundDate: group.refundDate }, ["refundDate"], locale)}</small>
                       </div>
                     </div>
-                    <strong className="aps-profile-return-amount">−{formatMoney(group.amount)}</strong>
+                    <strong className="aps-profile-return-amount">−{formatMoney(group.amount, lang)}</strong>
                   </div>
                   <div className="aps-profile-return-meta">
                     {group.branchName && <span>{group.branchName}</span>}
@@ -669,8 +672,8 @@ export default function CustomerProfile() {
                     {group.items.map((item, index) => (
                       <div className="aps-profile-return-item" key={item.id || `${group.id}-${index}`}>
                         <span>{item.productName || item.name || t("common.unknown")}</span>
-                        <small>{Number(item.quantity) || 0}{String(item.container || item.containerType || "").toLowerCase() === "oil" ? " ml" : ` ${tt("قطعة", "pcs")}`}</small>
-                        <strong>{formatMoney(getReturnItemAmount(item))}</strong>
+                        <small>{Number(item.quantity) || 0}{String(item.container || item.containerType || "").toLowerCase() === "oil" ? ` ${volumeUnitLabel(lang)}` : ` ${tt("قطعة", "pcs")}`}</small>
+                        <strong>{formatMoney(getReturnItemAmount(item), lang)}</strong>
                       </div>
                     ))}
                   </div>

@@ -29,7 +29,7 @@ export default function CartSummary() {
         <span style={{ color: "var(--aps-text-secondary)" }}>
           {t("cart.subtotal")}
         </span>
-        <span>{money(subtotal, lang)} EGP</span>
+        <span>{money(subtotal, lang)} {t("common.currency")}</span>
       </div>
 
       {/* Per-piece discounts are available to POS users, capped per unit. */}
@@ -41,7 +41,7 @@ export default function CartSummary() {
           color: "var(--aps-success)"
         }}>
           <span>{lang === "ar" ? "خصم المنتجات" : "Item discounts"}</span>
-          <strong>- {money(itemDiscountTotal, lang)} EGP</strong>
+          <strong>- {money(itemDiscountTotal, lang)} {t("common.currency")}</strong>
         </div>
       )}
 
@@ -54,7 +54,7 @@ export default function CartSummary() {
           color: "var(--aps-success)"
         }}>
           <span>{lang === "ar" ? "خصم الفاتورة" : "Invoice discount"}</span>
-          <strong>- {money(invoiceDiscount, lang)} EGP</strong>
+          <strong>- {money(invoiceDiscount, lang)} {t("common.currency")}</strong>
         </div>
       )}
 
@@ -122,7 +122,7 @@ export default function CartSummary() {
           fontSize: "18px",
           color: "var(--aps-success)"
         }}>
-          {money(total, lang)} EGP
+          {money(total, lang)} {t("common.currency")}
         </span>
       </div>
     </div>

@@ -1,3 +1,4 @@
+import AsyncActionButton from "../components/ui/AsyncActionButton";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   collection,
@@ -15,6 +16,7 @@ import LogsTable from "../components/logs/LogsTable";
 import normalizeLog from "../utils/logs/normalizeLog";
 import { useTranslate } from "../useTranslate";
 import { getBusinessDateKey } from "../utils/businessDay";
+import { localizeNotificationError } from "../utils/notificationLocalization";
 
 const PAGE_SIZE = 50;
 
@@ -59,7 +61,7 @@ export default function Logs() {
       } catch (error) {
         console.error("Unable to load audit logs:", error);
         if (active) {
-          setLoadError(error?.message || "Unable to load audit logs");
+          setLoadError(error || new Error("Unable to load audit logs"));
           setHasMore(false);
         }
       } finally {
@@ -103,7 +105,7 @@ export default function Logs() {
       setHasMore(snapshot.size === PAGE_SIZE);
     } catch (error) {
       console.error("Unable to load more audit logs:", error);
-      setLoadError(error?.message || "Unable to load more audit logs");
+      setLoadError(error || new Error("Unable to load more audit logs"));
     } finally {
       loadingMoreRef.current = false;
       setLoadingMore(false);
@@ -185,13 +187,13 @@ export default function Logs() {
           style={{ color: "var(--aps-danger, #dc2626)", fontSize: "13px", textAlign: "center" }}
         >
           {isArabic ? "تعذر تحميل بعض السجلات: " : "Unable to load audit logs: "}
-          {loadError}
+          {localizeNotificationError(loadError, lang)}
         </div>
       )}
 
       {!loading && hasMore && (
         <div style={{ display: "flex", justifyContent: "center" }}>
-          <button
+          <AsyncActionButton
             type="button"
             onClick={handleLoadMore}
             disabled={loadingMore}
@@ -210,7 +212,7 @@ export default function Logs() {
             {loadingMore
               ? (isArabic ? "جاري التحميل..." : "Loading...")
               : (isArabic ? "تحميل 50 سجل إضافي" : "Load 50 more records")}
-          </button>
+          </AsyncActionButton>
         </div>
       )}
     </div>

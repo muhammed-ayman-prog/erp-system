@@ -1,4 +1,6 @@
 import { Link2 } from "lucide-react";
+import { useTranslate } from "../../../useTranslate";
+import { localizeRole } from "../utils/roleLabels";
 
 const fieldStyle = {
   width: "100%",
@@ -23,6 +25,7 @@ export default function EmployeeAssignmentFields({
   onChange,
   isRTL = false,
 }) {
+  const { t } = useTranslate();
   if (role !== "sales") return null;
 
   const selectedBranches = branches.filter((branch) => branchIds.includes(branch.id));
@@ -70,7 +73,7 @@ export default function EmployeeAssignmentFields({
               <option value="">{isRTL ? "اختار موظف المبيعات" : "Select salesperson"}</option>
               {employees.map((employee) => (
                 <option key={employee.id} value={employee.id}>
-                  {employee.name}{employee.role ? ` · ${employee.role}` : ""}
+                  {employee.name}{employee.role ? ` · ${localizeRole(employee.role, t)}` : ""}
                 </option>
               ))}
             </select>

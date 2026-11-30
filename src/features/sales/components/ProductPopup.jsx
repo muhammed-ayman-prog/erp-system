@@ -13,6 +13,7 @@ import {
 }
 from "../constants/popupStyles";
 import { useMemo } from "react";
+import { localizeProductCategory } from "../../../utils/productLabels";
 import {
   useSalesContext
 } from "../context/useSalesContext";
@@ -170,10 +171,10 @@ const formatContainerName =
 
       if (!num) return text;
 
-      return `${num}ml ${text}`;
+      return `${num}${lang === "ar" ? "مل" : "ml"} ${text}`;
     };
 
-  }, []);
+  }, [lang]);
 if (!popupState.showPopup) return null;
   
 
@@ -447,7 +448,7 @@ if (!popupState.showPopup) return null;
                 marginTop: "4px"
               }}
             >
-              {secondOil.category}
+              {localizeProductCategory(secondOil.category, t)}
             </div>
           </div>
 
@@ -490,7 +491,7 @@ if (!popupState.showPopup) return null;
         <p style={{ marginBottom: "7px" }}>
           {lang === "ar"
             ? "كمية الزيت الثاني بالملليلتر"
-            : "Second oil quantity (ML)"}
+            : (lang === "ar" ? "كمية الزيت الثاني (مل)" : "Second oil quantity (ML)")}
         </p>
 
         <PopupOilInput

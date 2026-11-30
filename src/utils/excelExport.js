@@ -1,6 +1,6 @@
 import ExcelJS from "exceljs";
 import { saveAs } from "file-saver";
-import toast from "react-hot-toast";
+import toast from "./localizedToast";
 import { normalizeBusinessDateKey } from "./businessDay";
 
 const EXCEL_MIME =
@@ -206,6 +206,7 @@ function currentLanguage(explicitLanguage) {
 function headerLabel(key, lang) {
   const dictionary = lang === "ar" ? AR_HEADERS : EN_HEADERS;
   if (dictionary[key]) return dictionary[key];
+  if (lang === "ar") return "بيانات";
   return String(key)
     .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
     .replace(/^./, (letter) => letter.toUpperCase());
@@ -253,6 +254,22 @@ const AR_PRODUCT_CATEGORIES = {
   container: "عبوات",
 };
 
+const AR_EXPORT_ENUMS = {
+  status: {
+    completed: "مكتملة", complete: "مكتمل", cancelled: "ملغاة", canceled: "ملغاة",
+    pending: "قيد الانتظار", approved: "تمت الموافقة", rejected: "مرفوض",
+    active: "نشط", inactive: "غير نشط", closed: "مقفولة", reopened: "أعيد فتحها",
+    matched: "مطابق", over: "زيادة", shortage: "عجز", success: "ناجح", error: "فشل", failed: "فشل",
+  },
+  paymentMethod: { cash: "نقدي", visa: "فيزا", instapay: "إنستاباي", mixed: "دفع مقسّم" },
+  refundPaymentMethod: { cash: "نقدي", visa: "فيزا", instapay: "إنستاباي", mixed: "دفع مقسّم" },
+  unit: { ml: "مل", milliliter: "مل", milliliters: "مل", pcs: "قطعة", piece: "قطعة", pieces: "قطعة" },
+  direction: { in: "وارد", out: "صادر", incoming: "وارد", outgoing: "صادر" },
+  movementType: { purchase: "شراء", sale: "بيع", return: "مرتجع", refund: "استرجاع", transfer: "تحويل", adjustment: "تسوية", waste: "هالك" },
+  adjustType: { increase: "زيادة", decrease: "نقص", add: "إضافة", remove: "خصم" },
+  wasteType: { expired: "منتهي الصلاحية", damaged: "تالف", broken: "مكسور", other: "أخرى" },
+};
+
 function normalizeExportValue(value, key, row, lang) {
   if (key === "achievement") {
     const target = Number(row?.targetAmount ?? row?.target ?? 0);
@@ -272,6 +289,10 @@ function normalizeExportValue(value, key, row, lang) {
     }
     if (key === "category" && Object.prototype.hasOwnProperty.call(AR_PRODUCT_CATEGORIES, value)) {
       return AR_PRODUCT_CATEGORIES[value];
+    }
+    const enumMap = AR_EXPORT_ENUMS[key];
+    if (enumMap && typeof value === "string") {
+      return enumMap[value.trim().toLowerCase()] || value;
     }
   }
 

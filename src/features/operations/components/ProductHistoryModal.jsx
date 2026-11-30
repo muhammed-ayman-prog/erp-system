@@ -5,12 +5,15 @@ import AppButton from "../../../components/ui/AppButton";
 import { Clock3, History, X } from "lucide-react";
 
 import { theme } from "../../../theme";
+import { useTranslate } from "../../../useTranslate";
 
 export default function ProductHistoryModal({
   selectedProductHistory,
   setSelectedProductHistory,
   productHistory,
 }) {
+  const { tt, lang } = useTranslate();
+
   if (!selectedProductHistory) {
     return null;
   }
@@ -20,160 +23,92 @@ export default function ProductHistoryModal({
   };
 
   const getActionConfig = (action) => {
-    switch (action) {
-      case "CREATE_PRODUCT":
-        return {
-          label: "Product Created",
-          color: theme.colors.success,
-        };
-
-      case "UPDATE_PRODUCT":
-        return {
-          label: "Product Updated",
-          color: theme.colors.warning,
-        };
-
-      case "ARCHIVE_PRODUCT":
-        return {
-          label: "Product Archived",
-          color: theme.colors.danger,
-        };
-
-      case "RESTORE_PRODUCT":
-        return {
-          label: "Product Restored",
-          color: theme.colors.info,
-        };
-
-      case "TRANSFER_STOCK":
-        return {
-          label: "Stock Transfer",
-          color: theme.colors.primary,
-        };
-
-      case "ADJUST_STOCK":
-        return {
-          label: "Stock Adjustment",
-          color: theme.colors.purple,
-        };
-
-      case "UNDO_TRANSFER":
-        return {
-          label: "Transfer Reversed",
-          color: theme.colors.danger,
-        };
-
-      case "UNDO_ADJUSTMENT":
-        return {
-          label: "Adjustment Reversed",
-          color: theme.colors.danger,
-        };
-
-      case "EDIT_ACTIVITY":
-        return {
-          label: "Activity Edited",
-          color: theme.colors.warning,
-        };
-
-      default:
-        return {
-          label: action || "Unknown Action",
-          color: theme.colors.gray,
-        };
-    }
+    const actionLabels = {
+      CREATE_PRODUCT: tt("تم إنشاء المنتج", "Product Created"),
+      UPDATE_PRODUCT: tt("تم تحديث المنتج", "Product Updated"),
+      ARCHIVE_PRODUCT: tt("تمت أرشفة المنتج", "Product Archived"),
+      RESTORE_PRODUCT: tt("تمت استعادة المنتج", "Product Restored"),
+      TRANSFER_STOCK: tt("تحويل مخزون", "Stock Transfer"),
+      ADJUST_STOCK: tt("تسوية مخزون", "Stock Adjustment"),
+      UNDO_TRANSFER: tt("إلغاء التحويل", "Transfer Reversed"),
+      UNDO_ADJUSTMENT: tt("إلغاء التسوية", "Adjustment Reversed"),
+      EDIT_ACTIVITY: tt("تعديل حركة", "Activity Edited"),
+    };
+    const colors = {
+      CREATE_PRODUCT: theme.colors.success,
+      UPDATE_PRODUCT: theme.colors.warning,
+      ARCHIVE_PRODUCT: theme.colors.danger,
+      RESTORE_PRODUCT: theme.colors.info,
+      TRANSFER_STOCK: theme.colors.primary,
+      ADJUST_STOCK: theme.colors.purple,
+      UNDO_TRANSFER: theme.colors.danger,
+      UNDO_ADJUSTMENT: theme.colors.danger,
+      EDIT_ACTIVITY: theme.colors.warning,
+    };
+    return {
+      label: actionLabels[action] || action || tt("إجراء غير معروف", "Unknown Action"),
+      color: colors[action] || theme.colors.gray,
+    };
   };
 
   const formatValue = (value) => {
-    if (value === null || value === undefined || value === "") {
-      return "-";
-    }
-
-    if (typeof value === "object") {
-      return JSON.stringify(value);
-    }
-
+    if (value === null || value === undefined || value === "") return "-";
+    if (typeof value === "object") return JSON.stringify(value);
     return String(value);
   };
+
   const getFieldLabel = (field) => {
-  const labels = {
-    name: "Product Name",
-    type: "Product Type",
-    category: "Category",
-    subCategory: "Sub Category",
-    oilCategory: "Oil Category",
-    pricingTier: "Pricing Tier",
-    muskType: "Musk Type",
-    costPrice: "Cost Price",
-    sellingPrice: "Selling Price",
-    minStock: "Minimum Stock",
+    const labels = {
+      name: tt("اسم المنتج", "Product Name"),
+      type: tt("نوع المنتج", "Product Type"),
+      category: tt("التصنيف", "Category"),
+      subCategory: tt("التصنيف الفرعي", "Sub Category"),
+      oilCategory: tt("فئة الزيت", "Oil Category"),
+      pricingTier: tt("فئة التسعير", "Pricing Tier"),
+      muskType: tt("نوع المسك", "Musk Type"),
+      costPrice: tt("سعر التكلفة", "Cost Price"),
+      sellingPrice: tt("سعر البيع", "Selling Price"),
+      minStock: tt("الحد الأدنى للمخزون", "Minimum Stock"),
+      isArchived: tt("حالة الأرشفة", "Archive Status"),
+      branchId: tt("الفرع", "Branch"),
+    };
+    return labels[field] || field;
   };
 
-  return labels[field] || field;
-};
-const getFieldValue = (field, value) => {
-  if (
-    value === null ||
-    value === undefined ||
-    value === ""
-  ) {
-    return "-";
-  }
+  const getFieldValue = (field, value) => {
+    if (value === null || value === undefined || value === "") return "-";
 
-  const mappings = {
-    type: {
-      oil: "Oil",
-      container: "Container",
-      product: "Product",
-      original: "Original",
-      packaging: "Packaging",
-    },
+    const commonValues = {
+      oil: tt("زيت", "Oil"),
+      container: tt("عبوة", "Container"),
+      product: tt("منتج", "Product"),
+      original: tt("أوريجنال", "Original"),
+      packaging: tt("تغليف", "Packaging"),
+      French: tt("فرنسي", "French"),
+      "Oriental-A": tt("شرقي A", "Oriental A"),
+      "Oriental-B": tt("شرقي B", "Oriental B"),
+      "Oriental-C": tt("شرقي C", "Oriental C"),
+      Musk: tt("مسك", "Musk"),
+      Original: tt("أوريجنال", "Original"),
+      Cream: tt("كريم", "Cream"),
+      Makhmaria: tt("مخمّرية", "Makhmaria"),
+      bottle: tt("زجاجة", "Bottle"),
+      box: tt("علبة", "Box"),
+      sample: tt("عينة", "Sample"),
+      Oriental: tt("شرقي", "Oriental"),
+      tahara: tt("طهارة", "Tahara"),
+      rumman: tt("رمان", "Rumman"),
+      crystal: tt("كريستال", "Crystal"),
+    };
 
-    category: {
-      French: "French",
-      "Oriental-A": "Oriental A",
-      "Oriental-B": "Oriental B",
-      "Oriental-C": "Oriental C",
-      Musk: "Musk",
-      Original: "Original",
-      container: "Container",
-      Cream: "Cream",
-      Makhmaria: "Makhmaria",
-    },
-
-    subCategory: {
-      bottle: "Bottle",
-      box: "Box",
-      sample: "Sample",
-    },
-
-    oilCategory: {
-      French: "French",
-      Oriental: "Oriental",
-      Musk: "Musk",
-    },
-
-    pricingTier: {
-      French: "French",
-      A: "Oriental A",
-      B: "Oriental B",
-      C: "Oriental C",
-      tahara: "Tahara",
-      rumman: "Rumman",
-      crystal: "Crystal",
-    },
-
-    muskType: {
-      tahara: "Tahara",
-      rumman: "Rumman",
-      crystal: "Crystal",
-    },
+    if (field === "pricingTier" || field === "muskType" || field === "category" || field === "oilCategory" || field === "subCategory" || field === "type") {
+      return commonValues[value] ?? formatValue(value);
+    }
+    if (field === "isArchived" && typeof value === "boolean") {
+      return value ? tt("مؤرشف", "Archived") : tt("نشط", "Active");
+    }
+    return formatValue(value);
   };
-
-  return (
-    mappings[field]?.[value] ??
-    formatValue(value)
-  );
-};
   const getChangedFields = (before = {}, after = {}) => {
     const keys = Array.from(
       new Set([
@@ -224,7 +159,7 @@ const getFieldValue = (field, value) => {
             color: theme.colors.text,
           }}
         >
-          Changed Fields
+          {tt("الحقول التي تم تغييرها", "Changed Fields")}
         </div>
 
         <div
@@ -322,7 +257,7 @@ const getFieldValue = (field, value) => {
             fontSize: 13,
           }}
         >
-          <strong>Qty:</strong>{" "}
+          <strong>{tt("الكمية:", "Qty:")}</strong>{" "}
           {formatValue(details.qty)}
         </p>
 
@@ -333,7 +268,7 @@ const getFieldValue = (field, value) => {
             fontSize: 13,
           }}
         >
-          <strong>From:</strong>{" "}
+          <strong>{tt("من:", "From:")}</strong>{" "}
           {formatValue(details.fromBranchName)}
         </p>
 
@@ -344,7 +279,7 @@ const getFieldValue = (field, value) => {
             fontSize: 13,
           }}
         >
-          <strong>To:</strong>{" "}
+          <strong>{tt("إلى:", "To:")}</strong>{" "}
           {formatValue(details.toBranchName)}
         </p>
       </div>
@@ -374,7 +309,7 @@ const getFieldValue = (field, value) => {
             fontSize: 13,
           }}
         >
-          <strong>Branch:</strong>{" "}
+          <strong>{tt("الفرع:", "Branch:")}</strong>{" "}
           {formatValue(item.branchName)}
         </p>
 
@@ -385,7 +320,7 @@ const getFieldValue = (field, value) => {
             fontSize: 13,
           }}
         >
-          <strong>Qty:</strong>{" "}
+          <strong>{tt("الكمية:", "Qty:")}</strong>{" "}
           {formatValue(details.qty)}
         </p>
 
@@ -396,11 +331,11 @@ const getFieldValue = (field, value) => {
             fontSize: 13,
           }}
         >
-          <strong>Type:</strong>{" "}
+          <strong>{tt("النوع:", "Type:")}</strong>{" "}
           {details.adjustType === "increase"
-            ? "Increase"
+            ? tt("زيادة", "Increase")
             : details.adjustType === "decrease"
-            ? "Decrease"
+            ? tt("نقص", "Decrease")
             : "-"}
         </p>
 
@@ -412,7 +347,7 @@ const getFieldValue = (field, value) => {
               fontSize: 13,
             }}
           >
-            <strong>Reason:</strong>{" "}
+            <strong>{tt("السبب:", "Reason:")}</strong>{" "}
             {details.reason}
           </p>
         )}
@@ -440,7 +375,7 @@ const getFieldValue = (field, value) => {
           fontWeight: 600,
         }}
       >
-        This operation was reversed.
+        {tt("تم التراجع عن هذه العملية.", "This operation was reversed.")}
       </div>
     );
   };
@@ -469,7 +404,7 @@ const getFieldValue = (field, value) => {
               color: theme.colors.text,
             }}
           >
-            Product History
+            {tt("سجل تاريخ المنتج", "Product History")}
           </h3>
 
           <div
@@ -488,7 +423,7 @@ const getFieldValue = (field, value) => {
               color: theme.colors.textSecondary,
             }}
           >
-            Latest 50 events are loaded. Search older entries in the main Audit Logs page.
+            {tt("يتم عرض آخر 50 حركة. للبحث عن حركات أقدم، استخدم صفحة سجل النظام الرئيسية.", "Latest 50 events are loaded. Search older entries in the main Audit Logs page.")}
           </div>
         </div>
 
@@ -524,7 +459,7 @@ const getFieldValue = (field, value) => {
               color: theme.colors.textSecondary,
             }}
           >
-            No history available
+            {tt("لا يوجد سجل متاح", "No history available")}
           </div>
         ) : (
           productHistory.map((item, index) => {
@@ -603,7 +538,7 @@ const getFieldValue = (field, value) => {
                   >
                     {" "}
                     {item.performedByName ||
-                      "Unknown"}
+                      tt("غير معروف", "Unknown")}
                   </p>
 
                   {/* Branch */}
@@ -650,7 +585,7 @@ const getFieldValue = (field, value) => {
                             color: theme.colors.text,
                           }}
                         >
-                          <strong>Type:</strong>{" "}
+                          <strong>{tt("النوع:", "Type:")}</strong>{" "}
                           {formatValue(
                             item.after.type
                           )}
@@ -663,7 +598,7 @@ const getFieldValue = (field, value) => {
                             color: theme.colors.text,
                           }}
                         >
-                          <strong>Name:</strong>{" "}
+                          <strong>{tt("الاسم:", "Name:")}</strong>{" "}
                           {formatValue(
                             item.after.name
                           )}
@@ -695,11 +630,11 @@ const getFieldValue = (field, value) => {
                     {item.createdAt?.toDate
                       ? item.createdAt
                           .toDate()
-                          .toLocaleString()
+                          .toLocaleString(lang === "ar" ? "ar-EG" : "en-US")
                       : item.createdAt
                       ? new Date(
                           item.createdAt
-                        ).toLocaleString()
+                        ).toLocaleString(lang === "ar" ? "ar-EG" : "en-US")
                       : "-"}
                     </span>
                   </p>

@@ -29,7 +29,7 @@ export default function useCartActions({
     if (!selectedSeller) {
       return;
     }
-    handleCheckout();
+    return handleCheckout();
   }
 
   return {

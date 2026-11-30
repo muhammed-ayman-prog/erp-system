@@ -1,7 +1,11 @@
+import { useSalesContext } from "../../context/useSalesContext";
+import { localizeProductCategory } from "../../../../utils/productLabels";
+
 export default function PopupHeader({
   selectedProduct,
   theme
 }) {
+  const { t } = useSalesContext();
 
   if (!selectedProduct) {
     return null;
@@ -32,7 +36,7 @@ export default function PopupHeader({
             theme.colors.textSecondary
         }}
       >
-        {selectedProduct.category}
+        {localizeProductCategory(selectedProduct.category, t)}
       </div>
     </div>
   );

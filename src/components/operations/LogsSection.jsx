@@ -15,6 +15,7 @@ import AppCard from "../ui/AppCard";
 import AppInput from "../ui/AppInput";
 import AppSelect from "../ui/AppSelect";
 import AppButton from "../ui/AppButton";
+import { useTranslate } from "../../useTranslate";
 
 export default function LogsSection({
   t,
@@ -47,6 +48,8 @@ export default function LogsSection({
   logFilter,
   setLogFilter,
 }) {
+  const { lang } = useTranslate();
+  const locale = lang === "ar" ? "ar-EG" : "en-US";
   return (
     <>
       {!productsAccordionOpen && (
@@ -355,10 +358,10 @@ export default function LogsSection({
                             ?.toDate
                             ? new Date(
                                 item.createdAt.toDate()
-                              ).toLocaleString()
+                              ).toLocaleString(locale)
                             : new Date(
                                 item.createdAt
-                              ).toLocaleString()}
+                              ).toLocaleString(locale)}
                         </p>
                       </AppCard>
                     )
@@ -521,7 +524,7 @@ export default function LogsSection({
                             ?.toDate
                             ? new Date(
                                 log.createdAt.toDate()
-                              ).toLocaleString()
+                              ).toLocaleString(locale)
                             : t(
                                 "common.noData"
                               )}

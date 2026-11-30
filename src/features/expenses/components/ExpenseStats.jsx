@@ -22,7 +22,7 @@ export default function ExpenseStats({
     <AppStatsGrid>
       <AppStatCard
         title={t("expenses.totalExpenses")}
-        value={`${formatMoney(totalExpenses)} EGP`}
+        value={`${formatMoney(totalExpenses)} ${t("common.currency")}`}
         icon={<Wallet size={26} />}
         color="danger"
       />
@@ -43,7 +43,7 @@ export default function ExpenseStats({
 
       <AppStatCard
         title={t("expenses.averageExpense")}
-        value={`${formatMoney(averageExpense)} EGP`}
+        value={`${formatMoney(averageExpense)} ${t("common.currency")}`}
         icon={<Calculator size={26} />}
         color="warning"
       />

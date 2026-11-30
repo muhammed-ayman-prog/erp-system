@@ -1,3 +1,4 @@
+import { localizeProductCategory } from "../../../utils/productLabels";
 import AppCard from "../../../components/ui/AppCard";
 import AppInput from "../../../components/ui/AppInput";
 import AppSelect from "../../../components/ui/AppSelect";
@@ -7,14 +8,14 @@ import { getBusinessDateKey, normalizeBusinessDateKey, businessDateKeyToUtcDate 
 
 const getDateKey = (value) => normalizeBusinessDateKey(value) || getBusinessDateKey(value);
 
-const formatDateOnly = (value) => {
+const formatDateOnly = (value, lang = "en") => {
   if (!value) return "—";
   const businessDateKey = normalizeBusinessDateKey(value);
   const date = businessDateKey
     ? businessDateKeyToUtcDate(businessDateKey)
     : value?.toDate ? value.toDate() : new Date(value);
   if (Number.isNaN(date.getTime())) return "—";
-  return new Intl.DateTimeFormat(undefined, { year: "numeric", month: "short", day: "numeric", timeZone: businessDateKey ? "UTC" : "Africa/Cairo" }).format(date);
+  return new Intl.DateTimeFormat(lang === "ar" ? "ar-EG" : "en-US", { year: "numeric", month: "short", day: "numeric", timeZone: businessDateKey ? "UTC" : "Africa/Cairo" }).format(date);
 };
 
 const isBackdatedTransfer = (item) => {
@@ -25,6 +26,7 @@ const isBackdatedTransfer = (item) => {
 
 export default function LogsSection({
   t,
+  lang = "en",
   COLORS,
 
   productsAccordionOpen,
@@ -453,7 +455,7 @@ export default function LogsSection({
                             <div style={{ display: "flex", alignItems: "center", gap: 7, flexWrap: "wrap", color: "#475467", fontSize: 12 }}>
                               <CalendarClock size={14} />
                               <strong>{t("operations.transferDate")}:</strong>
-                              <span>{formatDateOnly(item.transferDate || getDateKey(item.createdAt))}</span>
+                              <span>{formatDateOnly(item.transferDate || getDateKey(item.createdAt), lang)}</span>
                               {isBackdatedTransfer(item) && (
                                 <span style={{ display: "inline-flex", alignItems: "center", gap: 4, borderRadius: 999, padding: "3px 8px", background: "#FFF8EC", border: "1px solid #F2D3A5", color: "#8A4B08", fontSize: 10, fontWeight: 700 }}>
                                   {t("operations.backdatedTransfer")}
@@ -462,12 +464,12 @@ export default function LogsSection({
                             </div>
                             <p style={{ margin: 0, fontSize: 12, color: "#667085" }}>
                               <strong>{t("operations.transferRegisteredAt")}:</strong>{" "}
-                              {item.createdAt?.toDate ? item.createdAt.toDate().toLocaleString() : new Date(item.createdAt).toLocaleString()}
+                              {item.createdAt?.toDate ? item.createdAt.toDate().toLocaleString(lang === "ar" ? "ar-EG" : "en-US") : new Date(item.createdAt).toLocaleString(lang === "ar" ? "ar-EG" : "en-US")}
                             </p>
                           </div>
                         ) : (
                           <p style={{ marginBottom: 0, fontSize: "13px", color: "#6b7280" }}>
-                            {item.createdAt?.toDate ? item.createdAt.toDate().toLocaleString() : new Date(item.createdAt).toLocaleString()}
+                            {item.createdAt?.toDate ? item.createdAt.toDate().toLocaleString(lang === "ar" ? "ar-EG" : "en-US") : new Date(item.createdAt).toLocaleString(lang === "ar" ? "ar-EG" : "en-US")}
                           </p>
                         )}
                       </AppCard>
@@ -637,7 +639,7 @@ export default function LogsSection({
                             )}
                             :
                           </strong>{" "}
-                          {log.type}
+                          {localizeProductCategory(log.type, t)}
                         </p>
 
                         <p>
@@ -659,7 +661,7 @@ export default function LogsSection({
                             ?.toDate
                             ? new Date(
                                 log.createdAt.toDate()
-                              ).toLocaleString()
+                              ).toLocaleString(lang === "ar" ? "ar-EG" : "en-US")
                             : t(
                                 "common.noData"
                               )}

@@ -39,7 +39,7 @@ export default async function handleCancel({
     } else if (message.includes("RETURNED_ITEM_SOLD_BY_ANOTHER_INVOICE")) {
       toast.error("العبوة دي مباعة من فاتورة تانية، ومينفعش ترجعها من الفاتورة دي.");
     } else {
-      toast.error(message || t("common.error"));
+      toast.error(error || t("common.error"));
     }
   } finally {
     setCancelling?.(false);

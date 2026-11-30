@@ -1,3 +1,6 @@
+import { currencyLabel } from "../utils/localeLabels";
+import { localizedConfirm } from "../utils/localizedDialogs";
+import AsyncActionButton from "../components/ui/AsyncActionButton";
 import {
   useEffect,
   useLayoutEffect,
@@ -41,7 +44,7 @@ import { useApp } from "../store/useApp";
 import { useTranslate } from "../useTranslate";
 
 import { theme } from "../theme";
-import { toast } from "react-hot-toast";
+import toast from "../utils/localizedToast";
 import { useNavigate } from "react-router-dom";
 import AppButton from "../components/ui/AppButton";
 import { ArrowRight } from "lucide-react";
@@ -49,16 +52,13 @@ import { getEffectiveBranchId, ALL_ASSIGNED_BRANCHES } from "../utils/branchAcce
 import { getBranchNames } from "../constants/branches";
 import { isInvoiceCancellationRecord, isCancelledInvoice } from "../utils/invoiceCancellation";
 import { getBusinessDateKey, normalizeBusinessDateKey, businessDateKeyToUtcDate } from "../utils/businessDay";
+import { localizeUnknownValue } from "../utils/displayLabels";
 // ======================================================
 // HELPERS
 // ======================================================
 
-const formatMoney = (num) => {
-
-  return new Intl.NumberFormat(
-    "en-US"
-  ).format(Number(num || 0));
-
+const formatMoney = (num, lang = useApp.getState()?.lang || "en") => {
+  return new Intl.NumberFormat(lang === "ar" ? "ar-EG" : "en-US").format(Number(num || 0));
 };
 
 const getBusinessDate = (date = new Date()) => getBusinessDateKey(date);
@@ -231,7 +231,8 @@ export default function DailyClosing() {
 
 const {
   lang,
-  t
+  t,
+  tt
 } = useTranslate();
 
 const isMobile =
@@ -1077,12 +1078,9 @@ const allPaymentsMatched =
   // ======================================================
 
   const branchName =
-
     branchToUse === "all"
-
-      ? "All Branches"
-
-      : branchNames[branchToUse]?.name || user?.branchName || "-";
+      ? t("topbar.allBranches")
+      : localizeUnknownValue(branchNames[branchToUse]?.name || user?.branchName || "-", t);
 
   // ======================================================
   // LOADING
@@ -1106,7 +1104,7 @@ const handleReopenClosing = async () => {
     return;
   }
 
-  const confirmed = window.confirm(
+  const confirmed = localizedConfirm(
     lang === "ar"
       ? `هل أنت متأكد من إعادة فتح يومية ${selectedBusinessDate}؟ ستصبح العمليات الخاصة بهذا اليوم قابلة للتعديل مرة أخرى.`
       : `Reopen the daily closing for ${selectedBusinessDate}? Transactions for this day will become editable again.`
@@ -1135,7 +1133,7 @@ const handleReopenClosing = async () => {
   } catch (error) {
     console.error("Reopen Daily Closing Error:", error);
     toast.error(
-      error?.message ||
+      error ||
         (lang === "ar"
           ? "تعذر إعادة فتح اليومية"
           : "Failed to reopen daily closing")
@@ -1693,7 +1691,7 @@ if (
                   theme.colors.text
               }}
             >
-              EGP{" "}
+              {currencyLabel(lang)}{" "}
               {formatMoney(
                 analytics.expectedCash
               )}
@@ -2042,7 +2040,7 @@ if (
                 {lang === "ar" ? "الفيزا الفعلية" : "Actual Visa"}
               </div>
               <div style={{ fontSize: 10, color: "var(--aps-brand-600)", marginTop: 3 }}>
-                Visa
+                {tt("فيزا", "Visa")}
               </div>
             </div>
           </div>
@@ -2114,7 +2112,7 @@ if (
                 {lang === "ar" ? "الإنستاباي الفعلي" : "Actual InstaPay"}
               </div>
               <div style={{ fontSize: 10, color: "var(--aps-brand-600)", marginTop: 3 }}>
-                InstaPay
+                {tt("إنستاباي", "InstaPay")}
               </div>
             </div>
           </div>
@@ -2249,7 +2247,7 @@ if (
           flexWrap: "wrap",
         }}
       >
-        <button
+        <AsyncActionButton
           type="button"
           onClick={handleSaveClosing}
           disabled={
@@ -2309,10 +2307,10 @@ if (
             : lang === "ar"
             ? "حفظ التقفيل اليومي"
             : "Save Daily Closing"}
-        </button>
+        </AsyncActionButton>
 
         {alreadyClosed && isOwner && (
-          <button
+          <AsyncActionButton
             type="button"
             onClick={handleReopenClosing}
             disabled={reopening || saving}
@@ -2341,7 +2339,7 @@ if (
               : lang === "ar"
               ? "إعادة فتح اليومية"
               : "Reopen Daily Closing"}
-          </button>
+          </AsyncActionButton>
         )}
       </div>
     </div>
@@ -2498,7 +2496,7 @@ if (
         <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 13 }}>
           <CreditCard size={17} color="var(--aps-brand-600)" />
           <span style={{ fontSize: 12, fontWeight: 850, color: "var(--aps-brand-800)" }}>
-            Visa
+            {tt("فيزا", "Visa")}
           </span>
         </div>
 
@@ -2586,7 +2584,7 @@ if (
         <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 13 }}>
           <Smartphone size={17} color="var(--aps-brand-800)" />
           <span style={{ fontSize: 12, fontWeight: 850, color: "var(--aps-brand-800)" }}>
-            InstaPay
+            {tt("إنستاباي", "InstaPay")}
           </span>
         </div>
 
@@ -2969,6 +2967,7 @@ function StatCard({
   color,
   isMoney = true
 }) {
+  const { lang } = useTranslate();
   const isNegative = isMoney && Number(value) < 0;
 
   return (
@@ -3037,7 +3036,7 @@ function StatCard({
           unicodeBidi: "isolate",
         }}
       >
-        {isMoney ? formatMoney(value) : value}
+        {isMoney ? formatMoney(value, lang) : (typeof value === "number" ? value.toLocaleString(lang === "ar" ? "ar-EG" : "en-US") : value)}
       </div>
     </div>
   );

@@ -6,7 +6,7 @@ import AppButton from "../../../components/ui/AppButton";
 import { useTranslate } from "../../../useTranslate";
 
 export default function ExpenseHeader() {
-  const { t, lang } = useTranslate();
+  const { t, tt, lang } = useTranslate();
   const navigate = useNavigate();
 
   return (
@@ -34,7 +34,7 @@ export default function ExpenseHeader() {
           leftIcon={<ArrowRight size={16} />}
           onClick={() => navigate("/sales")}
         >
-          رجوع للمبيعات
+          {tt("رجوع للمبيعات", "Back to sales")}
         </AppButton>
       </div>
 

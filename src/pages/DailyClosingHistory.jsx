@@ -1,3 +1,5 @@
+import { currencyLabel } from "../utils/localeLabels";
+import AsyncActionButton from "../components/ui/AsyncActionButton";
 import {
   Fragment,
   useEffect,
@@ -53,10 +55,10 @@ const cardStyle = {
   boxShadow: "0 8px 24px color-mix(in srgb, var(--aps-brand-800) 4.5%, transparent)",
 };
 
-const formatMoney = (num, lang = "en") => {
+const formatMoney = (num, lang = useApp.getState()?.lang || "en") => {
   return `${new Intl.NumberFormat(lang === "ar" ? "ar-EG" : "en-US").format(
     Number(num || 0)
-  )} EGP`;
+  )} ${currencyLabel(lang)}`;
 };
 
 const formatDate = (timestamp, lang) => {
@@ -149,7 +151,7 @@ const getDifferenceStatus = (difference) => {
 export default function DailyClosingHistory() {
   const { user } = useAuth();
   const { selectedBranch } = useApp();
-  const { lang, t } = useTranslate();
+  const { lang, t, tt } = useTranslate();
 
   const isOwner = user?.role === "owner";
   const branchToUse = getEffectiveBranchId(user, selectedBranch);
@@ -857,15 +859,16 @@ export default function DailyClosingHistory() {
                         </Td>
 
                         <Td>
-                          <button
+                          <AsyncActionButton
                             type="button"
                             className="closing-history-pdf"
                             title={lang === "ar" ? "تحميل PDF" : "Download PDF"}
                             aria-label={lang === "ar" ? "تحميل PDF" : "Download PDF"}
                             onClick={(event) => {
                               event.stopPropagation();
-                              exportClosingPDF(item, lang).catch((error) => {
+                              return exportClosingPDF(item, lang).catch((error) => {
                                 console.error("Daily closing PDF export failed:", error);
+                                throw error;
                               });
                             }}
                             style={{
@@ -883,7 +886,7 @@ export default function DailyClosingHistory() {
                             }}
                           >
                             <Download size={17} />
-                          </button>
+                          </AsyncActionButton>
                         </Td>
                       </tr>
 
@@ -1013,7 +1016,7 @@ export default function DailyClosingHistory() {
 
                                   {showInstapay && (
                                     <PaymentReconciliationCard
-                                      title="InstaPay"
+                                      title={tt("إنستاباي", "InstaPay")}
                                       expected={item.expectedInstapay}
                                       actual={item.actualInstapay}
                                       difference={item.instapayDifference}
@@ -1190,6 +1193,8 @@ export default function DailyClosingHistory() {
 // ======================================================
 
 function StatCard({ title, value, icon, color }) {
+  const { lang } = useTranslate();
+  const displayValue = typeof value === "number" ? value.toLocaleString(lang === "ar" ? "ar-EG" : "en-US") : value;
   return (
     <div
       style={{
@@ -1258,7 +1263,7 @@ function StatCard({ title, value, icon, color }) {
           fontVariantNumeric: "tabular-nums",
         }}
       >
-        {value}
+        {displayValue}
       </div>
     </div>
   );

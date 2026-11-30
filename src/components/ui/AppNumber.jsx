@@ -1,4 +1,5 @@
 import { useMemo } from "react";
+import { useTranslate } from "../../useTranslate";
 
 export default function AppNumber({
   value = 0,
@@ -31,11 +32,13 @@ export default function AppNumber({
 
   className = "",
 }) {
+  const { lang } = useTranslate();
+  const resolvedLocale = locale || (lang === "ar" ? "ar-EG" : "en-US");
   const number = Number(value) || 0;
 
   const formatted = useMemo(() => {
     const formatter = new Intl.NumberFormat(
-      locale,
+      resolvedLocale,
       {
         notation: compact
           ? "compact"
@@ -52,7 +55,7 @@ export default function AppNumber({
     number,
     decimals,
     compact,
-    locale,
+    resolvedLocale,
   ]);
 
   const textColor =

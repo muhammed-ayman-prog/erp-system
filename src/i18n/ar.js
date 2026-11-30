@@ -50,7 +50,7 @@ export const translations = {
       allBranches: "كل الفروع",
       allAssignedBranches: "كل الفروع المخصصة",
       selectBranchForOperation: "اختر فرعًا محددًا للمتابعة",
-      english: "English",
+      english: "الإنجليزية",
       arabic: "العربية",
       settings: "الإعدادات",
       logout: "تسجيل الخروج",
@@ -167,7 +167,7 @@ export const translations = {
         noWasteBranches: "لا توجد فروع لديها هالك مسجل.",
         noWasteReasons: "لا توجد أسباب هالك مسجلة.",
         wasteEntriesShort: "سجل",
-        wasteQuantityNote: "الكميات فقط: الزيوت بالملليلتر ML وباقي الأصناف بالقطعة PCS، دون احتساب أي تكلفة.",
+        wasteQuantityNote: "الكميات فقط: الزيوت بالملليلتر وباقي الأصناف بالقطعة، دون احتساب أي تكلفة.",
         wasteDataUnavailable: "تعذر تحميل بيانات الهالك أو المنتجات.",
         openWaste: "فتح صفحة الهالك",
         expenseBreakdown: "ملخص المصروفات",
@@ -273,11 +273,11 @@ export const translations = {
         alertPendingApprovals: "طلبات تحويل تحتاج مراجعتك",
         alertPendingApprovalsDetail: "افتح العمليات لمراجعة الطلبات التي يمكنك اتخاذ قرار بشأنها.",
         paymentMix: "توزيع المبيعات حسب طريقة الدفع",
-        paymentMixDescription: "المبيعات المحصلة نقدًا أو Visa أو InstaPay، بما فيها الفواتير ذات الدفع المقسّم.",
+        paymentMixDescription: "المبيعات المحصلة نقدًا أو فيزا أو إنستاباي، بما فيها الفواتير ذات الدفع المقسّم.",
         totalCollected: "إجمالي تحصيل الفواتير",
         paymentCash: "نقدي",
-        paymentVisa: "Visa",
-        paymentInstapay: "InstaPay",
+        paymentVisa: "فيزا",
+        paymentInstapay: "إنستاباي",
         refundsByMethod: "المرتجعات",
         noPaymentData: "لا توجد مبالغ مسجلة بطرق الدفع المعروفة خلال الفترة.",
         discountReturns: "الخصومات والمرتجعات",
@@ -416,10 +416,10 @@ export const translations = {
       yes: "نعم",
       no: "لا",
 
-      excel: "Excel",
+      excel: "إكسل",
       pdf: "PDF",
 
-      currency: "EGP",
+      currency: "ج.م",
 
       cash: "كاش",
       visa: "فيزا",
@@ -430,6 +430,7 @@ export const translations = {
 
       max: "الحد الأقصى",
       ml: "مل",
+      pcs: "قطعة",
 
       unknown: "غير معروف",
 
@@ -438,7 +439,7 @@ export const translations = {
       updated: "تم التعديل بنجاح",
 
       back: "رجوع",
-      exportExcel: "تصدير Excel",},
+      exportExcel: "تصدير إكسل",},
 
     subCategories: {
       french: "فرنسي",
@@ -970,6 +971,7 @@ export const translations = {
       customer: "العميل",
 
       title: "اسم العميل",
+      tier: "تصنيف العميل",
 
       info: "بيانات العميل",
 
@@ -1009,10 +1011,10 @@ export const translations = {
       mostSpending: "الأعلى إنفاقًا",
       mostOrders: "الأكثر طلبًا",
 
-      new: "NEW",
-      loyal: "LOYAL",
-      vip: "VIP",
-      elite: "ELITE",
+      new: "جديد",
+      loyal: "دائم",
+      vip: "مميز",
+      elite: "النخبة",
     },
     categories: {
       containers:"عبوات",
@@ -1070,7 +1072,7 @@ export const translations = {
       outOfStock: "إنتهى",
       low: "قليل",
 
-      oilQty: "كمية الزيت (ml)",
+      oilQty: "كمية الزيت (مل)",
       enterOilQty: "ادخل  كمية الزيت",
 
       noPrice: "لايوجد سعر لهذا المنتج",
@@ -1233,7 +1235,19 @@ export const translations = {
         sales: "فلترة بالبائع",
       },
 
-      cancelWarning: "هل تريد إلغاء هذه الفاتورة؟",},
+      cancelWarning: "هل تريد إلغاء هذه الفاتورة؟",
+      cancelReasons: {
+        select: "اختر سبب الإلغاء...",
+        customerRequest: "طلب العميل",
+        invoiceEntryError: "خطأ في إدخال الفاتورة",
+        productError: "خطأ في المنتج",
+        priceError: "خطأ في السعر",
+        paymentMethodError: "خطأ في طريقة الدفع",
+        duplicateInvoice: "فاتورة مكررة",
+        other: "أخرى...",
+        customPlaceholder: "اكتب سبب الإلغاء...",
+      },
+    },
 
     inventory: {
       title: "المخزون",

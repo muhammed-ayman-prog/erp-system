@@ -17,6 +17,7 @@ import AppBadge from "../../../components/ui/AppBadge";
 import { theme } from "../../../theme";
 import { useTranslate } from "../../../useTranslate";
 import { usePurchaseContext } from "../context/usePurchaseContext";
+import { localizeProductCategory } from "../../../utils/productLabels";
 
 const getIcon = (category) => {
   const cat = (category || "").toLowerCase();
@@ -37,7 +38,7 @@ const getIcon = (category) => {
 };
 
 export default function ProductPopup() {
-  const { t } = useTranslate();
+  const { t, lang } = useTranslate();
 
   const {
     popupOpen,
@@ -145,7 +146,7 @@ export default function ProductPopup() {
 
           <div style={{ marginTop: theme.spacing.sm }}>
             <AppBadge>
-              {selectedProduct.category}
+              {localizeProductCategory(selectedProduct.category, t)}
             </AppBadge>
           </div>
         </div>
@@ -236,7 +237,7 @@ export default function ProductPopup() {
                 transition: "0.15s ease",
               }}
             >
-              {amount.toLocaleString("en-US")}
+              {amount.toLocaleString(lang === "ar" ? "ar-EG" : "en-US")}
             </button>
           );
         })}
@@ -264,7 +265,7 @@ export default function ProductPopup() {
           }}
         >
           <AppBadge variant="outline" size="md">
-            {selectedProduct.category}
+            {localizeProductCategory(selectedProduct.category, t)}
           </AppBadge>
         </div>
       </div>

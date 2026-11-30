@@ -1,3 +1,4 @@
+import { localizedAlert as alert } from "../../../utils/localizedDialogs";
 import {
   useEffect,
   useState,

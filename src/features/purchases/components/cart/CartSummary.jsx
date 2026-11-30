@@ -7,17 +7,17 @@ export default function CartSummary({
   totalItems,
   totalQuantity,
 }) {
-  const { t } = useTranslate();
+  const { t, lang } = useTranslate();
 
 
   const items = Number(
     totalItems || 0
-  ).toLocaleString("en-US");
+  ).toLocaleString(lang === "ar" ? "ar-EG" : "en-US");
 
 
   const quantity = Number(
     totalQuantity || 0
-  ).toLocaleString("en-US");
+  ).toLocaleString(lang === "ar" ? "ar-EG" : "en-US");
 
 
   return (

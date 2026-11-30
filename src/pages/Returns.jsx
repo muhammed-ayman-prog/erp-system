@@ -8,6 +8,7 @@ import { useTranslate } from "../useTranslate";
 import { useAuth } from "../store/useAuth";
 import { useApp } from "../store/useApp";
 import { theme } from "../theme";
+import { localizeProductCategory } from "../utils/productLabels";
 import { getEffectiveBranchId } from "../utils/branchAccess";
 import { getBranchScopedCollection } from "../constants/branches";
 import { getBusinessDateKey, normalizeBusinessDateKey, businessDateKeyToUtcDate } from "../utils/businessDay";
@@ -15,7 +16,7 @@ export default function Returns() {
   const { user } = useAuth();
   const { selectedBranch } = useApp();
   const effectiveBranch = getEffectiveBranchId(user, selectedBranch);
-  const { t } = useTranslate();
+  const { t, lang } = useTranslate();
   const [data, setData] = useState([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(null);
@@ -85,7 +86,7 @@ useEffect(() => {
       const businessDate = normalizeBusinessDateKey(value) || getBusinessDateKey(value);
       const date = businessDateKeyToUtcDate(businessDate);
       if (!date) return "-";
-      return date.toLocaleDateString(undefined, { dateStyle: "medium", timeZone: "UTC" });
+      return date.toLocaleDateString(lang === "ar" ? "ar-EG" : "en-US", { dateStyle: "medium", timeZone: "UTC" });
     } catch {
       return "-";
     }
@@ -241,21 +242,25 @@ const thStyle = {
   <Card
   title={t("returns.total")}
   value={stats.totalReturns}
+  lang={lang}
 />
 
 <Card
   title={t("returns.items")}
   value={stats.totalQty}
+  lang={lang}
 />
 
 <Card
   title={t("returns.sold")}
   value={stats.soldCount}
+  lang={lang}
 />
 
 <Card
   title={t("returns.returned")}
   value={stats.returnedCount}
+  lang={lang}
 />
 </div>
 
@@ -424,18 +429,12 @@ onMouseLeave={(e) => {
     color: theme.colors.textSecondary
   }}
 >
-                  {r.containerName ||
-                  [
-  r.container,
-  String(r.size || "").includes("ml")
-    ? r.size
-    : r.size
-    ? `${r.size}${r.unit || ""}`
-    : null
-]
-                    .filter(Boolean)
-                    .join(" • ")
-                  }
+                  {[
+                    localizeProductCategory(r.containerName || r.container, t),
+                    r.size
+                      ? `${r.size}${String(r.size).includes("ml") ? "" : (r.unit || "")}`
+                      : null,
+                  ].filter(Boolean).join(" • ")}
                 </div>
                  </td>
                  <td
@@ -666,11 +665,10 @@ onMouseLeave={(e) => {
 
           <InfoRow
             label={t("returns.container")}
-            value={
-              selectedReturn.containerName ||
-              selectedReturn.container ||
-              "-"
-            }
+            value={localizeProductCategory(
+              selectedReturn.containerName || selectedReturn.container,
+              t
+            )}
           />
           <InfoRow
   label={t("branches.branch")}
@@ -720,7 +718,8 @@ onMouseLeave={(e)=>{
 const Card = ({
   title,
   value,
-  color
+  color,
+  lang = "en",
 }) => (
   <div
     style={{
@@ -752,7 +751,7 @@ const Card = ({
         color
       }}
     >
-      {Number(value).toLocaleString()}
+      {Number(value).toLocaleString(lang === "ar" ? "ar-EG" : "en-US")}
     </div>
   </div>
 );

@@ -1,8 +1,9 @@
 import { motion } from "framer-motion";
 import { card } from "../styles";
 import { useTranslate } from "../../../useTranslate";
+import { localizeUnknownValue } from "../../../utils/displayLabels";
 function TopProductsCard({ products }) {
-  const { t } = useTranslate();
+  const { t, lang } = useTranslate();
   if (!products || products.length === 0) return null;
   const totalUnits = products.reduce((sum, p) => sum + p.total, 0);
   return (
@@ -24,8 +25,8 @@ function TopProductsCard({ products }) {
               justifyContent: "space-between",
               fontSize: 14
             }}>
-              <span>{p.name}</span>
-              <strong>{p.total.toLocaleString()} {t("dashboard.unitsSold")}</strong>
+              <span>{localizeUnknownValue(p.name, t)}</span>
+              <strong>{p.total.toLocaleString(lang === "ar" ? "ar-EG" : "en-US")} {t("dashboard.unitsSold")}</strong>
             </div>
 
             {/* Progress */}

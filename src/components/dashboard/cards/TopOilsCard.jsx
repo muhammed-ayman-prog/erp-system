@@ -1,8 +1,9 @@
 import { motion } from "framer-motion";
 import { card } from "../styles";
 import { useTranslate } from "../../../useTranslate";
+import { localizeUnknownValue } from "../../../utils/displayLabels";
 function TopOilsCard({ oils }) {
-  const { t } = useTranslate();
+  const { t, lang } = useTranslate();
   if (!oils || oils.length === 0) return null;
 
   const totalML = oils.reduce(
@@ -34,10 +35,10 @@ function TopOilsCard({ oils }) {
               justifyContent: "space-between",
               fontSize: 14
             }}>
-              <span>{oil.name}</span>
+              <span>{localizeUnknownValue(oil.name, t)}</span>
 
               <strong>
-                {oil.total.toLocaleString()} ML
+                {oil.total.toLocaleString(lang === "ar" ? "ar-EG" : "en-US")} {t("common.ml")}
               </strong>
             </div>
 

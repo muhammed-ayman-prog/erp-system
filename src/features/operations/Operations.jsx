@@ -1,4 +1,5 @@
-  import { useEffect, useState, useMemo } from "react";
+  import AsyncActionButton from "../../components/ui/AsyncActionButton";
+import { useEffect, useState, useMemo } from "react";
   import { db } from "../../firebaseDb";
   import {
     addDoc,
@@ -16,7 +17,9 @@
     updateDoc,
     writeBatch,
   } from "firebase/firestore";
-  import toast, { Toaster } from "react-hot-toast";
+import { localizedConfirm } from "../../utils/localizedDialogs";
+  import { Toaster } from "react-hot-toast";
+  import toast from "../../utils/localizedToast";
   import { useTranslate } from "../../useTranslate";
   import ProductsManagement from
   "./components/ProductsManagement";
@@ -766,7 +769,7 @@ import {
 
       } catch (err) {
         console.error(err);
-        toast.error(err.message);
+        toast.error(err);
       }
     };
 
@@ -866,7 +869,7 @@ import {
 
       } catch (err) {
         console.error(err);
-        toast.error(err.message);
+        toast.error(err);
         setAdjustLoading(false);
       }
     };
@@ -1183,7 +1186,7 @@ import {
 
     console.error(err);
 
-    toast.error(err.message);
+    toast.error(err);
 
   } finally {
 
@@ -1194,7 +1197,7 @@ import {
     const handleArchiveProduct = async (product) => {
     if (!isOwner) return;
 
-    const confirmArchive = window.confirm(
+    const confirmArchive = localizedConfirm(
   t("operations.confirmArchive", {
     product: product.name
   })
@@ -1258,7 +1261,7 @@ import {
 
       console.error(err);
 
-      toast.error(err.message);
+      toast.error(err);
 
     }
   };
@@ -1321,7 +1324,7 @@ import {
 
       console.error(err);
 
-      toast.error(err.message);
+      toast.error(err);
 
     }
 
@@ -1504,7 +1507,7 @@ after: changedAfter
 
       console.error(err);
 
-      toast.error(err.message);
+      toast.error(err);
 
     }
 
@@ -1823,7 +1826,7 @@ after: changedAfter
 
       } catch (err) {
         console.error(err);
-        toast.error(err.message);
+        toast.error(err);
       }
     };
     const groupedProducts = useMemo(() => {
@@ -2673,6 +2676,7 @@ after: changedAfter
             {isOwner && <LogsSection
 
     t={t}
+    lang={lang}
     COLORS={COLORS}
     productsAccordionOpen={productsAccordionOpen}
     search={search}
@@ -2807,9 +2811,9 @@ after: changedAfter
                   <p style={{ marginBottom: "8px" }}>
                     <strong>{t("operations.transferRegisteredAt")}:</strong>{" "}
                     {selectedActivity.createdAt?.toDate
-                      ? selectedActivity.createdAt.toDate().toLocaleString()
+                      ? selectedActivity.createdAt.toDate().toLocaleString(lang === "ar" ? "ar-EG" : "en-US")
                       : selectedActivity.createdAt
-                        ? new Date(selectedActivity.createdAt).toLocaleString()
+                        ? new Date(selectedActivity.createdAt).toLocaleString(lang === "ar" ? "ar-EG" : "en-US")
                         : "—"}
                   </p>
                 </>
@@ -2862,7 +2866,7 @@ after: changedAfter
                   {t("common.close")}
                 </button>
 
-                <button
+                <AsyncActionButton
                   onClick={handleUndo}
                   disabled={selectedActivity.reversed}
                   style={{
@@ -2876,7 +2880,7 @@ after: changedAfter
                   }}
                 >
                   <span style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 7 }}><RotateCcw size={16} />{t("operations.reverse")}</span>
-                </button>
+                </AsyncActionButton>
 
               </div>
 
@@ -2927,7 +2931,7 @@ after: changedAfter
         : "− Decrease"}
     </div>
   )}
-                  <button
+                  <AsyncActionButton
                     onClick={handleEditSave}
                     style={{
                       padding: "12px",
@@ -2938,7 +2942,7 @@ after: changedAfter
                     }}
                   >
                     <span style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 7 }}><Save size={16} />{t("common.save")}</span>
-                  </button>
+                  </AsyncActionButton>
                 </div>
 
               )}

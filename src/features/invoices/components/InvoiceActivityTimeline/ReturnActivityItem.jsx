@@ -1,9 +1,12 @@
 import AppBadge from "../../../../components/ui/AppBadge";
+import { useTranslate } from "../../../../useTranslate";
+import { localizeProductCategory } from "../../../../utils/productLabels";
 
 export default function ReturnActivityItem({
   item,
   theme,
 }) {
+  const { t, lang } = useTranslate();
   const isOil =
     (item.container || item.containerType || "")
       .toLowerCase() === "oil";
@@ -44,13 +47,13 @@ const price = isOil
                 fontSize: 12,
               }}
             >
-              {item.containerName}
+              {localizeProductCategory(item.containerName || item.containerType || item.container, t)}
             </div>
           )}
         </div>
 
         <AppBadge variant="primary">
-          {`${item.quantity}${isOil ? " ml" : ""}`}
+          {`${item.quantity}${isOil ? ` ${t("common.ml")}` : ""}`}
         </AppBadge>
       </div>
 
@@ -62,7 +65,7 @@ const price = isOil
           color: theme.colors.primary,
         }}
       >
-        {price.toLocaleString()} EGP
+        {price.toLocaleString(lang === "ar" ? "ar-EG" : "en-US")} {t("common.currency")}
       </div>
     </div>
   );

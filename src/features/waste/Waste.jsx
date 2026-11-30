@@ -21,6 +21,7 @@ import {
 import { useNavigate } from "react-router-dom";
 import { theme } from "../../theme";
 import { useTranslate } from "../../useTranslate";
+import { localizeNotificationMessage } from "../../utils/notificationLocalization";
 
 import useWaste from "./hooks/useWaste";
 
@@ -42,7 +43,7 @@ import { getBranchesForUser } from "../../constants/branches";
 import { getCustomProductCategories } from "../../utils/productCategories";
 import { getRecordBusinessDate, businessDateKeyToUtcDate } from "../../utils/businessDay";
 export default function Waste() {
-  const { t, lang } = useTranslate();
+  const { t, tt, lang } = useTranslate();
   const navigate = useNavigate();
 
   const {
@@ -583,7 +584,7 @@ useEffect(() => {
       leftIcon={<ArrowRight size={16} />}
       onClick={() => navigate("/sales")}
     >
-      رجوع للمبيعات
+      {tt("رجوع للمبيعات", "Back to sales")}
     </AppButton>
   </div>
 
@@ -2036,7 +2037,7 @@ description={
             textAlign: "center",
           }}
         >
-          {toastText}
+          {localizeNotificationMessage(toastText, lang)}
         </div>
       )}
 

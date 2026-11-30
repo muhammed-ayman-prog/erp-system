@@ -1,5 +1,6 @@
 import { X } from "lucide-react";
 import AppModal from "../../../components/ui/AppModal";
+import { localizeProductCategory } from "../../../utils/productLabels";
 
 export default function ReturnedModal({
   showReturned,
@@ -151,7 +152,7 @@ export default function ReturnedModal({
                     marginBottom: "10px"
                   }}
                 >
-                  {item.containerName}
+                  {localizeProductCategory(item.containerName || item.containerType, t)}
                 </div>
 
                 {/* Oil Composition */}
@@ -215,7 +216,7 @@ export default function ReturnedModal({
                             </span>
 
                             <strong>
-                              {quantity} ml
+                              {quantity} {t("common.ml")}
                             </strong>
                           </div>
                         );
@@ -232,7 +233,7 @@ export default function ReturnedModal({
                     marginBottom: "10px"
                   }}
                 >
-                  {item.price} EGP
+                  {item.price} {t("common.currency")}
                 </div>
 
                 {/* Add To Cart */}

@@ -2,8 +2,9 @@ import { motion } from "framer-motion";
 import { card } from "../styles";
 import { memo } from "react";
 import { useTranslate } from "../../../useTranslate";
+import { localizeUnknownValue } from "../../../utils/displayLabels";
 function ActivityFeed({ data }) {
-  const { t } = useTranslate();
+  const { t, lang } = useTranslate();
   return (
     <motion.div style={{
   ...card,
@@ -55,7 +56,7 @@ function ActivityFeed({ data }) {
       )}
       {data.map((item, i) => {
         const time = item.date?.seconds
-          ? new Date(item.date.seconds * 1000).toLocaleTimeString([], {
+          ? new Date(item.date.seconds * 1000).toLocaleTimeString(lang === "ar" ? "ar-EG" : "en-US", {
   hour: "2-digit",
   minute: "2-digit"
 })
@@ -136,7 +137,7 @@ function ActivityFeed({ data }) {
 
 }}>
 
-  {item.branch}
+  {localizeUnknownValue(item.branch, t)}
 
 </div>
               <div style={{ fontSize: 11, color: "var(--aps-text-secondary)" }}>{time}</div>
@@ -165,7 +166,7 @@ function ActivityFeed({ data }) {
 
             }}>
 
-              {Number(item.amount || 0) < 0 ? "-" : ""}{Math.abs(Number(item.amount || 0)).toLocaleString()}
+              {Number(item.amount || 0) < 0 ? "-" : ""}{Math.abs(Number(item.amount || 0)).toLocaleString(lang === "ar" ? "ar-EG" : "en-US")}
 
               {" "}{t("common.currency")}
 

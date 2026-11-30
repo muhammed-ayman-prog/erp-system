@@ -11,11 +11,14 @@ import AppStatCard from "../../../components/ui/AppStatCard";
 import AppStatsGrid from "../../../components/ui/AppStatsGrid";
 
 import InvoiceStatsSection from "./InvoiceStatsSection";
+import { useTranslate } from "../../../useTranslate";
 
 export default function InvoiceCards({
   totals,
   t,
 }) {
+  const { lang } = useTranslate();
+  const locale = lang === "ar" ? "ar-EG" : "en-US";
   return (
     <>
       {/* ================= SALES ================= */}
@@ -28,7 +31,7 @@ export default function InvoiceCards({
             title={t("sales.totalSales")}
             value={`${Number(
               totals.salesTotal || 0
-            ).toLocaleString()} EGP`}
+            ).toLocaleString(locale)} ${t("common.currency")}`}
             icon={<DollarSign size={28} />}
             color="success"
           />
@@ -37,7 +40,7 @@ export default function InvoiceCards({
             title={t("common.cash")}
             value={`${Number(
               totals.cashSales || 0
-            ).toLocaleString()} EGP`}
+            ).toLocaleString(locale)} ${t("common.currency")}`}
             icon={<Banknote size={28} />}
             color="primary"
           />
@@ -46,7 +49,7 @@ export default function InvoiceCards({
             title={t("common.visa")}
             value={`${Number(
               totals.visaSales || 0
-            ).toLocaleString()} EGP`}
+            ).toLocaleString(locale)} ${t("common.currency")}`}
             icon={<CreditCard size={28} />}
             color="warning"
           />
@@ -55,7 +58,7 @@ export default function InvoiceCards({
             title={t("common.instapay")}
             value={`${Number(
               totals.instapaySales || 0
-            ).toLocaleString()} EGP`}
+            ).toLocaleString(locale)} ${t("common.currency")}`}
             icon={<Smartphone size={28} />}
             color="purple"
           />
@@ -72,7 +75,7 @@ export default function InvoiceCards({
             title={t("returns.totalRefunds")}
             value={`${Number(
               totals.refundTotal || 0
-            ).toLocaleString()} EGP`}
+            ).toLocaleString(locale)} ${t("common.currency")}`}
             icon={<RotateCcw size={28} />}
             color="danger"
           />
@@ -81,7 +84,7 @@ export default function InvoiceCards({
             title={t("returns.cashRefunds")}
             value={`${Number(
               totals.refundCash || 0
-            ).toLocaleString()} EGP`}
+            ).toLocaleString(locale)} ${t("common.currency")}`}
             icon={<Banknote size={28} />}
             color="primary"
           />
@@ -90,7 +93,7 @@ export default function InvoiceCards({
             title={t("returns.visaRefunds")}
             value={`${Number(
               totals.refundVisa || 0
-            ).toLocaleString()} EGP`}
+            ).toLocaleString(locale)} ${t("common.currency")}`}
             icon={<CreditCard size={28} />}
             color="warning"
           />
@@ -99,7 +102,7 @@ export default function InvoiceCards({
             title={t("returns.instapayRefunds")}
             value={`${Number(
               totals.refundInstapay || 0
-            ).toLocaleString()} EGP`}
+            ).toLocaleString(locale)} ${t("common.currency")}`}
             icon={<Smartphone size={28} />}
             color="purple"
           />
@@ -116,7 +119,7 @@ export default function InvoiceCards({
             title={t("reports.netRevenue")}
             value={`${Number(
               totals.netRevenue || 0
-            ).toLocaleString()} EGP`}
+            ).toLocaleString(locale)} ${t("common.currency")}`}
             icon={<Gem size={28} />}
             color="info"
           />

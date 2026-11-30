@@ -1,6 +1,7 @@
-import { useState } from "react";
+import AsyncActionButton from "../../../../components/ui/AsyncActionButton";
+import { useRef, useState } from "react";
 import { RotateCcw } from "lucide-react";
-import toast from "react-hot-toast";
+import toast from "../../../../utils/localizedToast";
 
 import { useTranslate } from "../../../../useTranslate";
 
@@ -14,6 +15,8 @@ export default function UndoButton({
   const { t } = useTranslate();
 
   const [loading, setLoading] = useState(false);
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const confirmOpenRef = useRef(false);
 
 
 
@@ -24,6 +27,9 @@ export default function UndoButton({
 
 
   const handleUndo = () => {
+    if (loading || confirmOpenRef.current) return;
+    confirmOpenRef.current = true;
+    setConfirmOpen(true);
 
     toast(
       (toastItem) => (
@@ -52,13 +58,12 @@ export default function UndoButton({
             }}
           >
 
-            <button
+            <AsyncActionButton
               onClick={async () => {
 
-                toast.dismiss(
-                  toastItem.id
-                );
-
+                toast.dismiss(toastItem.id);
+                confirmOpenRef.current = false;
+                setConfirmOpen(false);
 
                 try {
 
@@ -103,16 +108,16 @@ export default function UndoButton({
               }}
             >
               {t("common.confirm")}
-            </button>
+            </AsyncActionButton>
 
 
 
             <button
-              onClick={() =>
-                toast.dismiss(
-                  toastItem.id
-                )
-              }
+              onClick={() => {
+                toast.dismiss(toastItem.id);
+                confirmOpenRef.current = false;
+                setConfirmOpen(false);
+              }}
 
               style={{
                 background:"var(--aps-bg)",
@@ -146,7 +151,7 @@ export default function UndoButton({
   return (
     <button
       onClick={handleUndo}
-      disabled={loading}
+      disabled={loading || confirmOpen}
 
       style={{
         display:"flex",
@@ -163,7 +168,7 @@ export default function UndoButton({
         borderRadius:12,
 
         cursor:
-          loading
+          loading || confirmOpen
             ? "not-allowed"
             : "pointer",
 
@@ -174,7 +179,7 @@ export default function UndoButton({
         fontWeight:700,
 
         opacity:
-          loading
+          loading || confirmOpen
             ? .6
             : 1,
       }}

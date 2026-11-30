@@ -229,7 +229,7 @@ export const NAVIGATION_ITEMS = [
         label: "sidebar.dashboard",
         path: "/dashboard",
         icon: LayoutDashboard,
-        permission: PERMISSIONS.SALES_VIEW
+        ownerOnly: true
       },
 
       {

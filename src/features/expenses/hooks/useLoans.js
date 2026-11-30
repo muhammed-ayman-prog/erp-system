@@ -5,7 +5,7 @@ import {
   getDoc,
 } from "firebase/firestore";
 
-import toast from "react-hot-toast";
+import toast from "../../../utils/localizedToast";
 
 import { db } from "../../../firebaseDb";
 import { subscribeBranchScopedCollection } from "../../../constants/branches";
@@ -138,7 +138,7 @@ export default function useLoans({ branchId, writeBranchId = branchId, role, use
       toast.success("تم إضافة السلفة");
     } catch (err) {
       console.error("Create loan error:", err);
-      toast.error(err?.message || "حدث خطأ أثناء إضافة السلفة");
+      toast.error(err || "حدث خطأ أثناء إضافة السلفة");
     } finally {
       setIsAddingLoan(false);
     }
@@ -165,7 +165,7 @@ export default function useLoans({ branchId, writeBranchId = branchId, role, use
       toast.success("تم تعديل السلفة");
     } catch (err) {
       console.error("Update loan error:", err);
-      toast.error(err?.message || "حصل خطأ أثناء التعديل");
+      toast.error(err || "حصل خطأ أثناء التعديل");
     } finally {
       setIsUpdatingLoan(false);
     }

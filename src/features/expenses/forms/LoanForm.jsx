@@ -73,7 +73,7 @@ export default function LoanForm({
 
         <div>
           <label style={dateLabelStyle}>
-            تاريخ العملية
+            {t("expenses.operationDate")}
           </label>
           <AppInput
             type="date"

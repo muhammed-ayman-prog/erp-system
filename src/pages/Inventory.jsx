@@ -1,3 +1,4 @@
+import { localizeProductCategory } from "../utils/productLabels";
 import { Package, AlertTriangle, CircleX, Search } from "lucide-react";
 import {
   collection,
@@ -9,6 +10,7 @@ import { db } from "../firebaseDb";
 import { useEffect, useState, useMemo, useLayoutEffect } from "react";
 import Topbar from "../components/Topbar";
 import { useAuth } from "../store/useAuth";
+import { useTranslate } from "../useTranslate";
 import { useApp } from "../store/useApp"
 import { theme } from "../theme";
 import { getBranchScopedCollection, subscribeBranchScopedCollection } from "../constants/branches";
@@ -19,6 +21,7 @@ import { getBusinessMonthKey, getRecordBusinessDate } from "../utils/businessDay
 const EMPTY_ROWS = [];
 export default function Inventory() {
   const { user } = useAuth();
+  const { t, tt, lang } = useTranslate();
 const { selectedBranch } = useApp();
 const effectiveBranch = getEffectiveBranchId(user, selectedBranch);
 const branchToUse = user?.role === "owner"
@@ -368,7 +371,7 @@ onMouseLeave={(e) => {
 
 
               <div style={{ fontSize: "12px", opacity: 0.7 }}>
-                {(p.customCategoryName || p.category || "")} {p.size && `- ${p.size}`}
+                {(p.customCategoryName || localizeProductCategory(p.category, t))} {p.size && `- ${p.size}`}
               </div>
             </div>
 
@@ -397,13 +400,13 @@ color:
 </span>
 {p.quantity === 0 && (
   <div style={{ color: theme.colors.danger, fontSize: "12px" }}>
-     Out of stock
+     {tt("نفد المخزون", "Out of stock")}
   </div>
 )}
 
 {isLowStock && (
   <div style={{ color: theme.colors.warning, fontSize: "12px" }}>
-     Low stock
+     {tt("مخزون منخفض", "Low stock")}
   </div>
 )}
 <div style={{
@@ -411,10 +414,10 @@ color:
   fontSize: "12px",
   opacity: 0.7
 }}>
-  <div>Opening: {stats.opening}</div>
-  <div>In: {stats.inQty}</div>
-  <div>Out: {stats.outQty}</div>
-  <div>Closing: {stats.closing}</div>
+  <div>{tt("رصيد بداية المدة:", "Opening:")} {stats.opening}</div>
+  <div>{tt("الوارد:", "In:")} {stats.inQty}</div>
+  <div>{tt("المنصرف:", "Out:")} {stats.outQty}</div>
+  <div>{tt("رصيد نهاية المدة:", "Closing:")} {stats.closing}</div>
 </div>
 
 
@@ -592,7 +595,7 @@ return (
 
 
 
-    <h1>Inventory</h1>
+    <h1>{t("sidebar.inventory")}</h1>
 
     <input
   type="month"
@@ -611,7 +614,7 @@ return (
 
 {user?.role === "owner" && !selectedBranch && (
   <p style={{ marginBottom: "20px", opacity: 0.6,color: theme.colors.muted }}>
-    اختار فرع من فوق
+    {tt("اختار فرع من فوق", "Select a branch above")}
   </p>
 )}
 
@@ -623,9 +626,9 @@ return (
   marginBottom: "25px"
 }}>
   {[
-    { label: "Products", value: products.length, icon: <Package size={18} />, color: theme.colors.primary },
+    { label: tt("المنتجات", "Products"), value: products.length, icon: <Package size={18} />, color: theme.colors.primary },
     {
-  label: "Low Stock",
+  label: tt("مخزون منخفض", "Low Stock"),
   value: products.filter(p => {
     const category = (p.category || "").toLowerCase();
     const sub = (p.subCategory || "").toLowerCase();
@@ -650,7 +653,7 @@ return (
   icon: <AlertTriangle size={18} />,
   color: theme.colors.warning
 },
-    { label: "Out", value: products.filter(p => p.quantity === 0).length, icon: <CircleX size={18} />, color: theme.colors.danger }
+    { label: tt("نفد المخزون", "Out of stock"), value: products.filter(p => p.quantity === 0).length, icon: <CircleX size={18} />, color: theme.colors.danger }
   ].map((card, i) => (
     <div
       key={i}
@@ -681,7 +684,7 @@ return (
         fontWeight: "600",
         marginTop: "5px"
       }}>
-        {card.value}
+        {Number(card.value || 0).toLocaleString(lang === "ar" ? "ar-EG" : "en-US")}
       </div>
     </div>
   ))}
@@ -704,7 +707,7 @@ return (
   </span>
 
   <input
-    placeholder="Search product..."
+    placeholder={tt("ابحث عن منتج...", "Search product...")}
     value={search}
     onChange={(e) => setSearch(e.target.value)}
     style={{
@@ -727,7 +730,7 @@ return (
     color: theme.colors.muted,
     textAlign: "center"
   }}>
-    مفيش نتائج
+    {tt("مفيش نتائج", "No results found")}
   </p>
 )}
 

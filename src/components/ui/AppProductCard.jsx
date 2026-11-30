@@ -223,7 +223,7 @@ export default function AppProductCard({
   onClick,
   multilineTitle = false,
 }) {
-  const { t } = useTranslate();
+  const { t, lang } = useTranslate();
 
   const quantity =
     product.quantity ??
@@ -464,7 +464,7 @@ export default function AppProductCard({
             letterSpacing: "0.5px",
           }}
         >
-          {Number(quantity).toLocaleString("en-US")}
+          {Number(quantity).toLocaleString(lang === "ar" ? "ar-EG" : "en-US")}
         </div>
       </div>
     </AppCard>

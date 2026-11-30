@@ -31,12 +31,12 @@ function initials(name) {
   return words.slice(0, 2).map((word) => word[0]).join("").toUpperCase();
 }
 
-function customerLastVisit(customer) {
+function customerLastVisit(customer, lang) {
   const key = normalizeBusinessDateKey(customer.lastPurchaseBusinessDate)
     || getBusinessDateKey(customer.lastPurchase);
   const date = businessDateKeyToUtcDate(key);
   return date
-    ? date.toLocaleDateString(undefined, { timeZone: "UTC", day: "numeric", month: "short", year: "numeric" })
+    ? date.toLocaleDateString(lang === "ar" ? "ar-EG" : "en-US", { timeZone: "UTC", day: "numeric", month: "short", year: "numeric" })
     : "—";
 }
 
@@ -120,7 +120,7 @@ export default function Customers() {
         </div>
         <div className="aps-customers-total-pill">
           <Users size={17} />
-          <strong>{customers.length.toLocaleString()}</strong>
+          <strong>{customers.length.toLocaleString(lang === "ar" ? "ar-EG" : "en-US")}</strong>
           <span>{tt("عميل", "customers")}</span>
         </div>
       </header>
@@ -129,29 +129,29 @@ export default function Customers() {
         <article className="aps-customer-overview-card">
           <span className="aps-customer-overview-icon"><Crown size={18} /></span>
           <div>
-            <span>VIP</span>
-            <strong>{tierCounts.vip.toLocaleString()}</strong>
+            <span>{t("customer.vip")}</span>
+            <strong>{tierCounts.vip.toLocaleString(lang === "ar" ? "ar-EG" : "en-US")}</strong>
           </div>
         </article>
         <article className="aps-customer-overview-card">
           <span className="aps-customer-overview-icon"><Sparkles size={18} /></span>
           <div>
-            <span>Elite</span>
-            <strong>{tierCounts.elite.toLocaleString()}</strong>
+            <span>{t("customer.elite")}</span>
+            <strong>{tierCounts.elite.toLocaleString(lang === "ar" ? "ar-EG" : "en-US")}</strong>
           </div>
         </article>
         <article className="aps-customer-overview-card">
           <span className="aps-customer-overview-icon"><Sparkles size={18} /></span>
           <div>
-            <span>{tt("عملاء Loyal", "Loyal customers")}</span>
-            <strong>{tierCounts.loyal.toLocaleString()}</strong>
+            <span>{tt("العملاء الدائمون", "Loyal customers")}</span>
+            <strong>{tierCounts.loyal.toLocaleString(lang === "ar" ? "ar-EG" : "en-US")}</strong>
           </div>
         </article>
         <article className="aps-customer-overview-card">
           <span className="aps-customer-overview-icon"><Users size={18} /></span>
           <div>
             <span>{tt("عملاء جدد", "New customers")}</span>
-            <strong>{tierCounts.new.toLocaleString()}</strong>
+            <strong>{tierCounts.new.toLocaleString(lang === "ar" ? "ar-EG" : "en-US")}</strong>
           </div>
         </article>
       </section>
@@ -178,7 +178,7 @@ export default function Customers() {
             <ArrowDownUp size={16} />
             <span>{tt("ترتيب حسب", "Sort by")}</span>
             <select value={sortBy} onChange={(event) => setSortBy(event.target.value)}>
-              <option value="name">A–Z</option>
+              <option value="name">{lang === "ar" ? "أ–ي" : "A–Z"}</option>
               <option value="spent">{t("customer.mostSpending")}</option>
               <option value="orders">{t("customer.mostOrders")}</option>
               <option value="visit">{t("customer.latestVisit")}</option>
@@ -203,7 +203,7 @@ export default function Customers() {
             ))}
           </div>
           <span className="aps-customers-result-count">
-            {filteredCustomers.length.toLocaleString()} {tt("نتيجة", "results")}
+            {filteredCustomers.length.toLocaleString(lang === "ar" ? "ar-EG" : "en-US")} {tt("نتيجة", "results")}
           </span>
         </div>
 
@@ -257,21 +257,21 @@ export default function Customers() {
                   <div className="aps-customer-card-metrics">
                     <div>
                       <span>{t("customer.totalSpent")}</span>
-                      <strong>{(Number(customer.totalSpent) || 0).toLocaleString()} <small>EGP</small></strong>
+                      <strong>{(Number(customer.totalSpent) || 0).toLocaleString(lang === "ar" ? "ar-EG" : "en-US")} <small>{t("common.currency")}</small></strong>
                     </div>
                     <div>
                       <span>{t("customer.orders")}</span>
-                      <strong>{(Number(customer.ordersCount) || 0).toLocaleString()}</strong>
+                      <strong>{(Number(customer.ordersCount) || 0).toLocaleString(lang === "ar" ? "ar-EG" : "en-US")}</strong>
                     </div>
                   </div>
 
                   <div className="aps-customer-card-footer">
                     <span><CalendarDays size={14} />{t("customer.lastVisit")}</span>
-                    <strong>{customerLastVisit(customer)}</strong>
+                    <strong>{customerLastVisit(customer, lang)}</strong>
                   </div>
                   <div className="aps-customer-card-refunded">
                     <span><RotateCcw size={12} />{t("customer.refunded")}</span>
-                    <strong>{(Number(customer.totalRefunded) || 0).toLocaleString()} EGP</strong>
+                    <strong>{(Number(customer.totalRefunded) || 0).toLocaleString(lang === "ar" ? "ar-EG" : "en-US")} {t("common.currency")}</strong>
                   </div>
                 </button>
               );

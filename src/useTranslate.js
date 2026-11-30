@@ -2,7 +2,7 @@ import { useCallback, useEffect, useSyncExternalStore } from "react";
 import { useApp } from "./store/useApp";
 
 // Locale dictionaries are separate dynamic chunks. Only the selected language
-// is fetched during startup; English is fetched later only when a fallback is needed.
+// is loaded, and a previous locale is never reused after the user switches languages.
 const localeLoaders = {
   ar: () => import("./i18n/ar.js"),
   en: () => import("./i18n/en.js"),
@@ -13,7 +13,6 @@ const pendingLoads = new Map();
 const subscribers = new Set();
 let storeVersion = 0;
 let hasInitialized = false;
-let lastLoadedLocale = null;
 
 function notifySubscribers() {
   storeVersion += 1;
@@ -47,7 +46,6 @@ function loadLocale(locale) {
       }
 
       dictionaryCache.set(locale, dictionary);
-      lastLoadedLocale = locale;
       hasInitialized = true;
       notifySubscribers();
       return dictionary;
@@ -107,22 +105,27 @@ export const useTranslate = () => {
   }, [lang]);
 
   const t = useCallback((key) => {
-    const activeDictionary = dictionaryCache.get(lang)
-      || (lastLoadedLocale ? dictionaryCache.get(lastLoadedLocale) : null);
+    const activeDictionary = dictionaryCache.get(lang);
     const value = readNestedValue(activeDictionary, key);
     if (value !== undefined) return value;
+
+    if (!activeDictionary && key === "common.loading") {
+      return lang === "ar" ? "جاري التحميل..." : "Loading...";
+    }
+
+    // Never silently fall back to English while Arabic is selected. This makes
+    // any missed key obvious in development and keeps English out of the UI.
+    if (lang === "ar") {
+      if (import.meta.env?.DEV) {
+        console.warn(`[i18n] Missing Arabic translation: ${key}`);
+      }
+      return activeDictionary ? "نص غير مترجم" : "جارٍ تحميل الترجمة...";
+    }
 
     const englishDictionary = dictionaryCache.get("en");
     if (englishDictionary) {
       const fallback = readNestedValue(englishDictionary, key);
       if (fallback !== undefined) return fallback || key;
-    } else if (lang !== "en") {
-      // Load the English fallback only if a key is actually missing in Arabic.
-      void loadLocale("en");
-    }
-
-    if (!activeDictionary && key === "common.loading") {
-      return lang === "ar" ? "جاري التحميل..." : "Loading...";
     }
 
     return key;

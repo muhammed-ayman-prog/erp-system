@@ -1,0 +1,16 @@
+--- a/src/App.jsx
++++ b/src/App.jsx
+@@ -195,10 +195,9 @@
+                 <Route path="/users" element={<Users />} />
+               </Route>
+ 
+-              {/* Settings */}
+-              <Route element={<ProtectedRoute permissions={[PERMISSIONS.SETTINGS_VIEW]} />}>
+-                <Route path="/settings" element={<Settings />} />
+-              </Route>
++              {/* Settings are available to every authenticated role. Sensitive
++                  system-management controls remain restricted inside Settings.jsx. */}
++              <Route path="/settings" element={<Settings />} />
+               <Route
+                 element={
+                   <ProtectedRoute

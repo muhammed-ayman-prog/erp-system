@@ -10,6 +10,7 @@ import {
 } from "../../../utils/productGroups";
 
 import { theme } from "../../../theme";
+import { useTranslate } from "../../../useTranslate";
 
 export default function ProductsManagement({
   openProductHistory,
@@ -33,6 +34,8 @@ export default function ProductsManagement({
   setEditingProduct,
   setEditProductData,
 }) {
+  const { tt } = useTranslate();
+
   const renderProductRow = (product) => (
     <ProductRow
       key={product.id}
@@ -46,41 +49,41 @@ export default function ProductsManagement({
 
   const getGroupTitle = (groupName, count) => {
     const titles = {
-      oil: `Oils (${count})`,
-      container: `Containers (${count})`,
-      product: `Products (${count})`,
-      original: `Originals (${count})`,
-      packaging: `Packaging (${count})`,
+      oil: tt("الزيوت", "Oils"),
+      container: tt("العبوات", "Containers"),
+      product: tt("المنتجات", "Products"),
+      original: tt("الأوريجنال", "Originals"),
+      packaging: tt("التغليف", "Packaging"),
     };
 
-    return titles[groupName] || `${groupName} (${count})`;
+    return `${titles[groupName] || groupName} (${count})`;
   };
 
   const getContainerGroupTitle = (groupName, count) => {
     const titles = {
-      bottle: `Bottles (${count})`,
-      box: `Boxes (${count})`,
-      sample: `Samples (${count})`,
+      bottle: tt("زجاجات", "Bottles"),
+      box: tt("علب", "Boxes"),
+      sample: tt("عينات", "Samples"),
     };
 
-    return titles[groupName] || `${groupName} (${count})`;
+    return `${titles[groupName] || groupName} (${count})`;
   };
 
   const getOilGroupTitle = (groupName, count) => {
     const titles = {
-      French: `French (${count})`,
-      "Oriental-A": `Oriental A (${count})`,
-      "Oriental-B": `Oriental B (${count})`,
-      "Oriental-C": `Oriental C (${count})`,
-      Musk: `Musks (${count})`,
+      French: tt("فرنسي", "French"),
+      "Oriental-A": tt("شرقي A", "Oriental A"),
+      "Oriental-B": tt("شرقي B", "Oriental B"),
+      "Oriental-C": tt("شرقي C", "Oriental C"),
+      Musk: tt("مسك", "Musks"),
     };
 
-    return titles[groupName] || `${groupName} (${count})`;
+    return `${titles[groupName] || groupName} (${count})`;
   };
 
   return (
     <SectionCard
-      title="Products Management"
+      title={tt("إدارة المنتجات", "Products Management")}
       style={{
         marginTop: "25px",
         width: "100%",
@@ -91,7 +94,7 @@ export default function ProductsManagement({
       <SearchInput
         value={productSearch}
         onChange={(e) => setProductSearch(e.target.value)}
-        placeholder="Search products..."
+        placeholder={tt("ابحث عن المنتجات...", "Search products...")}
       />
 
       {/* Product Groups */}

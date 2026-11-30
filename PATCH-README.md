@@ -1,53 +1,25 @@
-# APS – Branch Daily Target Patch
+# APS Localization Lint Fix Patch
 
-## What this patch changes
+This patch fixes the three lint findings reported after applying `APS-Full-Arabic-Localization-Patch.zip`.
 
-- Adds a separate **Branch Daily Target** section inside the existing Bonuses tab.
-- The form contains only the amount, operation date, and optional note. It never asks for, stores, or assigns the target to an employee.
-- The branch comes from the selected operation branch. Branch Managers remain restricted to their assigned branch by the callable backend; the Owner can choose a specific branch using the existing branch selector.
-- The operation date defaults to the current Cairo business date and can be changed to a past date. Future dates are rejected. Posting to a closed business date is rejected until an Owner reopens that date.
-- Adds a target history table and an edit dialog for users who already have the existing expense-edit permission.
-- Stores target records in a separate Firestore collection named `branchDailyTargets`. This keeps branch targets out of employee bonus statistics, employee rankings, and employee performance reports.
-- Daily Closing reads the target records for the selected branch and business date from the server, deducts their total from expected cash alongside employee bonuses, and stores the two totals as separate fields. The target amount is included exactly once.
-- Daily Closing UI, closing history, and PDF export show employee bonuses and branch daily targets as separate lines. Older closing records without a target field display zero for the new line.
+## Files included
 
-## Apply the patch
+- `src/features/sales/components/ProductPopup.jsx`
+  - Adds `lang` to the `useMemo` dependency list so the formatted container unit follows language changes and React Compiler/exhaustive-deps warnings are resolved.
+- `src/pages/Reports.jsx`
+  - Removes the unused `localizePaymentMethod` helper that triggered `no-unused-vars`. No report column currently consumes that helper, so this removes dead code without changing report output.
+- `src/pages/Returns.jsx`
+  - Passes the current `lang` value to the four Returns summary cards, fixing the undefined identifier while preserving locale-aware number formatting.
 
-Extract this ZIP into the project root and allow the files to merge/overwrite:
+## Apply
 
-```powershell
-Expand-Archive -Path .\APS-Branch-Daily-Target-Patch.zip -DestinationPath . -Force
-```
+Extract this ZIP into the project root and overwrite the three files.
 
-## Validate locally
-
-From the project root:
+Then run:
 
 ```powershell
 npm run lint
 npm run build
 ```
 
-Then:
-
-```powershell
-cd functions
-npm test
-cd ..
-```
-
-## Deploy
-
-Deploy the new callable functions, updated server-side daily closing calculation, Firestore read rules, and the composite index:
-
-```powershell
-firebase deploy --only functions:createBranchDailyTarget,functions:updateBranchDailyTarget,functions:createDailyClosing,firestore:rules,firestore:indexes --project erp-system-8179a
-```
-
-Deploy the updated frontend separately:
-
-```powershell
-firebase deploy --only hosting --project erp-system-8179a
-```
-
-The daily closing callable must be redeployed along with the new target callables. The new collection's rules and index must also be deployed before using the target list in the UI.
+This is a frontend-only patch. It does not change Cloud Functions, Firestore rules, indexes, or business logic.

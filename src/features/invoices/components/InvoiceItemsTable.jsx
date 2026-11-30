@@ -8,6 +8,7 @@ import {
 
 import AppCard from "../../../components/ui/AppCard";
 import { theme } from "../../../theme";
+import { localizeProductCategory } from "../../../utils/productLabels";
 
 export default function InvoiceItemsTable({
   selectedInvoice,
@@ -144,11 +145,14 @@ export default function InvoiceItemsTable({
           ? lang === "ar"
             ? "زيت خام"
             : "Pure Oil"
-          : item.containerName ||
-            item.sizeLabel ||
-            [
-              item.containerType,
-              item.size,
+          : [
+              localizeProductCategory(
+                item.containerName || item.sizeLabel || item.containerType,
+                t
+              ),
+              item.size && item.size !== item.containerName && item.size !== item.sizeLabel
+                ? item.size
+                : null,
             ]
               .filter(Boolean)
               .join(" • ");
@@ -262,7 +266,7 @@ export default function InvoiceItemsTable({
                   {isOil
                     ? lang === "ar"
                       ? "سعر المللي"
-                      : "Price / ml"
+                      : (lang === "ar" ? "السعر / مل" : "Price / ml")
                     : t("cart.price")}
                 </div>
 
@@ -273,7 +277,7 @@ export default function InvoiceItemsTable({
                     color: theme.colors.text,
                   }}
                 >
-                  {formatNumber(unitPrice)} EGP
+                  {formatNumber(unitPrice)} {t("common.currency")}
                 </div>
               </div>
 
@@ -295,7 +299,7 @@ export default function InvoiceItemsTable({
                     color: theme.colors.primary,
                   }}
                 >
-                  {formatNumber(total)} EGP
+                  {formatNumber(total)} {t("common.currency")}
                 </div>
               </div>
             </div>

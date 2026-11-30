@@ -132,7 +132,7 @@ const {
           color:theme.colors.text
         }}
       >
-        📅 تاريخ البيع
+        📅 {lang === "ar" ? "تاريخ البيع" : "Sale date"}
       </label>
 
 

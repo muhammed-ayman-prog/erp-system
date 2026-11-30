@@ -122,7 +122,7 @@ export default function LoansTable({
                 }}
               >
                 <Wallet size={16} />
-                {formatMoney(row.amount)} EGP
+                {formatMoney(row.amount)} {t("common.currency")}
               </div>
             );
 

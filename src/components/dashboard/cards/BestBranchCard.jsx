@@ -5,7 +5,7 @@ function BestBranchCard({
   branch,
   percent = 0
 }) {
-  const { t } = useTranslate();
+  const { t, lang } = useTranslate();
 
   if (!branch) return null;
 
@@ -44,7 +44,7 @@ function BestBranchCard({
         fontSize: 14
       }}>
         {(branch.total || 0)
-          .toLocaleString()} EGP
+          .toLocaleString(lang === "ar" ? "ar-EG" : "en-US")} {t("common.currency")}
       </div>
 
       {/* Progress Bar */}

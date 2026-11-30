@@ -1,3 +1,5 @@
+import AsyncActionForm from "../components/ui/AsyncActionForm";
+import AsyncActionButton from "../components/ui/AsyncActionButton";
 import { useEffect, useMemo, useState } from "react";
 import { auth } from "../firebaseAuth";
 import { db } from "../firebaseDb";
@@ -342,10 +344,10 @@ export default function Settings() {
               <button className="aps-settings-button secondary" onClick={() => { setName(user?.name || ""); setEditingName(false); }} disabled={savingName}>
                 <X size={16} /> {text("إلغاء", "Cancel")}
               </button>
-              <button className="aps-settings-button primary" onClick={handleSaveName} disabled={savingName}>
+              <AsyncActionButton className="aps-settings-button primary" onClick={handleSaveName} disabled={savingName}>
                 {savingName ? <RefreshCw size={16} className="aps-settings-spin" /> : <Save size={16} />}
                 {savingName ? text("جارٍ الحفظ...", "Saving...") : text("حفظ التغييرات", "Save changes")}
-              </button>
+              </AsyncActionButton>
             </>
           ) : (
             <button className="aps-settings-button primary" onClick={() => setEditingName(true)}>
@@ -381,7 +383,7 @@ export default function Settings() {
           <KeyRound size={21} color="var(--aps-brand-600)" />
         </div>
 
-        <form onSubmit={handleChangePassword}>
+        <AsyncActionForm onSubmit={handleChangePassword}>
           <div className="aps-settings-password-fields">
             <PasswordField
               label={text("كلمة المرور الحالية", "Current password")}
@@ -426,7 +428,7 @@ export default function Settings() {
               {changingPassword ? text("جارٍ تحديث كلمة المرور...", "Updating password...") : text("تحديث كلمة المرور", "Update password")}
             </button>
           </div>
-        </form>
+        </AsyncActionForm>
       </div>
 
       <div className="aps-settings-readonly-note">
@@ -449,11 +451,11 @@ export default function Settings() {
         <div className="aps-settings-system-grid">
           <div className="aps-settings-system-item">
             <span className="aps-settings-system-icon"><Sparkles size={18} /></span>
-            <div><small>{text("اسم النظام", "Application")}</small><strong>A Perfume Story ERP</strong></div>
+            <div><small>{text("اسم النظام", "Application")}</small><strong>{text("نظام A Perfume Story", "A Perfume Story ERP")}</strong></div>
           </div>
           <div className="aps-settings-system-item">
             <span className="aps-settings-system-icon"><Activity size={18} /></span>
-            <div><small>{text("إصدار التطبيق", "Application version")}</small><strong>APS v{appVersion}</strong></div>
+            <div><small>{text("إصدار التطبيق", "Application version")}</small><strong>{text("الإصدار APS", "APS v")}{appVersion}</strong></div>
           </div>
           <div className="aps-settings-system-item">
             <span className="aps-settings-system-icon"><UsersRound size={18} /></span>
@@ -597,7 +599,7 @@ export default function Settings() {
             <p>{text("إدارة حسابك وإعدادات نظام A Perfume Story", "Manage your A Perfume Story account and system settings")}</p>
           </div>
         </div>
-        <div className="aps-settings-version"><Sparkles size={13} /> APS v{appVersion}</div>
+        <div className="aps-settings-version"><Sparkles size={13} /> {text("الإصدار APS", "APS v")}{appVersion}</div>
       </div>
 
       <div className="aps-settings-layout">
@@ -660,7 +662,7 @@ export default function Settings() {
   );
 }
 
-function PasswordField({ label, placeholder, value, onChange, visible, onToggle, inputStyle }) {
+function PasswordField({ label, placeholder, value, onChange, visible, onToggle, inputStyle, text }) {
   return (
     <div className="aps-settings-password-field">
       <label>{label}</label>
@@ -673,7 +675,12 @@ function PasswordField({ label, placeholder, value, onChange, visible, onToggle,
           autoComplete="off"
           style={inputStyle}
         />
-        <button type="button" className="aps-settings-eye-button" onClick={onToggle} aria-label={visible ? "Hide password" : "Show password"}>
+        <button
+          type="button"
+          className="aps-settings-eye-button"
+          onClick={onToggle}
+          aria-label={visible ? text("إخفاء كلمة المرور", "Hide password") : text("إظهار كلمة المرور", "Show password")}
+        >
           {visible ? <EyeOff size={17} /> : <Eye size={17} />}
         </button>
       </div>

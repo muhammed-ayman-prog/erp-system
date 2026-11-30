@@ -1,9 +1,25 @@
 {
-  "name": "APS POS Discounts React State Fix",
-  "version": "1.0.0",
-  "created": "2026-11-30",
+  "name": "APS Toasts & Alerts Localization Patch",
+  "version": 1,
   "files": [
-    "src/features/sales/components/cart/CartItemCard.jsx"
+    "src/utils/notificationLocalization.js"src/utils/localizedToast.js
+    "src/utils/localizedDialogs.js"src/utils/excelExport.js
+    "src/features/expenses/hooks/useExpenses.js"src/features/expenses/hooks/useLoans.js
+    "src/features/expenses/hooks/useBonuses.js"src/features/expenses/ExpensesPage.jsx
+    "src/features/operations/Operations.jsx"src/features/purchases/components/PurchaseCartDrawer.jsx
+    "src/features/purchases/history/components/UndoButton.jsx"src/features/invoices/Invoices.jsx
+    "src/features/invoices/components/RefundModal.jsx"src/features/invoices/services/cancelInvoice.js
+    "src/features/invoices/services/handlePartialRefund.js"src/pages/Pricing.jsx
+    "src/pages/DailyClosing.jsx"src/pages/CustomerProfile.jsx
+    "src/pages/Branches.jsx"src/pages/Users.jsx
+    "src/features/users/hooks/useUsersData.js"src/components/AppToast.jsx
+    "src/features/waste/Waste.jsx"src/features/sales/hooks/useSales.js
   ],
-  "scope": "Fix React ref access during render in the item-discount input without changing discount business rules."
+  "validation": {
+    "localizationAssertions": "24/24 passed",
+    "syntaxParse": "24 modified JS/JSX files passed",
+    "relativeImports": "328 source modules passed",
+    "lint": "not run in patch environment; run locally",
+    "build": "not run in patch environment; run locally"
+  }
 }

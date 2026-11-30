@@ -1,3 +1,5 @@
+import { localizedAlert as alert, localizedConfirm } from "../utils/localizedDialogs";
+import AsyncActionButton from "../components/ui/AsyncActionButton";
 import { Fragment, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
@@ -38,6 +40,7 @@ import { db } from "../firebaseDb";
 import { useTranslate } from "../useTranslate";
 import { useAuth } from "../store/useAuth";
 import { useApp } from "../store/useApp";
+import { localizeRole } from "../features/users/utils/roleLabels";
 import {
   createBranchService,
   updateBranchService,
@@ -293,7 +296,7 @@ export default function Branches() {
 
   // Archive
   const handleArchive = async (branch) => {
-    const confirmed = window.confirm(
+    const confirmed = localizedConfirm(
   lang === "ar"
     ? `هل تريد أرشفة "${branch.name}"؟`
     : `Are you sure you want to archive "${branch.name}"?`
@@ -552,7 +555,7 @@ export default function Branches() {
                     <div className="brx-avatar">{getInitials(employee.name)}</div>
                     <div className="brx-person-copy">
                       <strong>{employee.name}</strong>
-                      <span>{t(`roles.${employee.role || "seller"}`)}</span>
+                      <span>{localizeRole(employee.role || "seller", t)}</span>
                     </div>
                     {employee.role === "manager" && <span className="brx-person-tag">{isRTL ? "إدارة" : "Lead"}</span>}
                   </div>
@@ -576,7 +579,7 @@ export default function Branches() {
                       <strong>{getUserName(account)}</strong>
                       <span>{account.email || copy.notAvailable}</span>
                     </div>
-                    <span className="brx-role-pill">{account.role || copy.notAvailable}</span>
+                    <span className="brx-role-pill">{account.role ? localizeRole(account.role, t) : copy.notAvailable}</span>
                   </div>
                 ))}
               </div>
@@ -605,13 +608,13 @@ export default function Branches() {
               <Pencil size={15} />{copy.edit}
             </button>
             {getBranchStatus(branch) === "archived" ? (
-              <button type="button" className="brx-btn brx-btn-success" onClick={() => handleRestore(branch)}>
+              <AsyncActionButton type="button" className="brx-btn brx-btn-success" onClick={() => handleRestore(branch)}>
                 <RotateCcw size={15} />{copy.restore}
-              </button>
+              </AsyncActionButton>
             ) : (
-              <button type="button" className="brx-btn brx-btn-danger" onClick={() => handleArchive(branch)}>
+              <AsyncActionButton type="button" className="brx-btn brx-btn-danger" onClick={() => handleArchive(branch)}>
                 <Archive size={15} />{copy.archiveAction}
-              </button>
+              </AsyncActionButton>
             )}
           </div>
         </div>
@@ -871,7 +874,7 @@ export default function Branches() {
                   </div>
                   <div className="brx-field">
                     <label>{copy.code} <em>*</em></label>
-                    <input className="brx-input" value={form.code} onChange={(event) => setForm((prev) => ({ ...prev, code: event.target.value.toUpperCase().replace(/\s+/g, "") }))} placeholder="e.g. CAI-01" />
+                    <input className="brx-input" value={form.code} onChange={(event) => setForm((prev) => ({ ...prev, code: event.target.value.toUpperCase().replace(/\s+/g, "") }))} placeholder={lang === "ar" ? "مثال: CAI-01" : "e.g. CAI-01"} />
                   </div>
                 </div>
               </section>
@@ -943,9 +946,9 @@ export default function Branches() {
 
             <div className="brx-form-foot">
               <button type="button" className="brx-btn brx-btn-soft" onClick={() => setShowForm(false)}>{copy.cancel}</button>
-              <button type="button" className="brx-btn brx-btn-primary" onClick={handleSubmit} disabled={saving}>
+              <AsyncActionButton type="button" className="brx-btn brx-btn-primary" onClick={handleSubmit} disabled={saving}>
                 {saving ? t("common.loading") : <><Check size={15} />{editingBranch ? copy.save : copy.create}</>}
-              </button>
+              </AsyncActionButton>
             </div>
           </aside>
         </div>

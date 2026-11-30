@@ -1,4 +1,7 @@
 import { useState } from "react";
+import { currencyLabel, volumeUnitLabel } from "../../../../utils/localeLabels";
+import { localizeProductCategory } from "../../../../utils/productLabels";
+import { useTranslate } from "../../../../useTranslate";
 import {
   Plus,
   Minus,
@@ -29,6 +32,7 @@ export default function CartItemCard({
   popupActions,
   lang = "ar"
 }) {
+  const { t } = useTranslate();
   const {
     setSelectedProduct,
     setSelectedSize,
@@ -182,11 +186,11 @@ export default function CartItemCard({
               ? (
                   (item.pricePerMl || 0) *
                   (item.selectedMl ?? item.oilQty)
-                ).toLocaleString()
+                ).toLocaleString(lang === "ar" ? "ar-EG" : "en-US")
               : (
                   (item.price || 0) * (item.qty || 1)
-                ).toLocaleString()
-          } EGP
+                ).toLocaleString(lang === "ar" ? "ar-EG" : "en-US")
+          } {currencyLabel(lang)}
         </div>
       </div>
 
@@ -197,11 +201,11 @@ export default function CartItemCard({
           color: theme.colors.textSecondary
         }}
       >
-        {item.containerName || item.containerType}
+        {localizeProductCategory(item.containerName || item.containerType, t)}
 
         {item.containerType === "oil" && (
           <div>
-            {item.selectedMl ?? item.oilQty} ml
+            {item.selectedMl ?? item.oilQty} {volumeUnitLabel(lang)}
           </div>
         )}
       </div>
@@ -225,7 +229,7 @@ export default function CartItemCard({
               color: theme.colors.text
             }}
           >
-            تركيبة الزيوت
+            {lang === "ar" ? "تركيبة الزيوت" : "Oil composition"}
           </div>
 
           {oilComponents.map((component, index) => (
@@ -247,7 +251,7 @@ export default function CartItemCard({
                   component.quantityML ??
                   component.oilQty ??
                   0
-                )} ml
+                 )} {volumeUnitLabel(lang)}
               </strong>
             </div>
           ))}
@@ -320,13 +324,13 @@ export default function CartItemCard({
               fontWeight: 700
             }}
           />
-          <span style={{ fontSize: "10px", color: theme.colors.textSecondary }}>EGP</span>
+          <span style={{ fontSize: "10px", color: theme.colors.textSecondary }}>{currencyLabel(lang)}</span>
         </label>
       </div>
       {Number(item.unitDiscount) > 0 && (
         <div style={{ display: "flex", justifyContent: "space-between", fontSize: "11px", color: "var(--aps-success)" }}>
           <span>{lang === "ar" ? "إجمالي خصم السطر" : "Line discount total"}</span>
-          <strong>{(Number(item.unitDiscount) * (item.containerType === "oil" ? 1 : Number(item.qty || 1))).toLocaleString()} EGP</strong>
+          <strong>{(Number(item.unitDiscount) * (item.containerType === "oil" ? 1 : Number(item.qty || 1))).toLocaleString(lang === "ar" ? "ar-EG" : "en-US")} {currencyLabel(lang)}</strong>
         </div>
       )}
 
@@ -357,7 +361,7 @@ export default function CartItemCard({
 
           <span>
             {item.containerType === "oil"
-              ? `${item.selectedMl ?? item.oilQty} ml`
+              ? `${item.selectedMl ?? item.oilQty} ${volumeUnitLabel(lang)}`
               : item.qty}
           </span>
 

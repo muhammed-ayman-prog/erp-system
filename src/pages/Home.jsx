@@ -41,6 +41,7 @@ import { getBusinessDateKey, getBusinessDayBounds, getRecordBusinessDate, busine
 import { useTranslate } from "../useTranslate";
 import { hasPermission } from "../utils/permissions";
 import { PERMISSIONS } from "../constants/permissions";
+import { localizeUnknownValue } from "../utils/displayLabels";
 
 const BRAND = {
   ink: "var(--aps-text)",
@@ -174,9 +175,10 @@ export default function Home() {
   const branchLabel =
     isOwner && effectiveBranch === "all"
       ? tt("كل الفروع", "All branches")
-      : branchNames[effectiveBranch]?.name ||
-        user?.branchName ||
-        tt("الفرع الحالي", "Current branch");
+      : localizeUnknownValue(
+          branchNames[effectiveBranch]?.name || user?.branchName || tt("الفرع الحالي", "Current branch"),
+          t
+        );
 
   const shortcutSections = useMemo(() => {
     const definitions = [
@@ -317,7 +319,7 @@ export default function Home() {
             path: "/dashboard",
             icon: LayoutDashboard,
             color: "var(--aps-brand-600)",
-            permission: PERMISSIONS.SALES_VIEW,
+            ownerOnly: true,
           },
           {
             id: "reports",
@@ -548,7 +550,7 @@ export default function Home() {
             }}
           >
             <Sparkles size={13} />
-            A PERFUME STORY · WORKSPACE
+            {tt("A PERFUME STORY · مساحة العمل", "A PERFUME STORY · WORKSPACE")}
           </div>
 
           <div style={{ color: BRAND.muted, fontSize: 13, fontWeight: 600, marginBottom: 7 }}>
@@ -910,7 +912,7 @@ export default function Home() {
       >
         <span>A PERFUME STORY</span>
         <span>{currentDate}</span>
-        <span>BUSINESS MANAGEMENT PLATFORM</span>
+        <span>{tt("منصة إدارة الأعمال", "BUSINESS MANAGEMENT PLATFORM")}</span>
       </footer>
     </div>
   );

@@ -53,7 +53,7 @@ CriticalItemModal({
             <button
               type="button"
               className="aps-icon-button"
-              aria-label="Close"
+              aria-label={t("common.close")}
               onClick={() => setSelectedCriticalItem(null)}
             >
               <X size={18} />

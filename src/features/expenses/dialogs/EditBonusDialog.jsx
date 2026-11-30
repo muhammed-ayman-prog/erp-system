@@ -64,7 +64,7 @@ export default function EditBonusDialog({
       <div style={{ height: 12 }} />
 
       <div>
-        <label style={dateLabelStyle}>تاريخ العملية</label>
+        <label style={dateLabelStyle}>{t("expenses.operationDate")}</label>
         <AppInput
           type="date"
           value={businessDate || ""}

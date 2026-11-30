@@ -1,7 +1,9 @@
 import { motion } from "framer-motion";
 import { card } from "../styles";
+import { useTranslate } from "../../../useTranslate";
 
 function StatCard({ icon, title, value }) {
+  const { lang } = useTranslate();
   return (
     <motion.div
       style={card}
@@ -23,7 +25,7 @@ function StatCard({ icon, title, value }) {
   transition={{ duration: 0.3 }}
 >
   {typeof value === "number"
-    ? value.toLocaleString(undefined, {
+    ? value.toLocaleString(lang === "ar" ? "ar-EG" : "en-US", {
   maximumFractionDigits: 1
 })
     : value || "-"}

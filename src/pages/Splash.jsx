@@ -4,6 +4,7 @@ import { motion, useReducedMotion } from "framer-motion";
 import { ArrowUpRight, Boxes, ChartNoAxesCombined, ShieldCheck } from "lucide-react";
 
 import { useAuth } from "../store/useAuth";
+import { useTranslate } from "../useTranslate";
 
 const REDIRECT_DELAY = 3200;
 
@@ -11,13 +12,19 @@ export default function Splash() {
   void motion;
   const navigate = useNavigate();
   const { user, loading } = useAuth();
+  const { tt } = useTranslate();
   const reduceMotion = useReducedMotion();
 
   useEffect(() => {
     if (loading) return undefined;
 
     const timer = window.setTimeout(() => {
-      navigate(user ? "/dashboard" : "/login", { replace: true });
+      navigate(
+        user
+          ? (user.role === "owner" ? "/dashboard" : "/home")
+          : "/login",
+        { replace: true }
+      );
     }, REDIRECT_DELAY);
 
     return () => window.clearTimeout(timer);
@@ -32,10 +39,10 @@ export default function Splash() {
   });
 
   const loadingMessage = loading
-    ? "RESTORING YOUR SESSION"
+    ? tt("جارٍ استعادة جلستك", "RESTORING YOUR SESSION")
     : user
-      ? "WELCOME BACK — OPENING YOUR WORKSPACE"
-      : "PREPARING YOUR SECURE SIGN IN";
+      ? tt("مرحبًا بعودتك — جارٍ فتح مساحة العمل", "WELCOME BACK — OPENING YOUR WORKSPACE")
+      : tt("جارٍ تجهيز تسجيل الدخول الآمن", "PREPARING YOUR SECURE SIGN IN");
 
   return (
     <main className="aps-intro">
@@ -485,30 +492,30 @@ export default function Splash() {
           <span className="aps-intro__brand-mark">APS</span>
           <span className="aps-intro__brand-name">A PERFUME STORY</span>
         </div>
-        <div className="aps-intro__edition">BUSINESS MANAGEMENT PLATFORM</div>
+        <div className="aps-intro__edition">{tt("منصة إدارة الأعمال", "BUSINESS MANAGEMENT PLATFORM")}</div>
       </motion.header>
 
       <section className="aps-intro__main">
         <motion.div className="aps-intro__copy" {...reveal(0.12)}>
           <div className="aps-intro__eyebrow">
             <span className="aps-intro__eyebrow-line" />
-             A PERFUME STORY WORKSPACE
+             {tt("مساحة عمل A PERFUME STORY", "A PERFUME STORY WORKSPACE")}
           </div>
 
           <h1 className="aps-intro__headline">
-            One brand.
+            {tt("علامة واحدة.", "One brand.")}
             <motion.span
               className="aps-intro__headline-accent"
               initial={reduceMotion ? false : { opacity: 0, y: 18, filter: "blur(7px)" }}
               animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
               transition={reduceMotion ? { duration: 0 } : { delay: 0.48, duration: 1.05, ease: [0.22, 1, 0.36, 1] }}
             >
-              Every detail in harmony.
+              {tt("كل تفصيلة في تناغم.", "Every detail in harmony.")}
             </motion.span>
           </h1>
 
           <p className="aps-intro__description">
-            A considered space for sales, inventory, branch operations and business insights — bringing every part of your brand together.
+            {tt("مساحة متكاملة للمبيعات والمخزون وتشغيل الفروع ورؤى الأعمال، تجمع كل تفاصيل علامتك التجارية في مكان واحد.", "A considered space for sales, inventory, branch operations and business insights — bringing every part of your brand together.")}
           </p>
 
           <motion.div
@@ -517,11 +524,11 @@ export default function Splash() {
             animate={{ opacity: 1, y: 0 }}
             transition={reduceMotion ? { duration: 0 } : { delay: 0.82, duration: 0.7, ease: "easeOut" }}
           >
-            <span className="aps-intro__capability"><Boxes size={14} /> INVENTORY</span>
+            <span className="aps-intro__capability"><Boxes size={14} /> {tt("المخزون", "INVENTORY")}</span>
             <span className="aps-intro__capability-separator" />
-            <span className="aps-intro__capability"><ArrowUpRight size={14} /> SALES</span>
+            <span className="aps-intro__capability"><ArrowUpRight size={14} /> {tt("المبيعات", "SALES")}</span>
             <span className="aps-intro__capability-separator" />
-            <span className="aps-intro__capability"><ChartNoAxesCombined size={14} /> INSIGHTS</span>
+            <span className="aps-intro__capability"><ChartNoAxesCombined size={14} /> {tt("التحليلات", "INSIGHTS")}</span>
           </motion.div>
 
           <motion.div
@@ -532,13 +539,13 @@ export default function Splash() {
           >
             <div className="aps-intro__progress-label">
               <span>{loadingMessage}</span>
-              <span className="aps-intro__progress-state"><i className="aps-intro__progress-dot" /> PLEASE WAIT</span>
+              <span className="aps-intro__progress-state"><i className="aps-intro__progress-dot" /> {tt("يرجى الانتظار", "PLEASE WAIT")}</span>
             </div>
-            <div className="aps-intro__track" role="progressbar" aria-label="Loading" />
+            <div className="aps-intro__track" role="progressbar" aria-label={tt("جارٍ التحميل", "Loading")} />
           </motion.div>
         </motion.div>
 
-        <motion.div className="aps-intro__art" {...reveal(0.28)} aria-label="A Perfume Story brand mark">
+        <motion.div className="aps-intro__art" {...reveal(0.28)} aria-label={tt("شعار A Perfume Story", "A Perfume Story brand mark")}>
           <div className="aps-intro__art-glow" />
           <motion.div
             className="aps-intro__orbit"
@@ -557,7 +564,7 @@ export default function Splash() {
             animate={reduceMotion ? undefined : { y: [0, -8, 0], rotate: [0, 0.35, 0] }}
             transition={reduceMotion ? undefined : { duration: 5.8, repeat: Infinity, ease: "easeInOut" }}
           >
-            <span className="aps-intro__art-index">No. 01</span>
+            <span className="aps-intro__art-index">{tt("رقم 01", "No. 01")}</span>
             <span className="aps-intro__art-rule" />
             <motion.div
               className="aps-intro__logo-wrap"
@@ -579,7 +586,7 @@ export default function Splash() {
       </section>
 
       <motion.footer className="aps-intro__footer" {...reveal(0.45)}>
-        <span className="aps-intro__footer-brand"><ShieldCheck size={12} /> YOUR BUSINESS, IN GOOD HANDS</span>
+        <span className="aps-intro__footer-brand"><ShieldCheck size={12} /> {tt("نشاطك التجاري في أيدٍ أمينة", "YOUR BUSINESS, IN GOOD HANDS")}</span>
         <span>APS {import.meta.env.VITE_APP_VERSION || ""}</span>
         <span>© {new Date().getFullYear()} A PERFUME STORY</span>
       </motion.footer>

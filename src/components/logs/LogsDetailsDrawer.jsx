@@ -7,6 +7,7 @@ import useIsMobile
 
 import { useTranslate }
   from "../../useTranslate";
+import { localizeUnknownValue, localizeTranslationKey } from "../../utils/displayLabels";
 const detailLabels = {
   invoiceNumber:
     "logs.invoiceNumber",
@@ -81,7 +82,7 @@ export default function LogsDetailsDrawer({
   onClose
 }) {
 
-  const { t } =
+  const { t, lang } =
     useTranslate();
 
   const isMobile =
@@ -161,7 +162,7 @@ export default function LogsDetailsDrawer({
           <button
             type="button"
             className="aps-icon-button"
-            aria-label="Close"
+            aria-label={t("common.close")}
             onClick={onClose}
           >
             <X size={18} />
@@ -185,55 +186,39 @@ export default function LogsDetailsDrawer({
 
     <GridItem
       label={t("logs.action")}
-      value={
-        t(
-          `logs.logActions.${log.action}`
-        )
-      }
+      value={localizeTranslationKey(`logs.logActions.${log.action}`, log.action, t)}
     />
 
     <GridItem
       label={t("logs.module")}
-      value={
-        t(
-          `logs.modules.${log.module}`
-        ) !==
-        `logs.modules.${log.module}`
-          ? t(
-              `logs.modules.${log.module}`
-            )
-          : log.module
-      }
+      value={localizeTranslationKey(`logs.modules.${log.module}`, log.module, t)}
     />
 
     <GridItem
       label={t("logs.user")}
-      value={log.performedByName}
+      value={localizeUnknownValue(log.performedByName, t)}
     />
 
     <GridItem
       label={t("logs.branch")}
-      value={log.branchName}
+      value={localizeUnknownValue(log.branchName, t)}
     />
 
     <GridItem
       label={t("logs.status")}
-      value={
-        t(
-          `logs.${log.status}`
-        )
-      }
+      value={localizeTranslationKey(`logs.${log.status}`, log.status, t)}
     />
 
     <GridItem
       label={t("logs.target")}
-      value={log.targetName}
+      value={localizeUnknownValue(log.targetName, t)}
     />
 
     <GridItem
       label={t("logs.time")}
       value={formatDate(
-        log.createdAt
+        log.createdAt,
+        lang
       )}
     />
 
@@ -834,7 +819,8 @@ if (t && normalized === "musk") {
 }
 
 function formatDate(
-  timestamp
+  timestamp,
+  lang = "en"
 ) {
 
   if (
@@ -846,5 +832,5 @@ function formatDate(
   return new Date(
     timestamp.seconds *
       1000
-  ).toLocaleString();
+  ).toLocaleString(lang === "ar" ? "ar-EG" : "en-US");
 }

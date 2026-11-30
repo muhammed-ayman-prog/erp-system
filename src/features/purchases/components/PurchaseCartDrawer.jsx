@@ -1,5 +1,5 @@
 import { useState } from "react";
-import toast from "react-hot-toast";
+import toast from "../../../utils/localizedToast";
 
 import AppDrawer from "../../../components/ui/AppDrawer";
 

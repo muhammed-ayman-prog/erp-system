@@ -840,21 +840,21 @@ function Dashboard() {
                   <>
                     <div className="aps-exec-waste-summary">
                       <div><span>{t("dashboard.executive.wasteOperations")}</span><strong>{formatNumber(currentModel.wasteInsights.operationCount, locale)}</strong></div>
-                      <div><span>{t("dashboard.executive.wasteOilQuantity")}</span><strong>{formatNumber(currentModel.wasteInsights.oilQuantity, locale, 1)} <small>ML</small></strong></div>
-                      <div><span>{t("dashboard.executive.wastePieceQuantity")}</span><strong>{formatNumber(currentModel.wasteInsights.pieceQuantity, locale, 1)} <small>PCS</small></strong></div>
+                      <div><span>{t("dashboard.executive.wasteOilQuantity")}</span><strong>{formatNumber(currentModel.wasteInsights.oilQuantity, locale, 1)} <small>{t("common.ml")}</small></strong></div>
+                      <div><span>{t("dashboard.executive.wastePieceQuantity")}</span><strong>{formatNumber(currentModel.wasteInsights.pieceQuantity, locale, 1)} <small>{t("common.pcs")}</small></strong></div>
                     </div>
                     {currentModel.wasteInsights.operationCount > 0 ? (
                       <div className="aps-exec-waste-detail-grid">
                         <div className="aps-exec-operation-list-block">
                           <strong>{t("dashboard.executive.wasteTopOils")}</strong>
                           {currentModel.wasteInsights.topOils.length ? currentModel.wasteInsights.topOils.map((row) => (
-                            <div className="aps-exec-operation-row" key={`oil:${row.productId}`}><span>{row.name}</span><b>{formatNumber(row.quantity, locale, 1)} ML</b></div>
+                            <div className="aps-exec-operation-row" key={`oil:${row.productId}`}><span>{row.name}</span><b>{formatNumber(row.quantity, locale, 1)} {t("common.ml")}</b></div>
                           )) : <p className="aps-exec-operation-empty">{t("dashboard.executive.noWasteProducts")}</p>}
                         </div>
                         <div className="aps-exec-operation-list-block">
                           <strong>{t("dashboard.executive.wasteTopItems")}</strong>
                           {currentModel.wasteInsights.topItems.length ? currentModel.wasteInsights.topItems.map((row) => (
-                            <div className="aps-exec-operation-row" key={`item:${row.productId}`}><span>{row.name}</span><b>{formatNumber(row.quantity, locale, 1)} PCS</b></div>
+                            <div className="aps-exec-operation-row" key={`item:${row.productId}`}><span>{row.name}</span><b>{formatNumber(row.quantity, locale, 1)} {t("common.pcs")}</b></div>
                           )) : <p className="aps-exec-operation-empty">{t("dashboard.executive.noWasteProducts")}</p>}
                         </div>
                         <div className="aps-exec-operation-list-block">
@@ -862,7 +862,7 @@ function Dashboard() {
                           {currentModel.wasteInsights.branchRows.length ? currentModel.wasteInsights.branchRows.map((row) => (
                             <div className="aps-exec-operation-row is-stacked" key={row.branchId}>
                               <span>{row.branchName}<small>{formatNumber(row.operations, locale)} {t("dashboard.executive.wasteOperationsShort")}</small></span>
-                              <b>{formatNumber(row.oilQuantity, locale, 1)} ML · {formatNumber(row.pieceQuantity, locale, 1)} PCS</b>
+                              <b>{formatNumber(row.oilQuantity, locale, 1)} {t("common.ml")} · {formatNumber(row.pieceQuantity, locale, 1)} {t("common.pcs")}</b>
                             </div>
                           )) : <p className="aps-exec-operation-empty">{t("dashboard.executive.noWasteBranches")}</p>}
                         </div>
@@ -1190,7 +1190,7 @@ function Dashboard() {
               ))}
             </div>
           ) : <EmptyState>{salesReliable ? t("dashboard.executive.noProducts") : t("dashboard.executive.incompleteSalesData")}</EmptyState>}
-          {currentModel.oilTopRows.length > 0 && <div className="aps-exec-oil-summary"><span>{t("dashboard.executive.oilUsage")}</span><strong>{formatNumber(currentModel.oilTopRows[0].quantity, locale, 0)} ML</strong><small>{currentModel.oilTopRows[0].name}</small></div>}
+          {currentModel.oilTopRows.length > 0 && <div className="aps-exec-oil-summary"><span>{t("dashboard.executive.oilUsage")}</span><strong>{formatNumber(currentModel.oilTopRows[0].quantity, locale, 0)} {t("common.ml")}</strong><small>{currentModel.oilTopRows[0].name}</small></div>}
         </AppCard>
       </section>
 

@@ -1,3 +1,5 @@
+import { useTranslate } from "../../../../useTranslate";
+import { localizeProductCategory } from "../../../../utils/productLabels";
 import {
   Trash2,
   Package,
@@ -13,6 +15,8 @@ export default function CartItem({
   onRemove,
   onUpdateQuantity,
 }) {
+
+  const { t } = useTranslate();
 
   const quantity =
     Number(item.purchaseQuantity || 1);
@@ -166,7 +170,7 @@ export default function CartItem({
 
             >
 
-              {item.category || "-"}
+              {localizeProductCategory(item.category, t)}
 
             </span>
 

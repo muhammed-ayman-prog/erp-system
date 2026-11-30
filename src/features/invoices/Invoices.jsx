@@ -24,7 +24,7 @@ import AppFilterBar from "../../components/ui/AppFilterBar";
   import { useApp } from "../../store/useApp";
   import { theme } from "../../theme";
   import { useTranslate } from "../../useTranslate";
-  import toast from "react-hot-toast";
+  import toast from "../../utils/localizedToast";
   import InvoiceCards from "./components/InvoiceCards";
   import InvoiceFilters from "./components/InvoiceFilters";
   import InvoiceTable from "./components/InvoiceTable";
@@ -49,8 +49,8 @@ import { getEffectiveBranchId } from "../../utils/branchAccess";
 import {
   getKey,
   isFullyRefunded,
-  formatDate,
-  formatDateTime
+  formatDate as formatInvoiceDate,
+  formatDateTime as formatInvoiceDateTime
 } from "./utils/invoiceHelpers";
 import useDropdown from "./hooks/useDropdown";
 import useReturns from "./hooks/useReturns";
@@ -76,7 +76,9 @@ import useReturnFilters from "./hooks/useReturnFilters";
   user?.role === "owner" &&
   selectedBranch === "all";
 
-    const { t, lang } = useTranslate();
+    const { t, tt, lang } = useTranslate();
+    const formatDate = (value) => formatInvoiceDate(value, lang);
+    const formatDateTime = (value) => formatInvoiceDateTime(value, lang);
     const isMobile = useResponsive();
     const [showDetails, setShowDetails] = useState(true);
     const navigate = useNavigate();
@@ -610,7 +612,7 @@ const handleSelectInvoiceRow = async (row) => {
       leftIcon={<ArrowRight size={16} />}
       onClick={() => navigate("/sales")}
     >
-      رجوع للمبيعات
+      {tt("رجوع للمبيعات", "Back to sales")}
     </AppButton>
   </div>
 

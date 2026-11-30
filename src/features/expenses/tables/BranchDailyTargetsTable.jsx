@@ -71,7 +71,7 @@ export default function BranchDailyTargetsTable({
               return (
                 <div style={{ display: "flex", alignItems: "center", gap: 8, color: theme.colors.success, fontWeight: 700, whiteSpace: "nowrap" }}>
                   <Wallet size={16} />
-                  {formatMoney(row.amount)} EGP
+                  {formatMoney(row.amount)} {t("common.currency")}
                 </div>
               );
             case "note":

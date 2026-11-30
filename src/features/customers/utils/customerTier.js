@@ -13,25 +13,21 @@ export function resolveCustomerTier(customer) {
 
   const presentation = {
     elite: {
-      label: "Elite",
       background: "var(--aps-success-soft)",
       color: "var(--aps-success)",
       border: "var(--aps-success-border)",
     },
     vip: {
-      label: "VIP",
       background: "var(--aps-primary-soft)",
       color: "var(--aps-primary)",
       border: "var(--aps-primary-border)",
     },
     loyal: {
-      label: "Loyal",
       background: "var(--aps-surface-soft)",
       color: "var(--aps-text-secondary)",
       border: "var(--aps-border)",
     },
     new: {
-      label: "New",
       background: "var(--aps-surface-soft)",
       color: "var(--aps-text-secondary)",
       border: "var(--aps-border)",

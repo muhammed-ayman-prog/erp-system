@@ -85,8 +85,8 @@ export function useCustomerLookup(branchId) {
  }, [canLookupCustomer, lookupKey, normalizedPhone, branchId, debouncedPhone]);
 
   const getCustomerTier = (customer) => {
-    const { label, background, color, border } = resolveCustomerTier(customer);
-    return { label, background, color, border };
+    const { key, background, color, border } = resolveCustomerTier(customer);
+    return { key, background, color, border };
   };
 
   return {

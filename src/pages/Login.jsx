@@ -1,3 +1,5 @@
+import AsyncActionForm from "../components/ui/AsyncActionForm";
+import AsyncActionButton from "../components/ui/AsyncActionButton";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { useEffect, useState } from "react";
 import {
@@ -82,7 +84,7 @@ const LOGIN_COPY = {
   },
   ar: {
     headerMeta: "منصة إدارة الأعمال",
-    languageToggle: "English",
+    languageToggle: "الإنجليزية",
     languageLabel: "تغيير اللغة إلى الإنجليزية",
     eyebrow: "مساحة عمل A PERFUME STORY",
     storyTitle: "أعمالك،",
@@ -536,7 +538,7 @@ export default function Login() {
             <h2 className="aps-form-title">{copy.formTitle}</h2>
             <p className="aps-form-subtitle">{copy.formSubtitle}</p>
 
-            <form onSubmit={handleLogin} aria-busy={loading || resetting} noValidate>
+            <AsyncActionForm onSubmit={handleLogin} aria-busy={loading || resetting} noValidate>
               <div className="aps-field">
                 <label className="aps-field-label" htmlFor="login-email">{copy.emailLabel}</label>
                 <div className="aps-input-wrap">
@@ -595,14 +597,14 @@ export default function Login() {
                   />
                   {copy.rememberEmail}
                 </label>
-                <button
+                <AsyncActionButton
                   className="aps-text-button"
                   type="button"
                   onClick={handleResetPassword}
                   disabled={resetting || loading}
                 >
                   {resetting ? copy.sendingReset : copy.forgotPassword}
-                </button>
+                </AsyncActionButton>
               </div>
 
               <button className="aps-submit" type="submit" disabled={loading || resetting}>
@@ -612,7 +614,7 @@ export default function Login() {
                   <><span>{copy.signIn}</span> <ArrowRight size={17} /></>
                 )}
               </button>
-            </form>
+            </AsyncActionForm>
 
             <div className="aps-security-note">
               <ShieldCheck size={15} />

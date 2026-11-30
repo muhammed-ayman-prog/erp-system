@@ -2,8 +2,10 @@ import { PackagePlus } from "lucide-react";
 
 import { theme } from "../../../theme";
 import { usePurchaseContext } from "../context/usePurchaseContext";
+import { useTranslate } from "../../../useTranslate";
 
 export default function FloatingCartButton() {
+  const { lang } = useTranslate();
   const {
     cartItems,
     totalQuantity,
@@ -19,7 +21,7 @@ export default function FloatingCartButton() {
 
   const formattedQuantity = Number(
     totalQuantity || 0
-  ).toLocaleString("en-US");
+  ).toLocaleString(lang === "ar" ? "ar-EG" : "en-US");
 
   return (
     <button

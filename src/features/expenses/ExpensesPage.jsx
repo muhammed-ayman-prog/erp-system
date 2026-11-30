@@ -27,7 +27,7 @@ import BonusesSection from "./sections/BonusesSection";
 import useExpenses from "./hooks/useExpenses";
 import useLoans from "./hooks/useLoans";
 import useBonuses from "./hooks/useBonuses";
-import toast from "react-hot-toast";
+import toast from "../../utils/localizedToast";
 import { getRecordBusinessDate, getBusinessDateKey } from "../../utils/businessDay";
 import AppFilterChips from "../../components/ui/AppFilterChips";
 import { getTodayRange } from "../../utils/dateFilter";

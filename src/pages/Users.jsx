@@ -1,3 +1,4 @@
+import { localizedAlert as alert } from "../utils/localizedDialogs";
 import { useEffect, useState, useMemo } from "react";
 import { auth } from "../firebaseAuth";
 import { signOut } from "firebase/auth";
@@ -159,7 +160,7 @@ if (
 
   } catch (err) {
     console.error(err);
-    alert(err.message || err?.details || "حصل خطأ ");
+    alert(err);
   }
 };
  const toggleStatus = async (u) => {
@@ -211,7 +212,7 @@ if (!canEditUsers) return;
 
   } catch (err) {
     console.error(err);
-    alert(err.message);
+    alert(err);
   }
 };
 

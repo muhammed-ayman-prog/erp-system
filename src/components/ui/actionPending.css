@@ -1,0 +1,40 @@
+.aps-action-pending {
+  cursor: progress !important;
+  opacity: 0.72 !important;
+}
+
+.aps-action-pending-indicator {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  margin-inline-start: 7px;
+  vertical-align: middle;
+}
+
+.aps-action-spinner {
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  border: 2px solid currentColor;
+  border-inline-end-color: transparent;
+  border-radius: 50%;
+  animation: aps-action-spin 0.75s linear infinite;
+  flex: 0 0 auto;
+}
+
+@keyframes aps-action-spin {
+  to { transform: rotate(360deg); }
+}
+
+.aps-action-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}

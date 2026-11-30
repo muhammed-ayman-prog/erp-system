@@ -15,6 +15,7 @@ import AnimatedCard from
 import ActivityFeed from
 "./ActivityFeed";
 import { memo } from "react";
+import { useTranslate } from "../../../useTranslate";
 function DashboardCharts({
 
   data = {},
@@ -26,6 +27,9 @@ function DashboardCharts({
   t
 
 }) {
+
+  const { lang } = useTranslate();
+  const locale = lang === "ar" ? "ar-EG" : "en-US";
 
   const salesByBranch = Array.isArray(data.salesByBranch)
     ? data.salesByBranch
@@ -215,7 +219,7 @@ function DashboardCharts({
                 }}>
 
                   {branch.total
-                    .toLocaleString()}
+                    .toLocaleString(locale)}
 
                   {" "}{t("common.currency")}
 
@@ -346,7 +350,7 @@ function DashboardCharts({
                 }}>
 
                   {branch.total
-                    .toLocaleString()}
+                    .toLocaleString(locale)}
 
                   {" "}{t("common.currency")}
 

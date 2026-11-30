@@ -261,11 +261,11 @@ export const getSaleType = (
 // FORMAT DATE
 // ======================================
 
-export const formatDate = (value) => {
+export const formatDate = (value, lang = "en") => {
   if (value === null || value === undefined || value === "") return "-";
   const businessDate = normalizeBusinessDateKey(value) || getBusinessDateKey(value);
   const date = businessDateKeyToUtcDate(businessDate);
-  return date ? date.toLocaleDateString(undefined, { timeZone: "UTC" }) : "-";
+  return date ? date.toLocaleDateString(lang === "ar" ? "ar-EG" : "en-US", { timeZone: "UTC" }) : "-";
 };
 
 
@@ -274,9 +274,10 @@ export const formatDate = (value) => {
 // ======================================
 
 export const formatDateTime = (
-  value
+  value,
+  lang = "en"
 ) => {
   const date = asValidDate(value);
   if (!date) return "-";
-  return date.toLocaleString(undefined, { timeZone: "Africa/Cairo" });
+  return date.toLocaleString(lang === "ar" ? "ar-EG" : "en-US", { timeZone: "Africa/Cairo" });
 };

@@ -15,6 +15,7 @@ import {
 import AppCard from "../../../components/ui/AppCard";
 import AppButton from "../../../components/ui/AppButton";
 import { getBusinessDateKey, normalizeBusinessDateKey, businessDateKeyToUtcDate } from "../../../utils/businessDay";
+import { localizeUnknownValue } from "../../../utils/displayLabels";
 
 const STATUS_STYLES = {
   pending: {
@@ -63,7 +64,7 @@ const formatDateOnly = (value, lang) => {
   }).format(date);
 };
 
-const getRoleLabel = (role, lang) => {
+const getRoleLabel = (role, lang, t) => {
   const ar = {
     owner: "المالك",
     supervisor: "المشرف",
@@ -79,7 +80,7 @@ const getRoleLabel = (role, lang) => {
     sales: "Sales",
   };
 
-  return (lang === "ar" ? ar : en)[role] || role || "—";
+  return (lang === "ar" ? ar : en)[role] || localizeUnknownValue(role || "—", t);
 };
 
 export default function TransferRequestsPanel({
@@ -472,8 +473,8 @@ export default function TransferRequestsPanel({
                   <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "10px 18px", color: "#667085", fontSize: 11 }}>
                     <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
                       <UserRound size={14} />
-                      <span>{request.requestedByName || "—"}</span>
-                      <span style={{ color: "#98A2B3" }}>· {getRoleLabel(request.requestedByRole, lang)}</span>
+                      <span>{localizeUnknownValue(request.requestedByName || "—", t)}</span>
+                      <span style={{ color: "#98A2B3" }}>· {getRoleLabel(request.requestedByRole, lang, t)}</span>
                     </span>
                     <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
                       <CalendarClock size={14} />

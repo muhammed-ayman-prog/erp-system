@@ -1,12 +1,16 @@
+import { localizeProductType } from "../../../utils/productLabels";
 import AppCard from "../../../components/ui/AppCard";
 import AppButton from "../../../components/ui/AppButton";
 import AppEmptyState from "../../../components/ui/AppEmptyState";
 import { Archive, ArchiveRestore } from "lucide-react";
+import { useTranslate } from "../../../useTranslate";
 
 export default function ArchivedProducts({
   archivedProducts,
   handleRestoreProduct,
 }) {
+  const { tt, t } = useTranslate();
+
   return (
     <AppCard
       padding="lg"
@@ -26,12 +30,12 @@ export default function ArchivedProducts({
       >
         <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
           <Archive size={18} />
-          Archived Products
+          {tt("المنتجات المؤرشفة", "Archived Products")}
         </span>
       </h3>
 
       {archivedProducts.length === 0 ? (
-        <AppEmptyState title="No archived products" />
+        <AppEmptyState title={tt("لا توجد منتجات مؤرشفة", "No archived products")} />
       ) : (
         <div
           style={{
@@ -79,7 +83,7 @@ export default function ArchivedProducts({
                       color: "var(--aps-brand-600)",
                     }}
                   >
-                    {product.type}
+                    {localizeProductType(product.type, t)}
                   </div>
                 </div>
 
@@ -92,7 +96,7 @@ export default function ArchivedProducts({
                     handleRestoreProduct(product)
                   }
                 >
-                  Restore
+                  {tt("استعادة", "Restore")}
                 </AppButton>
               </div>
             </AppCard>

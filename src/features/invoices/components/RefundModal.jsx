@@ -1,5 +1,7 @@
+import AsyncActionButton from "../../../components/ui/AsyncActionButton";
 import { createPortal } from "react-dom";
-import toast from "react-hot-toast";
+import toast from "../../../utils/localizedToast";
+import { localizeProductCategory } from "../../../utils/productLabels";
 
 const toNumber = (value) => {
   const parsed = Number(value);
@@ -339,9 +341,15 @@ export default function RefundModal(props) {
                             ? lang === "ar"
                               ? "زيت خام"
                               : "Pure Oil"
-                            : item.containerName ||
-                              item.sizeLabel ||
-                              [item.containerType, item.size]
+                            : [
+                                localizeProductCategory(
+                                  item.containerName || item.sizeLabel || item.containerType,
+                                  t
+                                ),
+                                item.size && item.size !== item.containerName && item.size !== item.sizeLabel
+                                  ? item.size
+                                  : null,
+                              ]
                                 .filter(Boolean)
                                 .join(" • ")}
                         </div>
@@ -349,7 +357,7 @@ export default function RefundModal(props) {
 
                       <span style={{ fontSize: "12px", marginLeft: "6px" }}>
                         {isOil
-                          ? `${remaining} / ${totalQty} ml ${t("common.available")}`
+                          ? `${remaining} / ${totalQty} ${t("common.ml")} ${t("common.available")}`
                           : `${remaining} / ${totalQty} ${t("common.available")}`}
                       </span>
 
@@ -411,7 +419,7 @@ export default function RefundModal(props) {
                       }}
                     >
                       {isOil
-                        ? `${t("common.max")}: ${remaining} ml`
+                        ? `${t("common.max")}: ${remaining} ${t("common.ml")}`
                         : `${t("common.max")}: ${remaining}`}
                     </div>
                   </div>
@@ -531,7 +539,7 @@ export default function RefundModal(props) {
                 </select>
               </div>
 
-              <button
+              <AsyncActionButton
                 type="button"
                 onClick={handlePartialRefund}
                 onMouseEnter={(e) => {
@@ -555,7 +563,7 @@ export default function RefundModal(props) {
                 }}
               >
                 {loading ? `⏳ ${t("common.loading")}` : t("invoices.confirmRefund")}
-              </button>
+              </AsyncActionButton>
 
               <button
                 type="button"

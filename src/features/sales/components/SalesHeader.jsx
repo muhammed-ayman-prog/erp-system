@@ -1,6 +1,7 @@
 import { LockKeyhole, FileText, Wallet, Trash2, Package } from "lucide-react";
 import PageHeader from "../../../components/ui/layout/PageHeader";
 import AppButton from "../../../components/ui/AppButton";
+import { useTranslate } from "../../../useTranslate";
 
 export default function SalesHeader({
   selectedBranch,
@@ -11,6 +12,7 @@ export default function SalesHeader({
   t,
   canViewWaste
 }) {
+  const { tt } = useTranslate();
   return (
     <PageHeader
       className="sales-page-header"
@@ -60,7 +62,7 @@ export default function SalesHeader({
             }
             leftIcon={<Wallet size={16} />}
           >
-            المصروفات
+            {tt("المصروفات", "Expenses")}
           </AppButton>
 
           {/* Waste */}
@@ -72,7 +74,7 @@ export default function SalesHeader({
                 onClick={() => navigate("/waste")}
                 leftIcon={<Trash2 size={16} />}
               >
-                الهدر
+                {tt("الهدر", "Waste")}
               </AppButton>
             )}
 

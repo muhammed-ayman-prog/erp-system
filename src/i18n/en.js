@@ -639,6 +639,7 @@ export const translations = {
 
       max: "Max",
       ml: "ml",
+      pcs: "pcs",
 
       unknown: "Unknown",
 
@@ -932,6 +933,7 @@ export const translations = {
       customer: "Customer",
 
       title: "Customers",
+      tier: "Customer tier",
 
       info: "Customer Info",
 
@@ -1185,6 +1187,17 @@ export const translations = {
       },
 
       cancelWarning: "Are you sure you want to cancel this invoice?",
+      cancelReasons: {
+        select: "Select a cancellation reason...",
+        customerRequest: "Customer request",
+        invoiceEntryError: "Invoice entry error",
+        productError: "Product error",
+        priceError: "Price error",
+        paymentMethodError: "Payment method error",
+        duplicateInvoice: "Duplicate invoice",
+        other: "Other...",
+        customPlaceholder: "Enter the cancellation reason...",
+      },
       print: "Print Invoice",},
 
     inventory: {

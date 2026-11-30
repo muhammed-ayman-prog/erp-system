@@ -1,3 +1,4 @@
+import AsyncActionButton from "../../../components/ui/AsyncActionButton";
 import { useEffect, useMemo, useState } from "react";
 import {
   Building2,
@@ -91,7 +92,7 @@ export default function TargetEditorModal({
   ).format(value);
 
   const submit = () => {
-    onSave({
+    return onSave({
       branchTarget: {
         amount: toNonNegativeNumber(branchAmount),
       },
@@ -246,10 +247,10 @@ export default function TargetEditorModal({
           <button type="button" className="aps-target-button aps-target-button-secondary" onClick={onClose} disabled={saving}>
             {label("إلغاء", "Cancel")}
           </button>
-          <button type="button" className="aps-target-button aps-target-button-primary" onClick={submit} disabled={saving}>
+          <AsyncActionButton type="button" className="aps-target-button aps-target-button-primary" onClick={submit} disabled={saving}>
             <Save size={16} />
             {saving ? label("جارٍ الحفظ...", "Saving...") : label("حفظ التارجت", "Save targets")}
-          </button>
+          </AsyncActionButton>
         </footer>
       </section>
     </div>

@@ -247,7 +247,7 @@ export default function Layout() {
             <div className="aps-brand-mark" aria-hidden="true">APS</div>
             <div className="aps-brand-copy">
               <strong>A Perfume Story</strong>
-              <span>Enterprise workspace</span>
+              <span>{lang === "ar" ? "منظومة إدارة الفروع" : "Enterprise workspace"}</span>
             </div>
           </div>
 

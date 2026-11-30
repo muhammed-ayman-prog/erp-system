@@ -123,7 +123,7 @@ const customerTier = customerData ? getCustomerTier(customerData) : null;
       {customerTier && (
         <div style={{ marginBottom: "10px" }}>
           <span
-            aria-label={`Customer tier: ${customerTier.label}`}
+            aria-label={`${t("customer.tier")}: ${t(`customer.${customerTier.key}`)}`}
             style={{
               display: "inline-flex",
               alignItems: "center",
@@ -146,7 +146,7 @@ const customerTier = customerData ? getCustomerTier(customerData) : null;
                 background: "currentColor",
               }}
             />
-            {customerTier.label}
+            {t(`customer.${customerTier.key}`)}
           </span>
         </div>
       )}

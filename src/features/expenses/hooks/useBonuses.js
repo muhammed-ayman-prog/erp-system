@@ -5,7 +5,7 @@ import {
   getDoc,
 } from "firebase/firestore";
 
-import toast from "react-hot-toast";
+import toast from "../../../utils/localizedToast";
 
 import { db } from "../../../firebaseDb";
 import { subscribeBranchScopedCollection } from "../../../constants/branches";
@@ -199,7 +199,7 @@ export default function useBonuses({ branchId, writeBranchId = branchId, role, u
       toast.success("تم إضافة الحافز");
     } catch (err) {
       console.error("Create bonus error:", err);
-      toast.error(err?.message || "حدث خطأ أثناء إضافة الحافز");
+      toast.error(err || "حدث خطأ أثناء إضافة الحافز");
     } finally {
       setIsAddingBonus(false);
     }
@@ -226,7 +226,7 @@ export default function useBonuses({ branchId, writeBranchId = branchId, role, u
       toast.success("تم تعديل الحافز");
     } catch (err) {
       console.error("Update bonus error:", err);
-      toast.error(err?.message || "حصل خطأ أثناء تعديل الحافز");
+      toast.error(err || "حصل خطأ أثناء تعديل الحافز");
     } finally {
       setIsUpdatingBonus(false);
     }
@@ -259,7 +259,7 @@ export default function useBonuses({ branchId, writeBranchId = branchId, role, u
       toast.success("تم تسجيل التارجت اليومي للفرع");
     } catch (error) {
       console.error("Create branch daily target error:", error);
-      toast.error(error?.message || "حدث خطأ أثناء تسجيل التارجت اليومي");
+      toast.error(error || "حدث خطأ أثناء تسجيل التارجت اليومي");
     } finally {
       setIsAddingBranchDailyTarget(false);
     }
@@ -289,7 +289,7 @@ export default function useBonuses({ branchId, writeBranchId = branchId, role, u
       toast.success("تم تعديل التارجت اليومي للفرع");
     } catch (error) {
       console.error("Update branch daily target error:", error);
-      toast.error(error?.message || "حدث خطأ أثناء تعديل التارجت اليومي");
+      toast.error(error || "حدث خطأ أثناء تعديل التارجت اليومي");
     } finally {
       setIsUpdatingBranchDailyTarget(false);
     }

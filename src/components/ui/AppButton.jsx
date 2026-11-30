@@ -1,5 +1,7 @@
 import { theme } from "../../theme";
 import { useTranslate } from "../../useTranslate";
+import useAsyncActionLock from "../../hooks/useAsyncActionLock";
+import "./actionPending.css";
 
 const variants = {
   primary: {
@@ -60,6 +62,10 @@ export default function AppButton({
   ...props
 }) {
   const { t } = useTranslate();
+  const { pending, run } = useAsyncActionLock(onClick, {
+    disabled: disabled || loading,
+  });
+  const isBusy = loading || pending;
   const resolvedFullWidth = Boolean(fullWidth || block);
   const resolvedLeftIcon = leftIcon ?? startIcon;
   const variantStyles = variants[variant] || variants.primary;
@@ -69,9 +75,10 @@ export default function AppButton({
     <button
       {...props}
       type={type}
-      disabled={disabled || loading}
-      onClick={onClick}
-      className={`aps-button aps-button-${variant} ${className}`.trim()}
+      disabled={disabled || isBusy}
+      aria-busy={isBusy || undefined}
+      onClick={onClick ? run : undefined}
+      className={`aps-button aps-button-${variant} ${className}${isBusy ? " aps-action-pending" : ""}`.trim()}
       style={{
         display: "inline-flex",
         alignItems: "center",
@@ -83,17 +90,24 @@ export default function AppButton({
         fontWeight: 700,
         lineHeight: 1.2,
         whiteSpace: "nowrap",
-        opacity: disabled ? 0.55 : 1,
-        cursor: disabled ? "not-allowed" : "pointer",
         transition: theme.transition.normal,
         ...variantStyles,
         ...sizeStyles,
         ...style,
+        opacity: isBusy ? 0.68 : disabled ? 0.55 : (style.opacity ?? 1),
+        cursor: isBusy ? "progress" : disabled ? "not-allowed" : (style.cursor ?? "pointer"),
       }}
     >
-      {!loading && resolvedLeftIcon}
-      {loading ? t("common.loading") : children}
-      {!loading && rightIcon}
+      {!isBusy && resolvedLeftIcon}
+      {isBusy ? (
+        <>
+          <span className="aps-action-pending-indicator" aria-hidden="true">
+            <span className="aps-action-spinner" />
+          </span>
+          {t("common.loading")}
+        </>
+      ) : children}
+      {!isBusy && rightIcon}
     </button>
   );
 }

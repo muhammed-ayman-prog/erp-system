@@ -1,3 +1,4 @@
+import { localizeProductType, localizeProductCategory } from "../../../utils/productLabels";
 import AppCard from "../../../components/ui/AppCard";
 import AppBadge from "../../../components/ui/AppBadge";
 import AppButton from "../../../components/ui/AppButton";
@@ -19,6 +20,9 @@ export default function ProductRow({
   setEditProductData,
 }) {
   const { t } = useTranslate();
+  const typeLabel = localizeProductType(product.type, t);
+  const categoryValue = product.category || product.subCategory;
+  const categoryLabel = localizeProductCategory(categoryValue, t);
 
   const getTypeVariant = (type) => {
     switch (type) {
@@ -99,7 +103,7 @@ export default function ProductRow({
               product.type
             )}
           >
-            {product.type}
+            {typeLabel}
           </AppBadge>
         </div>
 
@@ -110,11 +114,9 @@ export default function ProductRow({
     color: theme.colors.textSecondary,
   }}
 >
-  {product.type}
+  {typeLabel}
   {" • "}
-  {product.category ||
-    product.subCategory ||
-    "-"}
+  {categoryLabel}
 </div>
       </div>
 

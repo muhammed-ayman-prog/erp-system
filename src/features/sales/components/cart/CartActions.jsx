@@ -1,3 +1,4 @@
+import AsyncActionButton from "../../../../components/ui/AsyncActionButton";
 import {
   useCartContext
 } from "../../context/useCartContext";
@@ -97,20 +98,13 @@ const isCheckoutDisabled =
       </button>
 
       {/* Checkout */}
-      <button
+      <AsyncActionButton
+        loading={loadingCheckout}
         onClick={() => {
-
-
-  if (loading || !user) {
-    return;
-  }
-
-  handleCheckoutClick();
-}}
-
-        disabled={
-  isCheckoutDisabled || !user
-}
+          if (loading || !user) return;
+          return handleCheckoutClick();
+        }}
+        disabled={isCheckoutDisabled || !user}
 
         style={{
           width: "100%",
@@ -155,7 +149,7 @@ const isCheckoutDisabled =
           ? t("common.processing")
           : t("cart.checkout")}
 
-      </button>
+      </AsyncActionButton>
 
     </>
   );

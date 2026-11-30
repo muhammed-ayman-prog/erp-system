@@ -17,7 +17,7 @@ export default function PopupPrice({
           : "en-US"
       )}
 
-      {" "}EGP
+      {" "}{t("common.currency")}
 
     </p>
   );

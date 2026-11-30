@@ -16,12 +16,12 @@ export default function CartHeader({
   onClose,
 }) {
 
-  const { t } = useTranslate();
+  const { t, lang } = useTranslate();
 
 
   const formattedItems = Number(
     totalItems || 0
-  ).toLocaleString("en-US");
+  ).toLocaleString(lang === "ar" ? "ar-EG" : "en-US");
 
 
   return (

@@ -73,7 +73,7 @@ export default function BonusForm({
 
         <div>
           <label style={dateLabelStyle}>
-            تاريخ العملية
+            {t("expenses.operationDate")}
           </label>
           <AppInput
             type="date"

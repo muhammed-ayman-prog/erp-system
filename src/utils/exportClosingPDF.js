@@ -1,3 +1,4 @@
+import { currencyLabel } from "./localeLabels";
 import { normalizeBusinessDateKey } from "./businessDay";
 import logo from "../assets/logo.png";
 
@@ -94,7 +95,7 @@ const TEXT = {
       "توقيع المدير",
 
     generated:
-      "تم الإنشاء بواسطة ERP System"
+      "تم الإنشاء بواسطة نظام A Perfume Story"
 
   },
 
@@ -244,11 +245,11 @@ const formatMoney = (
 
     return `${toArabicNumbers(
       formatted
-    )} EGP`;
+    )} ${currencyLabel(lang)}`;
 
   }
 
-  return `${formatted} EGP`;
+  return `${formatted} ${currencyLabel(lang)}`;
 
 };
 

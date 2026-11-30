@@ -1,3 +1,5 @@
+import { localizeProductCategory } from "../utils/productLabels";
+import AsyncActionButton from "../components/ui/AsyncActionButton";
 import { useEffect, useMemo, useState } from "react";
 import {
   collection,
@@ -24,12 +26,12 @@ import { LOG_MODULES } from "../constants/logModules";
 import { useAuth } from "../store/useAuth";
 import { useTranslate } from "../useTranslate";
 import { db } from "../firebaseDb";
-import toast from "react-hot-toast";
+import toast from "../utils/localizedToast";
 import "./Pricing.css";
 
 export default function Pricing() {
   const { user } = useAuth();
-  const { tt, lang } = useTranslate();
+  const { t, tt, lang } = useTranslate();
   const [pricing, setPricing] = useState([]);
   const [readyProducts, setReadyProducts] = useState([]);
   const [pendingPricing, setPendingPricing] = useState({});
@@ -422,7 +424,7 @@ export default function Pricing() {
             <span>{currencyLabel}</span>
           </div>
         </label>
-        <button
+        <AsyncActionButton
           type="button"
           className="pricing-save-button"
           disabled={!changed}
@@ -430,7 +432,7 @@ export default function Pricing() {
         >
           <BadgeCheck size={16} />
           {tt("حفظ", "Save")}
-        </button>
+        </AsyncActionButton>
       </div>
     );
   };
@@ -444,7 +446,7 @@ export default function Pricing() {
       <div className="pricing-row pricing-row--ready" key={item.id}>
         <div className="pricing-row__identity">
           <strong>{item.name}</strong>
-          <span>{item.customCategoryName || item.category || item.type}</span>
+          <span>{item.customCategoryName || localizeProductCategory(item.category || item.type, t)}</span>
         </div>
         <label className="pricing-price-field">
           <span>{tt("سعر البيع", "Selling price")}</span>
@@ -460,7 +462,7 @@ export default function Pricing() {
             <span>{currencyLabel}</span>
           </div>
         </label>
-        <button
+        <AsyncActionButton
           type="button"
           className="pricing-save-button"
           disabled={!changed}
@@ -468,7 +470,7 @@ export default function Pricing() {
         >
           <BadgeCheck size={16} />
           {tt("حفظ", "Save")}
-        </button>
+        </AsyncActionButton>
       </div>
     );
   };

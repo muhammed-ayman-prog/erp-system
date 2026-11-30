@@ -1,3 +1,4 @@
+import { volumeUnitLabel, pieceUnitLabel } from "../utils/localeLabels";
 import { cloneElement, lazy, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
@@ -38,6 +39,7 @@ import AppPageHeader from "../components/ui/AppPageHeader";
 import AppButton from "../components/ui/AppButton";
 import AppCard from "../components/ui/AppCard";
 import { getBusinessDayBounds } from "../utils/businessDay";
+import { localizeNotificationError } from "../utils/notificationLocalization";
 import DeferredChart from "../components/ui/DeferredChart";
 
 const ReportsNetSalesChart = lazy(() => import("../components/charts/ReportsNetSalesChart"));
@@ -198,7 +200,7 @@ export default function Reports() {
   const { user } = useAuth();
   const navigate = useNavigate();
   const { selectedBranch } = useApp();
-  const { lang } = useTranslate();
+  const { t, lang } = useTranslate();
   const isArabic = lang === "ar";
   const label = (ar, en) => (isArabic ? ar : en);
   const effectiveBranch = getEffectiveBranchId(user, selectedBranch);
@@ -305,7 +307,7 @@ export default function Reports() {
         if (active) {
           setLogsLoadState({
             key: logsQueryKey,
-            error: error?.message || "Unable to load audit logs",
+            error: error || new Error("Unable to load audit logs"),
           });
           setReportData((previous) => ({ ...previous, logs: [] }));
         }
@@ -322,7 +324,7 @@ export default function Reports() {
     [reportData, range]
   );
 
-  const currencyLabel = label("جنيه", "EGP");
+  const currencyLabel = label("ج.م", "EGP");
   const branchScopeLabel = effectiveBranch === "all" || effectiveBranch === ALL_ASSIGNED_BRANCHES
     ? label("كل الفروع المصرح بها", "All accessible branches")
     : (reportData.branches.find((branch) => branch.id === effectiveBranch)?.name || label("الفرع المحدد", "Selected branch"));
@@ -376,43 +378,73 @@ export default function Reports() {
     { key: "quantity", title: label("صافي الاستخدام", "Net usage"), align: "end", render: (row) => `${number(row.quantity, lang, 2)} ${row.unit}` },
   ];
 
+  const localizeStatus = (value) => {
+    const key = String(value || "").toLowerCase();
+    const labels = {
+      completed: label("مكتملة", "Completed"),
+      complete: label("مكتمل", "Complete"),
+      cancelled: label("ملغاة", "Cancelled"),
+      canceled: label("ملغاة", "Canceled"),
+      pending: label("قيد الانتظار", "Pending"),
+      approved: label("تمت الموافقة", "Approved"),
+      rejected: label("مرفوض", "Rejected"),
+      active: label("نشط", "Active"),
+      inactive: label("غير نشط", "Inactive"),
+      closed: label("مقفولة", "Closed"),
+      reopened: label("أعيد فتحها", "Reopened"),
+      matched: label("مطابق", "Matched"),
+      over: label("زيادة", "Over"),
+      shortage: label("عجز", "Shortage"),
+      success: label("ناجح", "Success"),
+      error: label("فشل", "Error"),
+      failed: label("فشل", "Failed"),
+    };
+    return labels[key] || value || "—";
+  };
+  const localizeLogValue = (value, section) => {
+    if (!value) return "—";
+    const key = `logs.${section}.${value}`;
+    const translated = t(key);
+    return translated === key || translated === "نص غير مترجم" ? value : translated;
+  };
+
   const recordRows = {
-    sales: model.records.sales.map((row) => ({ id: row.id, invoice: row.invoiceNumber || row.id, date: recordDateKey(row, ["businessDate", "saleDate", "createdAt"]) || "—", branch: row.branchName || "—", employee: row.employeeName || "—", total: invoiceAmountSafe(row), status: row.status || "—" })),
+    sales: model.records.sales.map((row) => ({ id: row.id, invoice: row.invoiceNumber || row.id, date: recordDateKey(row, ["businessDate", "saleDate", "createdAt"]) || "—", branch: row.branchName || "—", employee: row.employeeName || "—", total: invoiceAmountSafe(row), status: localizeStatus(row.status) })),
     returns: model.records.returns.map((row) => ({ id: row.id, invoice: row.invoiceId || row.invoiceDocId || "—", date: recordDateKey(row, ["refundDate", "createdAt"]) || "—", branch: row.branchName || "—", employee: row.employeeName || "—", amount: Number(row.price || 0), quantity: Number(row.quantity || 0) })),
     expenses: model.records.expenses.map((row) => ({ id: row.id, date: recordDateKey(row, ["businessDate", "createdAt"]) || "—", branch: row.branchName || "—", category: row.category || "—", note: row.note || "", amount: Number(row.amount || 0) })),
     purchases: model.records.purchaseDetails,
     waste: model.records.waste.map((row) => ({ id: row.id, date: recordDateKey(row, ["createdAt"]) || "—", branch: row.branchName || "—", product: row.productName || row.productId || "—", quantity: Number(row.quantity || 0), reason: row.wasteType || "—" })),
     adjustments: model.records.adjustments.map((row) => ({ id: row.id, date: recordDateKey(row, ["createdAt"]) || "—", branch: row.branchName || "—", product: row.productName || row.productId || "—", type: row.adjustType || "—", quantity: Number(row.qty || 0), reason: row.reason || "" })),
-    closings: model.records.dailyClosings.map((row) => ({ id: row.id, date: recordDateKey(row, ["date", "createdAt"]) || "—", branch: row.branchName || "—", cash: Number(row.cashTotal || row.cash || 0), visa: Number(row.visaTotal || row.visa || 0), instapay: Number(row.instapayTotal || row.instapay || 0), status: row.status || "—" })),
-    logs: model.records.logs.map((row) => ({ id: row.id, date: recordDateKey(row, ["createdAt"]) || "—", action: row.action || "—", module: row.module || "—", by: row.performedByName || "—", branch: row.branchName || "—", status: row.status || "—" })),
+    closings: model.records.dailyClosings.map((row) => ({ id: row.id, date: recordDateKey(row, ["date", "createdAt"]) || "—", branch: row.branchName || "—", cash: Number(row.cashTotal || row.cash || 0), visa: Number(row.visaTotal || row.visa || 0), instapay: Number(row.instapayTotal || row.instapay || 0), status: localizeStatus(row.status) })),
+    logs: model.records.logs.map((row) => ({ id: row.id, date: recordDateKey(row, ["createdAt"]) || "—", action: localizeLogValue(row.action, "logActions"), module: localizeLogValue(row.module, "modules"), by: row.performedByName || "—", branch: row.branchName || "—", status: localizeStatus(row.status) })),
   };
 
   const buildExportSheets = () => [
-    { sheet: "Summary", data: [{ from: range.from, to: range.to, grossSales: model.summary.grossSales, returns: model.summary.returns, netSales: model.summary.netSales, expenses: model.summary.expenses, invoices: model.summary.invoices, averageInvoice: model.summary.averageInvoice, days: periodDays }] },
-    { sheet: "Branch_Performance", data: model.branchRows },
-    { sheet: "Branch_Growth", data: model.branchRows.map((row) => ({ name: row.name, grossSales: row.grossSales, returns: row.returnAmount, expenses: row.expenseAmount, currentNetSales: row.netSales, previousNetSales: row.previousNetSales, salesGrowth: row.growth, invoiceCount: row.invoiceCount, previousInvoiceCount: row.previousInvoiceCount, invoiceGrowth: row.invoiceGrowth })) },
-    { sheet: "Employees", data: model.employeeRows },
-    { sheet: "Employee_Growth", data: model.employeeRows.map((row) => ({ employeeName: row.employeeName, branches: row.branches, grossSales: row.grossSales, returns: row.returnAmount, currentNetSales: row.netSales, previousNetSales: row.previousNetSales, growth: row.growth, invoiceCount: row.invoiceCount, invoiceGrowth: row.invoiceGrowth, averageInvoice: row.averageInvoice })) },
-    { sheet: "Peak_Hours", data: model.hourlyRows },
-    { sheet: "Branch_Peak_Hours", data: model.branchHourlyRows },
-    { sheet: "Oil_Top_Selling", data: model.oilTopRows },
-    { sheet: "Oil_Low_Selling", data: model.oilLowRows },
-    { sheet: "Container_Usage", data: model.containerTopRows },
-    { sheet: "Container_Usage_By_Branch", data: model.containerUsage },
-    { sheet: "Stock_Coverage", data: model.coverageRows },
-    { sheet: "Oil_Consumption", data: model.oilUsage },
-    { sheet: "Container_Consumption", data: model.containerUsage },
-    { sheet: "Sales_Invoices", data: recordRows.sales },
-    { sheet: "Returns", data: recordRows.returns },
-    { sheet: "Expenses", data: recordRows.expenses },
-    { sheet: "Loans", data: model.records.loans },
-    { sheet: "Bonuses", data: model.records.bonuses },
-    { sheet: "Purchases", data: recordRows.purchases },
-    { sheet: "Stock_Movements", data: model.records.stock },
-    { sheet: "Waste", data: recordRows.waste },
-    { sheet: "Adjustments", data: recordRows.adjustments },
-    { sheet: "Daily_Closings", data: recordRows.closings },
-    ...(user?.role === "owner" ? [{ sheet: "Audit_Logs", data: recordRows.logs }] : []),
+    { sheet: label("ملخص", "Summary"), data: [{ from: range.from, to: range.to, grossSales: model.summary.grossSales, returns: model.summary.returns, netSales: model.summary.netSales, expenses: model.summary.expenses, invoices: model.summary.invoices, averageInvoice: model.summary.averageInvoice, days: periodDays }] },
+    { sheet: label("أداء_الفروع", "Branch_Performance"), data: model.branchRows },
+    { sheet: label("نمو_الفروع", "Branch_Growth"), data: model.branchRows.map((row) => ({ name: row.name, grossSales: row.grossSales, returns: row.returnAmount, expenses: row.expenseAmount, currentNetSales: row.netSales, previousNetSales: row.previousNetSales, salesGrowth: row.growth, invoiceCount: row.invoiceCount, previousInvoiceCount: row.previousInvoiceCount, invoiceGrowth: row.invoiceGrowth })) },
+    { sheet: label("الموظفون", "Employees"), data: model.employeeRows },
+    { sheet: label("نمو_الموظفين", "Employee_Growth"), data: model.employeeRows.map((row) => ({ employeeName: row.employeeName, branches: row.branches, grossSales: row.grossSales, returns: row.returnAmount, currentNetSales: row.netSales, previousNetSales: row.previousNetSales, growth: row.growth, invoiceCount: row.invoiceCount, invoiceGrowth: row.invoiceGrowth, averageInvoice: row.averageInvoice })) },
+    { sheet: label("ساعات_الذروة", "Peak_Hours"), data: model.hourlyRows },
+    { sheet: label("ذروة_الفروع", "Branch_Peak_Hours"), data: model.branchHourlyRows },
+    { sheet: label("أكثر_الزيوت_مبيعًا", "Oil_Top_Selling"), data: model.oilTopRows },
+    { sheet: label("أقل_الزيوت_مبيعًا", "Oil_Low_Selling"), data: model.oilLowRows },
+    { sheet: label("استهلاك_العبوات", "Container_Usage"), data: model.containerTopRows },
+    { sheet: label("استهلاك_العبوات_بالفروع", "Container_Usage_By_Branch"), data: model.containerUsage },
+    { sheet: label("تغطية_المخزون", "Stock_Coverage"), data: model.coverageRows },
+    { sheet: label("استهلاك_الزيوت", "Oil_Consumption"), data: model.oilUsage },
+    { sheet: label("استهلاك_العبوات", "Container_Consumption"), data: model.containerUsage },
+    { sheet: label("فواتير_المبيعات", "Sales_Invoices"), data: recordRows.sales },
+    { sheet: label("المرتجعات", "Returns"), data: recordRows.returns },
+    { sheet: label("المصروفات", "Expenses"), data: recordRows.expenses },
+    { sheet: label("السلف", "Loans"), data: model.records.loans },
+    { sheet: label("الحوافز", "Bonuses"), data: model.records.bonuses },
+    { sheet: label("المشتريات", "Purchases"), data: recordRows.purchases },
+    { sheet: label("حركات_المخزون", "Stock_Movements"), data: model.records.stock },
+    { sheet: label("الهالك", "Waste"), data: recordRows.waste },
+    { sheet: label("التسويات", "Adjustments"), data: recordRows.adjustments },
+    { sheet: label("التقفيلات_اليومية", "Daily_Closings"), data: recordRows.closings },
+    ...(user?.role === "owner" ? [{ sheet: label("سجل_النظام", "Audit_Logs"), data: recordRows.logs }] : []),
   ];
 
   const handleExcel = async () => {
@@ -594,10 +626,10 @@ export default function Reports() {
           {activeTab === "products" && (
             <>
               <ReportSection title={label("الزيوت الأكثر استخدامًا في المبيعات", "Best-selling oils by usage")} description={label("الترتيب حسب استهلاك الزيت الفعلي المسجل في دفتر حركة المخزون (ملليلتر).", "Ranked by actual oil consumption recorded in the stock ledger (milliliters).") } icon={<Package size={18} />}>
-                <ReportTable lang={lang} columns={[{ key: "name", title: label("الزيت", "Oil") }, { key: "category", title: label("التصنيف", "Category") }, { key: "quantity", title: label("الاستهلاك", "Consumption"), align: "end", render: (row) => `${number(row.quantity, lang, 2)} ML` }]} rows={model.oilTopRows.slice(0, 15)} />
+                <ReportTable lang={lang} columns={[{ key: "name", title: label("الزيت", "Oil") }, { key: "category", title: label("التصنيف", "Category") }, { key: "quantity", title: label("الاستهلاك", "Consumption"), align: "end", render: (row) => `${number(row.quantity, lang, 2)} ${volumeUnitLabel(lang)}` }]} rows={model.oilTopRows.slice(0, 15)} />
               </ReportSection>
               <ReportSection title={label("الزيوت الأقل استخدامًا", "Lowest-selling oils")} description={label("يشمل الزيوت التي لم تسجل استهلاكًا خلال الفترة أيضًا.", "Includes oils with no recorded usage during the selected range.")} icon={<Package size={18} />}>
-                <ReportTable lang={lang} columns={[{ key: "name", title: label("الزيت", "Oil") }, { key: "category", title: label("التصنيف", "Category") }, { key: "quantity", title: label("الاستهلاك", "Consumption"), align: "end", render: (row) => `${number(row.quantity, lang, 2)} ML` }]} rows={model.oilLowRows.slice(0, 15)} />
+                <ReportTable lang={lang} columns={[{ key: "name", title: label("الزيت", "Oil") }, { key: "category", title: label("التصنيف", "Category") }, { key: "quantity", title: label("الاستهلاك", "Consumption"), align: "end", render: (row) => `${number(row.quantity, lang, 2)} ${volumeUnitLabel(lang)}` }]} rows={model.oilLowRows.slice(0, 15)} />
               </ReportSection>
               <ReportSection title={label("ترتيب الكونتينرز المستخدمة", "Container usage ranking")} description={label("عدد العبوات والكونتينرز الخارجة مع المبيعات، من الأكبر للأقل.", "Containers issued with sales, ranked from highest to lowest.")} icon={<Package size={18} />}>
                 <ReportTable lang={lang} columns={simpleUsageColumns} rows={topContainerRows} />
@@ -622,11 +654,11 @@ export default function Reports() {
                 <ReportTable lang={lang} columns={coverageColumns} rows={model.coverageRows} />
               </ReportSection>
               <ReportSection title={label("تفاصيل كمية الزيوت المستخدمة", "Detailed oil consumption")} description={label("من تاريخ إلى تاريخ، حسب الفرع والزيت، بالملليلتر.", "Date-range consumption by branch and oil, in milliliters.")} icon={<Package size={18} />}>
-                <div className="aps-owner-report-total-line"><span>{label("إجمالي استهلاك الزيوت", "Total oil consumption")}</span><strong>{number(model.oilUsage.reduce((sum, row) => sum + row.quantity, 0), lang, 2)} ML</strong></div>
+                <div className="aps-owner-report-total-line"><span>{label("إجمالي استهلاك الزيوت", "Total oil consumption")}</span><strong>{number(model.oilUsage.reduce((sum, row) => sum + row.quantity, 0), lang, 2)} {volumeUnitLabel(lang)}</strong></div>
                 <ReportTable lang={lang} columns={simpleUsageColumns} rows={model.oilUsage} />
               </ReportSection>
               <ReportSection title={label("تفاصيل كمية الكونتينرز المستخدمة", "Detailed container consumption")} description={label("من تاريخ إلى تاريخ، حسب الفرع والكونتينر، بالقطعة.", "Date-range consumption by branch and container, in pieces.")} icon={<Boxes size={18} />}>
-                <div className="aps-owner-report-total-line"><span>{label("إجمالي الكونتينرز المستخدمة", "Total containers used")}</span><strong>{number(model.containerUsage.reduce((sum, row) => sum + row.quantity, 0), lang, 2)} PCS</strong></div>
+                <div className="aps-owner-report-total-line"><span>{label("إجمالي الكونتينرز المستخدمة", "Total containers used")}</span><strong>{number(model.containerUsage.reduce((sum, row) => sum + row.quantity, 0), lang, 2)} {pieceUnitLabel(lang)}</strong></div>
                 <ReportTable lang={lang} columns={simpleUsageColumns} rows={model.containerUsage} />
               </ReportSection>
             </>
@@ -659,7 +691,7 @@ export default function Reports() {
               </ReportSection>
               <ReportSection title={label("التقفيلات اليومية وسجل النشاط", "Daily closings and audit activity")} icon={<Activity size={18} />}>
                 <h4>{label("التقفيلات", "Daily closings")}</h4>
-                <ReportTable lang={lang} columns={[{ key: "date", title: label("التاريخ", "Date") }, { key: "branch", title: label("الفرع", "Branch") }, { key: "cash", title: "Cash", align: "end", render: (row) => money(row.cash, lang) }, { key: "visa", title: "Visa", align: "end", render: (row) => money(row.visa, lang) }, { key: "instapay", title: "Instapay", align: "end", render: (row) => money(row.instapay, lang) }]} rows={recordRows.closings} />
+                <ReportTable lang={lang} columns={[{ key: "date", title: label("التاريخ", "Date") }, { key: "branch", title: label("الفرع", "Branch") }, { key: "cash", title: label("نقدي", "Cash"), align: "end", render: (row) => money(row.cash, lang) }, { key: "visa", title: label("فيزا", "Visa"), align: "end", render: (row) => money(row.visa, lang) }, { key: "instapay", title: label("إنستاباي", "InstaPay"), align: "end", render: (row) => money(row.instapay, lang) }]} rows={recordRows.closings} />
                 {user?.role === "owner" && <>
                   <h4>{label("سجل النشاط", "Audit logs")}</h4>
                   {logsLoading ? (
@@ -669,7 +701,7 @@ export default function Reports() {
                       <Activity size={17} />
                       <div>
                         <strong>{label("تعذر تحميل سجل النشاط", "Unable to load audit logs")}</strong>
-                        <p>{logsLoadError}</p>
+                        <p>{localizeNotificationError(logsLoadError, lang)}</p>
                         <button type="button" onClick={() => setLogsReloadKey((value) => value + 1)}>
                           {label("إعادة المحاولة", "Retry")}
                         </button>

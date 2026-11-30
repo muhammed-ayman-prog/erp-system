@@ -739,7 +739,7 @@ if (!employeeId || !employeeName?.trim()) {
 
   } catch (error) {
     console.error(error);
-    setToastText(error.message || "حصل خطأ ");
+    setToastText(error || "حصل خطأ ");
     setShowToast(true);
   }
 

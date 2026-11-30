@@ -6,6 +6,7 @@ import { card } from "../styles";
 
 import { useTranslate }
 from "../../../useTranslate";
+import { localizeUnknownValue } from "../../../utils/displayLabels";
 
 function CriticalStockCard({
   title,
@@ -224,7 +225,7 @@ function CriticalStockCard({
               flex: 1
             }}>
 
-              {item.name}
+              {localizeUnknownValue(item.name, t)}
 
             </strong>
 
@@ -281,15 +282,13 @@ function CriticalStockCard({
 
               ? t("inventory.original")
 
-              : item.type}
+              : localizeUnknownValue(item.type, t)}
 
             {" • "}
 
             <span
               title={
-                item.branches?.join(
-                  " • "
-                )
+                item.branches?.map((branch) => localizeUnknownValue(branch, t)).join(" • ")
               }
             >
 

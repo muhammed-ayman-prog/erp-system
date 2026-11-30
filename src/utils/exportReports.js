@@ -76,7 +76,7 @@ const AR_HEADERS = {
 };
 
 function headerLabel(key, isArabic) {
-  if (isArabic) return AR_HEADERS[key] || String(key).replace(/([a-z0-9])([A-Z])/g, "$1 $2");
+  if (isArabic) return AR_HEADERS[key] || "بيانات";
   return String(key).replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/^./, (letter) => letter.toUpperCase());
 }
 

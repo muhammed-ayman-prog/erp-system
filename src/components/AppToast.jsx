@@ -1,4 +1,5 @@
 import { createPortal } from "react-dom";
+import { localizeNotificationError, localizeNotificationMessage } from "../utils/notificationLocalization";
 
 export default function AppToast({
   mounted,
@@ -27,6 +28,11 @@ export default function AppToast({
             ? "rtl"
             : "ltr",
 
+        textAlign:
+          lang === "ar"
+            ? "right"
+            : "left",
+
         transform:
           "translateX(-50%)",
 
@@ -54,7 +60,9 @@ export default function AppToast({
       }}
     >
 
-      {toastText}
+      {toastText instanceof Error || (toastText && typeof toastText === "object" && typeof toastText.message === "string")
+            ? localizeNotificationError(toastText, lang)
+            : localizeNotificationMessage(toastText, lang)}
 
     </div>,
 

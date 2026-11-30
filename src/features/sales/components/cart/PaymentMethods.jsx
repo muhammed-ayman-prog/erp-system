@@ -9,7 +9,7 @@ import {
 import { useSalesContext } from "../../context/useSalesContext";
 
 export default function PaymentMethods() {
-  const { theme, t, checkoutState } = useSalesContext();
+  const { theme, t, lang, checkoutState } = useSalesContext();
 
   const {
     paymentMethod,
@@ -57,13 +57,14 @@ export default function PaymentMethods() {
   );
 
   const invoiceTotal = Number(total || 0);
+  const text = (ar, en) => (lang === "ar" ? ar : en);
 
   const remaining = Math.round(
     (invoiceTotal - paidAmount) * 100
   ) / 100;
 
   const formatMoney = (value) =>
-    Number(value || 0).toLocaleString("en-US", {
+    Number(value || 0).toLocaleString(lang === "ar" ? "ar-EG" : "en-US", {
       maximumFractionDigits: 2,
     });
 
@@ -138,7 +139,7 @@ export default function PaymentMethods() {
             fontWeight: 600,
           }}
         >
-          وسيلة دفع واحدة
+          {text("وسيلة دفع واحدة", "Single payment method")}
         </button>
 
         <button
@@ -167,7 +168,7 @@ export default function PaymentMethods() {
           }}
         >
           <Split size={17} />
-          تقسيم الدفع
+          {text("تقسيم الدفع", "Split payment")}
         </button>
       </div>
 
@@ -217,7 +218,7 @@ export default function PaymentMethods() {
               marginBottom: 12,
             }}
           >
-            وزّع إجمالي الفاتورة على طرق الدفع المختلفة.
+            {text("وزّع إجمالي الفاتورة على طرق الدفع المختلفة.", "Split the invoice total across payment methods.")}
           </div>
 
           {methods.map((method) => (
@@ -293,9 +294,9 @@ export default function PaymentMethods() {
                 color: theme.colors.text,
               }}
             >
-              <span>إجمالي الفاتورة</span>
+              <span>{text("إجمالي الفاتورة", "Invoice total")}</span>
               <strong>
-                {formatMoney(invoiceTotal)} ج.م
+                {formatMoney(invoiceTotal)} {t("common.currency")}
               </strong>
             </div>
 
@@ -307,9 +308,9 @@ export default function PaymentMethods() {
                 color: theme.colors.text,
               }}
             >
-              <span>إجمالي المدفوع</span>
+              <span>{text("إجمالي المدفوع", "Total paid")}</span>
               <strong>
-                {formatMoney(paidAmount)} ج.م
+                {formatMoney(paidAmount)} {t("common.currency")}
               </strong>
             </div>
 
@@ -330,14 +331,14 @@ export default function PaymentMethods() {
             >
               <span>
                 {remaining < 0
-                  ? "زيادة في المبلغ"
+                  ? text("زيادة في المبلغ", "Overpaid")
                   : remaining === 0
-                  ? "المتبقي"
-                  : "المبلغ المتبقي"}
+                  ? text("المتبقي", "Remaining")
+                  : text("المبلغ المتبقي", "Amount remaining")}
               </span>
 
               <span>
-                {formatMoney(Math.abs(remaining))} ج.م
+                {formatMoney(Math.abs(remaining))} {t("common.currency")}
               </span>
             </div>
           </div>

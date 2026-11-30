@@ -286,7 +286,7 @@ export default function InvoiceTable(props) {
                     }}
                   >
                     {isReturn ? "-" : ""}
-                    {Math.abs(Number(displayTotal)).toLocaleString()} EGP
+                    {Math.abs(Number(displayTotal)).toLocaleString(lang === "ar" ? "ar-EG" : "en-US")} {t("common.currency")}
                   </td>
 
                   {/* Status */}

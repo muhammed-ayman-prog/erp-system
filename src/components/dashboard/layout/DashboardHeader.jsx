@@ -1,3 +1,4 @@
+import AsyncActionButton from "../../ui/AsyncActionButton";
 import {
   CalendarDays,
   FileDown,
@@ -68,7 +69,7 @@ function DashboardHeader({
 
         <div style={exportBtns}>
 
-          <button
+          <AsyncActionButton
             style={btn}
 
             onClick={exportPDF}
@@ -78,9 +79,9 @@ function DashboardHeader({
 
             <FileDown size={16}/>
 
-          </button>
+          </AsyncActionButton>
 
-          <button
+          <AsyncActionButton
             style={btn}
 
             onClick={exportExcel}
@@ -90,7 +91,7 @@ function DashboardHeader({
 
             <FileDown size={16}/>
 
-          </button>
+          </AsyncActionButton>
 
         </div>
 

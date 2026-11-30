@@ -35,7 +35,7 @@ export default function BonusStats({
     <AppStatsGrid>
       <AppStatCard
         title={t("expenses.totalBonuses")}
-        value={`${formatMoney(totalBonuses)} EGP`}
+        value={`${formatMoney(totalBonuses)} ${t("common.currency")}`}
         icon={<Gift size={28} />}
         color="success"
       />

@@ -3,6 +3,7 @@ import { useState } from "react";
 
 import { useTranslate }
   from "../../useTranslate";
+import { localizeUnknownValue, localizeTranslationKey } from "../../utils/displayLabels";
 
 import useIsMobile
   from "../../hooks/useIsMobile";
@@ -54,6 +55,13 @@ export default function LogsTable({
 
   const isMobile =
     useIsMobile();
+
+  const actionLabel = (action) =>
+    localizeTranslationKey(`logs.logActions.${action}`, action, t);
+  const moduleLabel = (module) =>
+    moduleLabels[lang]?.[module] || localizeTranslationKey(`logs.modules.${module}`, module, t);
+  const statusLabel = (status) =>
+    localizeTranslationKey(`logs.${status}`, status, t);
 
   const [selectedLog, setSelectedLog] =
     useState(null);
@@ -138,7 +146,7 @@ export default function LogsTable({
                   </span>
 
                   <strong>
-                    {t(`logs.logActions.${log.action}`) || log.action}
+                    {actionLabel(log.action)}
                   </strong>
                 </div>
 
@@ -146,31 +154,23 @@ export default function LogsTable({
                   label={t(
                     "logs.user"
                   )}
-                  value={
-                    log.performedByName
-                  }
+                  value={localizeUnknownValue(log.performedByName, t)}
                 />
                 <MobileRow
                   label={t("logs.branch")}
-                  value={log.branchName}
+                  value={localizeUnknownValue(log.branchName, t)}
                 />
 
                 <MobileRow
                   label={t(
                     "logs.target"
                   )}
-                  value={
-                    log.targetName
-                  }
+                  value={localizeUnknownValue(log.targetName, t)}
                 />
 
                 <MobileRow
   label={t("logs.module")}
-  value={
-    lang === "ar"
-      ? moduleLabels[lang]?.[log.module] || log.module
-      : log.module
-  }
+  value={moduleLabel(log.module)}
 />
 
                 <MobileRow
@@ -291,26 +291,23 @@ export default function LogsTable({
                         </span>
 
                         <span>
-                          {t(`logs.logActions.${log.action}`) || log.action}
+                          {actionLabel(log.action)}
                         </span>
                       </div>
 
                     </Td>
 
                     <Td>
-                      {
-                        log.performedByName
-                      }
+                      {localizeUnknownValue(log.performedByName, t)}
                     </Td>
                     <Td>
                       <Badge color="var(--aps-brand-600)">
-                        {log.branchName || "-"}
+                        {localizeUnknownValue(log.branchName || "-", t)}
                       </Badge>
                     </Td>
 
                     <Td>
-                      {log.targetName ||
-                        "-"}
+                      {localizeUnknownValue(log.targetName || "-", t)}
                     </Td>
 
                     <Td>
@@ -322,7 +319,7 @@ export default function LogsTable({
                           ]
                         }
                       >
-                        {moduleLabels[lang]?.[log.module] || log.module}
+                        {moduleLabel(log.module)}
                       </Badge>
 
                     </Td>
@@ -336,7 +333,7 @@ export default function LogsTable({
                           ]
                         }
                       >
-                        {t(`logs.${log.status}`)}
+                        {statusLabel(log.status)}
                       </Badge>
 
                     </Td>

@@ -33,7 +33,7 @@ export default function LoanStats({
     <AppStatsGrid>
       <AppStatCard
         title={t("expenses.totalLoans")}
-        value={`${formatMoney(totalLoans)} EGP`}
+        value={`${formatMoney(totalLoans)} ${t("common.currency")}`}
         icon={<HandCoins size={28} />}
         color="info"
       />

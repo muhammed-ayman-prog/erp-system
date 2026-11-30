@@ -84,7 +84,14 @@ export default function CancelActivityCard({
           />
 
           <span>
-            {selectedInvoice.cancelReason}
+            {({
+              "طلب العميل": t("invoices.cancelReasons.customerRequest"),
+              "خطأ في إدخال الفاتورة": t("invoices.cancelReasons.invoiceEntryError"),
+              "خطأ في المنتج": t("invoices.cancelReasons.productError"),
+              "خطأ في السعر": t("invoices.cancelReasons.priceError"),
+              "خطأ في طريقة الدفع": t("invoices.cancelReasons.paymentMethodError"),
+              "فاتورة مكررة": t("invoices.cancelReasons.duplicateInvoice"),
+            })[selectedInvoice.cancelReason] || selectedInvoice.cancelReason}
           </span>
         </div>
       )}

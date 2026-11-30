@@ -1,3 +1,4 @@
+import AsyncActionButton from "../../../../components/ui/AsyncActionButton";
 import { useMemo, useState } from "react";
 import { useTranslate } from "../../../../useTranslate";
 import usePurchaseMovements from "../hooks/usePurchaseMovements";
@@ -87,9 +88,9 @@ export default function PurchaseMovementTimeline({ productsMap }) {
       })}
 
       {hasMore && (
-        <button type="button" onClick={loadMore} disabled={loadingMore}>
+        <AsyncActionButton type="button" onClick={loadMore} disabled={loadingMore}>
           {loadingMore ? t("common.loading") : t("purchaseMovement.loadMore")}
-        </button>
+        </AsyncActionButton>
       )}
     </section>
   );

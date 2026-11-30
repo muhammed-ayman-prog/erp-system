@@ -1,7 +1,10 @@
-export function formatMoney(num) {
-  return new Intl.NumberFormat("en-US").format(
-    num || 0
-  );
+import { useApp } from "../../../store/useApp";
+
+export function formatMoney(num, language = useApp.getState()?.lang || "en") {
+  const locale = language === "ar" ? "ar-EG" : "en-US";
+  return new Intl.NumberFormat(locale, {
+    maximumFractionDigits: 2,
+  }).format(num || 0);
 }
 
 export function sortItems(

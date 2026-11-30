@@ -6,6 +6,7 @@ from "framer-motion";
 
 import { card } from "../styles";
 import { useTranslate } from "../../../useTranslate";
+import { localizeUnknownValue } from "../../../utils/displayLabels";
 export default function
 DeadStockCard({
   items
@@ -104,7 +105,7 @@ const [open, setOpen] =
           }}>
 
             <strong>
-              {item.name}
+              {localizeUnknownValue(item.name, t)}
             </strong>
 
             <span style={{

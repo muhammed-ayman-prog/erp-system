@@ -3,7 +3,7 @@ import {
   collection,
 } from "firebase/firestore";
 
-import toast from "react-hot-toast";
+import toast from "../../../utils/localizedToast";
 
 import { db } from "../../../firebaseDb";
 import { subscribeBranchScopedCollection } from "../../../constants/branches";
@@ -179,7 +179,7 @@ useEffect(() => {
       });
 
       toast.error(
-        err?.message || t("common.error")
+        err || t("common.error")
       );
     } finally {
       setIsAddingExpense(false);
@@ -251,7 +251,7 @@ useEffect(() => {
       });
 
       toast.error(
-        err?.message || "حصل خطأ أثناء التعديل"
+        err || "حصل خطأ أثناء التعديل"
       );
     } finally {
       setIsUpdatingExpense(false);

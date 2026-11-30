@@ -153,7 +153,7 @@ const {
             lang === "ar"
               ? "ar-EG"
               : "en-US"
-          )} EGP
+          )} {lang === "ar" ? "ج.م" : "EGP"}
 
       </div>
 

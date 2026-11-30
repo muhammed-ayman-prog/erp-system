@@ -68,7 +68,7 @@ export default function EditExpenseDialog({
       <div style={{ height: 12 }} />
 
       <div>
-        <label style={dateLabelStyle}>تاريخ العملية</label>
+        <label style={dateLabelStyle}>{t("expenses.operationDate")}</label>
         <AppInput
           type="date"
           value={businessDate || ""}

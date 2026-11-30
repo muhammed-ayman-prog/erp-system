@@ -1,3 +1,4 @@
+import AsyncActionButton from "./ui/AsyncActionButton";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Building2,
@@ -203,7 +204,7 @@ export default function Topbar({
             aria-haspopup="menu"
           >
             <Globe2 size={16} />
-            <span>{lang.toUpperCase()}</span>
+            <span>{lang === "ar" ? "عربي" : "EN"}</span>
             <ChevronDown size={13} />
           </button>
 
@@ -268,7 +269,7 @@ export default function Topbar({
                 <Settings size={16} />
                 <span>{t("topbar.settings")}</span>
               </button>
-              <button
+              <AsyncActionButton
                 type="button"
                 className="aps-popover-item danger"
                 role="menuitem"
@@ -276,7 +277,7 @@ export default function Topbar({
               >
                 <LogOut size={16} />
                 <span>{t("topbar.logout")}</span>
-              </button>
+              </AsyncActionButton>
             </div>
           )}
         </div>

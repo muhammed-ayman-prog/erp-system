@@ -1,3 +1,4 @@
+import AsyncActionButton from "../../../components/ui/AsyncActionButton";
 import { createPortal } from "react-dom";
 
 export default function CancelModal(props) {
@@ -72,42 +73,42 @@ export default function CancelModal(props) {
         }}
       >
         <option value="">
-          اختر سبب الإلغاء...
+          {t("invoices.cancelReasons.select")}
         </option>
       
         <option value="طلب العميل">
-           طلب العميل
+           {t("invoices.cancelReasons.customerRequest")}
         </option>
       
         <option value="خطأ في إدخال الفاتورة">
-           خطأ في إدخال الفاتورة
+           {t("invoices.cancelReasons.invoiceEntryError")}
         </option>
       
         <option value="خطأ في المنتج">
-           خطأ في المنتج
+           {t("invoices.cancelReasons.productError")}
         </option>
       
         <option value="خطأ في السعر">
-           خطأ في السعر
+           {t("invoices.cancelReasons.priceError")}
         </option>
       
         <option value="خطأ في طريقة الدفع">
-           خطأ في طريقة الدفع
+           {t("invoices.cancelReasons.paymentMethodError")}
         </option>
       
         <option value="فاتورة مكررة">
-           فاتورة مكررة
+           {t("invoices.cancelReasons.duplicateInvoice")}
         </option>
       
         <option value="other">
-           أخرى...
+           {t("invoices.cancelReasons.other")}
         </option>
       </select>
       {cancelReasonType === "other" && (
         <textarea
           value={cancelReason}
           onChange={(e) => setCancelReason(e.target.value)}
-          placeholder="اكتب سبب الإلغاء..."
+          placeholder={t("invoices.cancelReasons.customPlaceholder")}
           rows={4}
           style={{
             width: "100%",
@@ -136,7 +137,7 @@ export default function CancelModal(props) {
           {t("common.cancel")}
         </button>
       
-        <button
+        <AsyncActionButton
         type="button"
         onClick={confirmAction}
         disabled={
@@ -163,7 +164,7 @@ export default function CancelModal(props) {
         }}
       >
         {t("common.confirm")}
-      </button>
+      </AsyncActionButton>
                   </div>
                 </div>,
               document.body
