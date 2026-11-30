@@ -639,6 +639,7 @@ const exportToExcel = async () => {
 {tab === "loans" && (
   <LoansSection
     employeeLoans={filteredLoans}
+    branches={authorizedBranches}
     formatMoney={formatMoney}
 
     branchEmployees={branchEmployees}
@@ -675,6 +676,7 @@ const exportToExcel = async () => {
 {tab === "bonus" && (
   <BonusesSection
      employeeBonuses={filteredBonuses}
+     branches={authorizedBranches}
     formatMoney={formatMoney}
 
     branchEmployees={branchEmployees}

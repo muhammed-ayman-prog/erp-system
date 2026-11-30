@@ -1,3 +1,5 @@
+import { useMemo } from "react";
+
 import {
   Pencil,
   CalendarDays,
@@ -49,6 +51,7 @@ const getOperationDate = (row, lang) => {
 
 export default function BonusesTable({
   employeeBonuses,
+  branches = [],
   tableSort,
   handleTableSort,
   sortItems,
@@ -62,6 +65,14 @@ export default function BonusesTable({
   const { t, lang } = useTranslate();
   const { user } = useAuth();
   const canEdit = hasPermission(user, PERMISSIONS.EXPENSES_EDIT);
+  const branchNamesById = useMemo(
+    () => new Map(
+      (Array.isArray(branches) ? branches : [])
+        .filter((branch) => branch?.id && typeof branch.name === "string" && branch.name.trim())
+        .map((branch) => [branch.id, branch.name.trim()])
+    ),
+    [branches]
+  );
 
   const sortIcon = (key) => {
     if (tableSort.key !== key) return "";
@@ -119,8 +130,16 @@ export default function BonusesTable({
               </AppBadge>
             );
 
-          case "branch":
-            return row.branchName || row.branchId || "-";
+          case "branch": {
+            const storedBranchName =
+              typeof row.branchName === "string" &&
+              row.branchName.trim() &&
+              row.branchName.trim() !== String(row.branchId || "")
+                ? row.branchName.trim()
+                : "";
+
+            return branchNamesById.get(row.branchId) || storedBranchName || "-";
+          }
 
           case "amount":
             return (

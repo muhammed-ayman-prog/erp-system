@@ -1,3 +1,5 @@
+import { useMemo } from "react";
+
 import {
   Pencil,
   CalendarDays,
@@ -16,6 +18,7 @@ import { hasPermission } from "../../../utils/permissions";
 
 export default function LoansTable({
   employeeLoans,
+  branches = [],
   sortItems,
   tableSort,
   handleTableSort,
@@ -29,6 +32,14 @@ export default function LoansTable({
   const { t } = useTranslate();
   const { user } = useAuth();
   const canEdit = hasPermission(user, PERMISSIONS.EXPENSES_EDIT);
+  const branchNamesById = useMemo(
+    () => new Map(
+      (Array.isArray(branches) ? branches : [])
+        .filter((branch) => branch?.id && typeof branch.name === "string" && branch.name.trim())
+        .map((branch) => [branch.id, branch.name.trim()])
+    ),
+    [branches]
+  );
 
   const sortIcon = (key) => {
     if (tableSort.key !== key) return "";
@@ -86,8 +97,16 @@ export default function LoansTable({
               </AppBadge>
             );
 
-          case "branch":
-            return row.branchName || row.branchId || "-";
+          case "branch": {
+            const storedBranchName =
+              typeof row.branchName === "string" &&
+              row.branchName.trim() &&
+              row.branchName.trim() !== String(row.branchId || "")
+                ? row.branchName.trim()
+                : "";
+
+            return branchNamesById.get(row.branchId) || storedBranchName || "-";
+          }
 
           case "amount":
             return (

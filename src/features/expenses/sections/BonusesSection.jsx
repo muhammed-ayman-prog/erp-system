@@ -12,6 +12,7 @@ export default function BonusSection(props) {
 
       <BonusesTable
         employeeBonuses={props.employeeBonuses}
+        branches={props.branches}
         tableSort={props.tableSort}
         handleTableSort={props.handleTableSort}
         sortItems={props.sortItems}

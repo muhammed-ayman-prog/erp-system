@@ -12,6 +12,7 @@ export default function LoansSection(props) {
 
       <LoansTable
         employeeLoans={props.employeeLoans}
+        branches={props.branches}
         sortItems={props.sortItems}
         tableSort={props.tableSort}
         handleTableSort={props.handleTableSort}
