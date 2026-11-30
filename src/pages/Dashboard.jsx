@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { lazy, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   Activity,
@@ -31,16 +31,6 @@ import {
   Wallet,
   Warehouse,
 } from "lucide-react";
-import {
-  Area,
-  AreaChart,
-  CartesianGrid,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from "recharts";
-
 import { useTranslate } from "../useTranslate";
 import { useAuth } from "../store/useAuth";
 import useExecutiveDashboardData from "../hooks/useExecutiveDashboardData";
@@ -49,11 +39,15 @@ import useIsMobile from "../hooks/useIsMobile";
 import { PERMISSIONS } from "../constants/permissions";
 import { hasPermission } from "../utils/permissions";
 import { buildReportsModel, cairoDateKey, dateInRange, recordDateKey } from "../features/reports/utils/reportAnalytics";
+import { normalizeBusinessDateKey, businessDateKeyToUtcDate } from "../utils/businessDay";
 import AppButton from "../components/ui/AppButton";
 import AppBadge from "../components/ui/AppBadge";
 import AppCard from "../components/ui/AppCard";
 import DashboardSkeleton from "../components/dashboard/skeleton/DashboardSkeleton";
+import DeferredChart from "../components/ui/DeferredChart";
 import "./Dashboard.css";
+
+const DashboardTrendChart = lazy(() => import("../components/charts/DashboardTrendChart"));
 
 function getToday() {
   return cairoDateKey(new Date());
@@ -97,11 +91,12 @@ function asTimestamp(value) {
 
 function formatDate(value, locale) {
   if (!value) return "—";
-  const date = typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value)
-    ? new Date(`${value}T12:00:00Z`)
+  const businessDateKey = normalizeBusinessDateKey(value);
+  const date = businessDateKey
+    ? businessDateKeyToUtcDate(businessDateKey)
     : new Date(asTimestamp(value));
-  if (Number.isNaN(date.getTime())) return String(value);
-  return new Intl.DateTimeFormat(locale, { day: "numeric", month: "short", timeZone: "Africa/Cairo" }).format(date);
+  if (!date || Number.isNaN(date.getTime())) return String(value);
+  return new Intl.DateTimeFormat(locale, { day: "numeric", month: "short", timeZone: businessDateKey ? "UTC" : "Africa/Cairo" }).format(date);
 }
 
 function formatMoney(value, locale, currency) {
@@ -196,17 +191,19 @@ function buildCriticalStock(inventory, products, branches) {
 function buildActivity(model, t) {
   const rows = [];
   const push = (record, type, title, amount, sign = 1) => {
-    const rawDate = type === "return"
-      ? record.refundDate || record.businessDate || record.createdAt || record.date
-      : record.businessDate || record.createdAt || record.date;
-    const millis = asTimestamp(rawDate);
+    // Display the accounting/business date, but keep actual event time for ordering.
+    const businessDate = type === "return"
+      ? record.businessDate || record.refundDate || record.createdAt || record.date
+      : record.businessDate || record.saleDate || record.transferDate || record.createdAt || record.date;
+    const eventTimestamp = record.createdAt || record.refundDate || record.requestedAt || record.date;
+    const millis = asTimestamp(eventTimestamp);
     rows.push({
       id: `${type}:${record.id || rows.length}`,
       type,
       title,
       branch: record.branchName || "—",
       amount: (Number(amount) || 0) * sign,
-      date: rawDate,
+      date: businessDate,
       millis,
     });
   };
@@ -527,21 +524,6 @@ function SectionHeading({ icon: Icon, title, description, action }) {
 
 function EmptyState({ children }) {
   return <div className="aps-exec-empty"><span><BarChart3 size={20} /></span><p>{children}</p></div>;
-}
-
-function TrendTooltip({ active, payload, label, locale, currency, labels }) {
-  if (!active || !payload?.length) return null;
-  return (
-    <div className="aps-exec-chart-tooltip">
-      <strong>{label}</strong>
-      {payload.filter((entry) => Number.isFinite(Number(entry.value))).map((entry) => (
-        <div key={entry.dataKey}>
-          <span><i style={{ background: entry.color }} />{labels[entry.dataKey] || entry.name}</span>
-          <b>{formatMoney(entry.value, locale, currency)}</b>
-        </div>
-      ))}
-    </div>
-  );
 }
 
 function Dashboard() {
@@ -1053,22 +1035,22 @@ function Dashboard() {
             <span><i className="is-returns" />{t("dashboard.executive.returnsLabel")}</span>
           </div>
           {netSalesReliable && currentModel.daily.length ? (
-            <div className="aps-exec-chart">
-              <ResponsiveContainer width="100%" height="100%">
-                <AreaChart data={currentModel.daily} margin={{ top: 10, right: isMobile ? 2 : 10, left: isMobile ? -18 : 0, bottom: 0 }}>
-                  <defs>
-                    <linearGradient id="apsNetSalesGradient" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="var(--aps-primary)" stopOpacity={0.22} /><stop offset="100%" stopColor="var(--aps-primary)" stopOpacity={0.015} /></linearGradient>
-                  </defs>
-                  <CartesianGrid stroke="var(--aps-border-light)" strokeDasharray="3 5" vertical={false} />
-                  <XAxis dataKey="date" tickFormatter={(value) => formatDate(value, locale)} tick={{ fill: "var(--aps-text-muted)", fontSize: 10 }} axisLine={false} tickLine={false} minTickGap={26} />
-                  <YAxis tickFormatter={(value) => new Intl.NumberFormat(locale, { notation: "compact", maximumFractionDigits: 1 }).format(value)} tick={{ fill: "var(--aps-text-muted)", fontSize: 10 }} axisLine={false} tickLine={false} width={isMobile ? 40 : 52} />
-                  <Tooltip content={<TrendTooltip locale={locale} currency={currency} labels={{ netSales: t("dashboard.executive.netSalesLabel"), grossSales: t("dashboard.executive.salesAfterDiscountsLabel"), returns: t("dashboard.executive.returnsLabel") }} />} />
-                  <Area type="monotone" dataKey="netSales" name="netSales" stroke="var(--aps-primary)" strokeWidth={2.7} fill="url(#apsNetSalesGradient)" activeDot={{ r: 4, strokeWidth: 0 }} />
-                  <Area type="monotone" dataKey="grossSales" name="grossSales" stroke="var(--aps-chart-2)" strokeWidth={1.8} fill="none" activeDot={{ r: 3, strokeWidth: 0 }} />
-                  <Area type="monotone" dataKey="returns" name="returns" stroke="var(--aps-danger)" strokeWidth={1.7} fill="none" activeDot={{ r: 3, strokeWidth: 0 }} />
-                </AreaChart>
-              </ResponsiveContainer>
-            </div>
+            <DeferredChart
+              component={DashboardTrendChart}
+              className="aps-exec-chart"
+              data={currentModel.daily}
+              isMobile={isMobile}
+              locale={locale}
+              currency={currency}
+              labels={{
+                netSales: t("dashboard.executive.netSalesLabel"),
+                grossSales: t("dashboard.executive.salesAfterDiscountsLabel"),
+                returns: t("dashboard.executive.returnsLabel"),
+              }}
+              formatDate={formatDate}
+              formatMoney={formatMoney}
+              fallbackLabel={t("common.loading")}
+            />
           ) : <EmptyState>{netSalesReliable ? t("dashboard.executive.noSalesInRange") : t("dashboard.executive.incompleteSalesData")}</EmptyState>}
           <p className="aps-exec-chart-footnote">{t("dashboard.executive.accountingNote")}</p>
         </AppCard>
@@ -1143,7 +1125,7 @@ function Dashboard() {
                 {currentModel.hourlyRows.map((row) => (
                   <div className="aps-exec-hourly-column" key={row.hour} title={`${row.label}: ${formatMoney(row.sales, locale, currency)} · ${formatNumber(row.invoices, locale)} ${t("dashboard.executive.invoicesShort")}`}>
                     <span style={{ height: `${Math.max(3, (Number(row.sales) / hourlyMax) * 100)}%` }} />
-                    {[0, 4, 8, 12, 16, 20].includes(row.hour) && <small>{String(row.hour).padStart(2, "0")}</small>}
+                    {[0, 4, 8, 12, 16, 20].includes(row.hour) && <small>{String(row.clockHour ?? (row.hour + 3) % 24).padStart(2, "0")}</small>}
                   </div>
                 ))}
               </div>

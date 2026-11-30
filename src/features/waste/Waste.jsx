@@ -40,6 +40,7 @@ import AppDrawer from "../../components/ui/AppDrawer";
 import AppFilterBar from "../../components/ui/AppFilterBar";
 import { getBranchesForUser } from "../../constants/branches";
 import { getCustomProductCategories } from "../../utils/productCategories";
+import { getRecordBusinessDate, businessDateKeyToUtcDate } from "../../utils/businessDay";
 export default function Waste() {
   const { t, lang } = useTranslate();
   const navigate = useNavigate();
@@ -167,36 +168,26 @@ useEffect(() => {
       : parsed;
   }, []);
 
-  const formatDate = (createdAt) => {
-    const date = getDateValue(createdAt);
-
+  const formatOperationDate = (operation) => {
+    const businessDate = getRecordBusinessDate(operation, ["createdAt"]);
+    const date = businessDateKeyToUtcDate(businessDate);
     if (!date) return "—";
 
-    return new Intl.DateTimeFormat(
+    const dateLabel = new Intl.DateTimeFormat(
       lang === "ar" ? "ar-EG" : "en-US",
-      {
-        dateStyle: "medium",
-        timeStyle: "short",
-      }
+      { dateStyle: "medium", timeZone: "UTC" }
     ).format(date);
+    const createdAt = getDateValue(operation?.createdAt);
+    const timeLabel = createdAt
+      ? new Intl.DateTimeFormat(lang === "ar" ? "ar-EG" : "en-US", {
+          hour: "2-digit",
+          minute: "2-digit",
+          timeZone: "Africa/Cairo",
+        }).format(createdAt)
+      : "";
+
+    return timeLabel ? `${dateLabel} · ${timeLabel}` : dateLabel;
   };
-  const formatOperationDate = (operation) => {
-  if (operation?.businessDate) {
-    const [year, month, day] =
-      operation.businessDate.split("-").map(Number);
-
-    const date = new Date(year, month - 1, day);
-
-    return new Intl.DateTimeFormat(
-      lang === "ar" ? "ar-EG" : "en-US",
-      {
-        dateStyle: "medium",
-      }
-    ).format(date);
-  }
-
-  return formatDate(operation?.createdAt);
-};
 
   const getOperationKey = useCallback(
     (waste) => waste.wasteOperationId || `legacy-${waste.id}`,
@@ -235,30 +226,12 @@ useEffect(() => {
     });
   }, [wasteList, getOperationKey, getDateValue]);
   const getOperationDateKey = useCallback((operation) => {
-  const storedDate =
-    operation.businessDate ||
-    operation.items?.find((item) => item.businessDate)
-      ?.businessDate;
-
-  if (
-    typeof storedDate === "string" &&
-    /^\d{4}-\d{2}-\d{2}$/.test(storedDate)
-  ) {
-    return storedDate;
-  }
-
-  const date = getDateValue(operation.createdAt);
-
-  if (!date || Number.isNaN(date.getTime())) {
-    return "";
-  }
-
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, "0");
-  const day = String(date.getDate()).padStart(2, "0");
-
-  return `${year}-${month}-${day}`;
-}, [getDateValue]);
+  const firstItemWithDate = operation.items?.find((item) => item.businessDate);
+  return getRecordBusinessDate({
+    ...operation,
+    businessDate: operation.businessDate || firstItemWithDate?.businessDate,
+  }, ["createdAt"]);
+}, []);
 const openOperationDetails = (operation) => {
   setSelectedOperation(operation);
   setIsEditingOperation(false);
@@ -1049,7 +1022,7 @@ useEffect(() => {
                       />
                     </AppFormField>
 
-                   
+
 
                     {/* ======================================
                         WASTE TYPE

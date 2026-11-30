@@ -10,6 +10,12 @@ const {
   getBusinessDatesForMutation,
   assertBusinessDatesOpenInTransaction,
 } = require("./utils/businessDateGuard");
+const {
+  calculateItemDiscountTotal,
+  calculateInvoiceTotal,
+  canApplyInvoiceDiscount,
+  calculateRefundLineBreakdown,
+} = require("./utils/saleDiscounts");
 
 const db = () => admin.firestore();
 const MANAGEMENT_ROLES = ["owner", "supervisor", "branch_manager", "assistant_manager"];
@@ -202,6 +208,7 @@ function cleanSaleCart(cart, employeeId, employeeName, caller) {
       qty,
       unitPrice: asNumber(item.unitPrice || item.price),
       price,
+      unitDiscount: asNumber(item.unitDiscount, 0),
       oilCostPerML: asNumber(item.oilCostPerML),
       oilCost: asNumber(item.oilCost),
       containerCost: asNumber(item.containerCost),
@@ -359,19 +366,25 @@ function buildSaleInventoryRequirements(cart, branchId) {
   return requirements;
 }
 
-function validatePayment(payload, calculatedSubtotal) {
+function validatePayment(payload, calculatedSubtotal, calculatedItemDiscountTotal) {
   const subtotal = asNumber(payload.subtotal, NaN);
-  const discount = asNumber(payload.discount, 0);
+  const invoiceDiscount = asNumber(payload.discount, 0);
   const total = asNumber(payload.total, NaN);
-  if (![subtotal, discount, total].every(Number.isFinite) || subtotal < 0 || discount < 0 || discount > subtotal + 0.01 || total < 0) {
+  const itemDiscountTotal = roundMoney(calculatedItemDiscountTotal);
+  if (![subtotal, invoiceDiscount, total, itemDiscountTotal].every(Number.isFinite) || subtotal < 0 || invoiceDiscount < 0 || itemDiscountTotal < 0 || total < 0) {
     throw new HttpsError("invalid-argument", "Invalid invoice totals");
   }
   if (Math.abs(roundMoney(subtotal) - roundMoney(calculatedSubtotal)) > 0.02) {
     throw new HttpsError("failed-precondition", "Invoice subtotal does not match cart items");
   }
-  const expectedTotal = roundMoney(Math.max(0, subtotal - discount));
+  let expectedTotal;
+  try {
+    expectedTotal = calculateInvoiceTotal(subtotal, itemDiscountTotal, invoiceDiscount);
+  } catch (error) {
+    throw new HttpsError("invalid-argument", error.message || "Invalid invoice discount values");
+  }
   if (Math.abs(roundMoney(total) - expectedTotal) > 0.02) {
-    throw new HttpsError("failed-precondition", "Invoice total does not match discount");
+    throw new HttpsError("failed-precondition", "Invoice total does not match item and invoice discounts");
   }
 
   const payments = Array.isArray(payload.payments) ? payload.payments : [];
@@ -398,16 +411,23 @@ function validatePayment(payload, calculatedSubtotal) {
   if (String(payload.paymentMethod || "") !== expectedMethod) {
     throw new HttpsError("failed-precondition", "Payment method does not match payment details");
   }
-  return { subtotal: roundMoney(subtotal), discount: roundMoney(discount), total: roundMoney(total), payments: cleanedPayments };
+  return {
+    subtotal: roundMoney(subtotal),
+    itemDiscountTotal,
+    invoiceDiscount: roundMoney(invoiceDiscount),
+    discount: roundMoney(itemDiscountTotal + invoiceDiscount),
+    total: roundMoney(total),
+    payments: cleanedPayments,
+  };
 }
 
 /**
- * Invoice discounts are granted to Owner and Branch Manager only.
- * Keep this check on the server: client-side field visibility is not security.
+ * Unlimited invoice-level discounts are restricted to Owner. Per-piece
+ * discounts are validated separately and are capped at EGP 50 per unit.
  */
 function assertDiscountPermission(caller, discount) {
-  if (discount > 0 && !["owner", "branch_manager"].includes(caller?.role)) {
-    throw new HttpsError("permission-denied", "You are not authorized to apply an invoice discount");
+  if (!canApplyInvoiceDiscount(caller?.role, discount)) {
+    throw new HttpsError("permission-denied", "Only the owner can apply an invoice discount");
   }
 }
 
@@ -489,8 +509,14 @@ exports.createSale = onCall(
           ? asNumber(item.pricePerMl) * asNumber(item.selectedMl ?? item.oilQty)
           : asNumber(item.price) * asNumber(item.qty));
       }, 0));
-      const totals = validatePayment(payload, cartSubtotal);
-      assertDiscountPermission(caller, totals.discount);
+      let itemDiscountTotal = 0;
+      try {
+        itemDiscountTotal = calculateItemDiscountTotal(cart);
+      } catch (error) {
+        throw new HttpsError("invalid-argument", error.message || "Invalid per-piece discount");
+      }
+      const totals = validatePayment(payload, cartSubtotal, itemDiscountTotal);
+      assertDiscountPermission(caller, totals.invoiceDiscount);
 
       const isOwnerBackdatedSale = Boolean(payload.saleDate);
       if (isOwnerBackdatedSale && caller.role !== "owner") {
@@ -517,7 +543,21 @@ exports.createSale = onCall(
         : newItems.length === 0 ? "RETURN_RESALE" : "MIXED";
 
       const totalCost = roundMoney(cleanedCart.reduce((sum, item) => sum + asNumber(item.unitCost) * asNumber(item.qty), 0));
-      const totalProfit = roundMoney(cleanedCart.reduce((sum, item) => sum + asNumber(item.profit) * asNumber(item.qty), 0));
+
+      // Per-piece discounts reduce the corresponding item's realized profit.
+      // The owner-only invoice discount is then deducted once from invoice profit.
+      for (const item of cleanedCart) {
+        const itemDiscount = Math.max(0, asNumber(item.unitDiscount));
+        const netUnitPrice = Math.max(0, asNumber(item.price) - itemDiscount);
+        item.profit = roundMoney(asNumber(item.profit) - itemDiscount);
+        item.margin = netUnitPrice > 0
+          ? Number(((item.profit / netUnitPrice) * 100).toFixed(2))
+          : 0;
+      }
+      const totalProfit = roundMoney(
+        cleanedCart.reduce((sum, item) => sum + asNumber(item.profit) * asNumber(item.qty), 0)
+          - totals.invoiceDiscount
+      );
       const overallMargin = totals.total > 0 ? Number(((totalProfit / totals.total) * 100).toFixed(2)) : 0;
       const totalQty = cleanedCart.reduce((sum, item) => sum + (
         String(item.containerType).toLowerCase() === "oil"
@@ -716,8 +756,13 @@ exports.createSale = onCall(
           returnedItemsCount: returnedItems.length,
           newTotal,
           returnedTotal,
-          items: cleanedCart.map(toPublicSaleItem),
+          items: cleanedCart.map((item) => ({
+            ...toPublicSaleItem(item),
+            unitDiscount: roundMoney(asNumber(item.unitDiscount)),
+          })),
           subtotal: totals.subtotal,
+          itemDiscountTotal: totals.itemDiscountTotal,
+          invoiceDiscount: totals.invoiceDiscount,
           discount: totals.discount,
           total: totals.total,
           paymentMethod: payload.paymentMethod,
@@ -767,6 +812,8 @@ exports.createSale = onCall(
           invoiceNumber: txResult.invoiceNumber,
           saleType,
           subtotal: totals.subtotal,
+          itemDiscountTotal: totals.itemDiscountTotal,
+          invoiceDiscount: totals.invoiceDiscount,
           discount: totals.discount,
           total: totals.total,
           paymentMethod: payload.paymentMethod,
@@ -1078,7 +1125,21 @@ function getInvoiceGrossTotal(invoice) {
   }, 0));
 }
 
-function getInvoiceDiscount(invoice, grossTotal) {
+function getInvoiceItemDiscountTotal(invoice, items = invoice?.items) {
+  const stored = invoice?.itemDiscountTotal === undefined ? NaN : Number(invoice.itemDiscountTotal);
+  if (Number.isFinite(stored) && stored >= 0) return roundMoney(stored);
+  return roundMoney((Array.isArray(items) ? items : []).reduce((sum, item) => {
+    const isOil = String(item?.containerType || item?.container || "").toLowerCase().trim() === "oil";
+    const quantity = isOil ? 1 : Math.max(1, asNumber(item?.qty, 1));
+    return sum + Math.max(0, asNumber(item?.unitDiscount)) * quantity;
+  }, 0));
+}
+
+function getInvoiceDiscount(invoice, grossTotal, itemDiscountTotal = 0) {
+  if (invoice?.invoiceDiscount !== undefined && invoice?.invoiceDiscount !== null) {
+    const explicitInvoiceDiscount = Math.max(0, asNumber(invoice.invoiceDiscount));
+    return roundMoney(Math.min(Math.max(0, grossTotal - itemDiscountTotal), explicitInvoiceDiscount));
+  }
   const discountType = String(invoice.discountType || invoice.discount?.type || "").toLowerCase();
   const isPercentage = discountType.includes("percent") || discountType.includes("نسبة");
   const discountObject = invoice.discount && typeof invoice.discount === "object" ? invoice.discount : null;
@@ -1208,11 +1269,12 @@ exports.partialRefund = onCall(
         }
 
         const invoiceGrossTotal = getInvoiceGrossTotal(invoice);
-        const invoiceDiscount = getInvoiceDiscount(invoice, invoiceGrossTotal);
+        const invoiceItemDiscountTotal = getInvoiceItemDiscountTotal(invoice, invoiceItems);
+        const invoiceDiscount = getInvoiceDiscount(invoice, invoiceGrossTotal, invoiceItemDiscountTotal);
         const storedInvoiceTotal = [invoice.total, invoice.finalTotal, invoice.netTotal]
           .map((value) => value === undefined ? NaN : Number(value))
           .find((value) => Number.isFinite(value) && value >= 0);
-        const calculatedNetTotal = Math.max(0, invoiceGrossTotal - invoiceDiscount);
+        const calculatedNetTotal = Math.max(0, invoiceGrossTotal - invoiceItemDiscountTotal - invoiceDiscount);
         const invoiceNetTotal = roundMoney(
           storedInvoiceTotal !== undefined && !(invoiceDiscount > 0 && storedInvoiceTotal >= invoiceGrossTotal)
             ? storedInvoiceTotal
@@ -1230,9 +1292,18 @@ exports.partialRefund = onCall(
           (totalProducts === 0 || asNumber(invoice.refundedQty) + refundedQtyNow >= totalProducts) &&
           (totalMl === 0 || asNumber(invoice.refundedMl) + refundedMlNow >= totalMl);
         const remainingRefundableAmount = Math.max(0, invoiceNetTotal - previousRefundedAmount);
-        const proportionalRefundAmount = invoiceGrossTotal > 0
-          ? grossRefundAmountNow * (invoiceNetTotal / invoiceGrossTotal)
-          : grossRefundAmountNow;
+        const refundBreakdown = calculateRefundLineBreakdown(
+          lines.map((line) => ({
+            ...line,
+            grossAmount: getRefundGrossAmount(line.refundQty, line.originalItem),
+          })),
+          {
+            invoiceSubtotal: invoiceGrossTotal,
+            itemDiscountTotal: invoiceItemDiscountTotal,
+            invoiceDiscount,
+          }
+        );
+        const proportionalRefundAmount = refundBreakdown.proportionalRefundAmount;
         const refundAmountNow = roundMoney(Math.min(
           remainingRefundableAmount,
           fullRefundAfterThisOperation ? remainingRefundableAmount : proportionalRefundAmount
@@ -1264,15 +1335,17 @@ exports.partialRefund = onCall(
         }
         const customerSnap = customerRef ? await transaction.get(customerRef) : null;
 
-        // Allocate net refund proportionally; final line absorbs rounding remainder.
+        // Allocate net refund after both discount layers; the final line absorbs
+        // any rounding remainder so the saved return rows equal the refund total.
         let allocated = 0;
-        const refundLines = lines.map((line, index) => {
-          const grossAmount = getRefundGrossAmount(line.refundQty, line.originalItem);
-          const amount = index === lines.length - 1
+        const refundLines = refundBreakdown.lines.map((line, index) => {
+          const amount = index === refundBreakdown.lines.length - 1
             ? roundMoney(refundAmountNow - allocated)
-            : roundMoney(grossRefundAmountNow > 0 ? refundAmountNow * (grossAmount / grossRefundAmountNow) : 0);
+            : roundMoney(proportionalRefundAmount > 0
+              ? refundAmountNow * (line.amount / proportionalRefundAmount)
+              : 0);
           allocated = roundMoney(allocated + amount);
-          return { ...line, grossAmount, amount };
+          return { ...line, amount };
         });
 
         const now = FieldValue.serverTimestamp();
@@ -1473,6 +1546,8 @@ exports.partialRefund = onCall(
           itemCount: lines.length,
           customerUpdated: Boolean(customerRef && customerSnap?.exists && refundAmountNow > 0),
           allocatedDiscount: roundMoney(grossRefundAmountNow - refundAmountNow),
+          itemDiscountShare: refundBreakdown.itemDiscountShareTotal,
+          invoiceDiscountShare: refundBreakdown.invoiceDiscountShareTotal,
           invoiceDiscount,
           refundedItems: refundLines.map((line) => ({ name: line.originalItem.name || "", qty: line.refundQty })),
         };

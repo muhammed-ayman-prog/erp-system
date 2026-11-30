@@ -6,8 +6,10 @@ export default function CartItemsList({
   increaseQty,
   decreaseQty,
   removeItem,
+  updateItemDiscount,
   productsWithStock,
-  popupActions
+  popupActions,
+  lang
 }) {
 
   return (
@@ -26,8 +28,10 @@ export default function CartItemsList({
     increaseQty={increaseQty}
     decreaseQty={decreaseQty}
     removeItem={removeItem}
+    updateItemDiscount={updateItemDiscount}
     productsWithStock={productsWithStock}
     popupActions={popupActions}
+    lang={lang}
   />
 
 ))}

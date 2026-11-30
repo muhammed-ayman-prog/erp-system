@@ -15,6 +15,7 @@ import {
  const {
   theme,
   t,
+  lang,
   selectedSeller,
   setSelectedSeller,
   selectedBranch,
@@ -31,7 +32,8 @@ import {
   setCart,
   increaseQty,
   decreaseQty,
-  removeItem
+  removeItem,
+  updateItemDiscount
 } = useCartContext();
   
 const {
@@ -78,8 +80,10 @@ const {
             increaseQty={increaseQty}
             decreaseQty={decreaseQty}
             removeItem={removeItem}
+            updateItemDiscount={updateItemDiscount}
             productsWithStock={productsWithStock}
             popupActions={popupActions}
+            lang={lang}
           />
 
           <hr />

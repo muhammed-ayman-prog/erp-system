@@ -14,3 +14,5 @@ export const createLoanService = (payload) => callFunction("createLoan", payload
 export const updateLoanService = (payload) => callFunction("updateLoan", payload);
 export const createBonusService = (payload) => callFunction("createBonus", payload);
 export const updateBonusService = (payload) => callFunction("updateBonus", payload);
+export const createBranchDailyTargetService = (payload) => callFunction("createBranchDailyTarget", payload);
+export const updateBranchDailyTargetService = (payload) => callFunction("updateBranchDailyTarget", payload);

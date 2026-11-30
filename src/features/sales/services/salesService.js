@@ -4,6 +4,7 @@ import {
   serverTimestamp
 } from "firebase/firestore";
 import { db } from "../../../firebaseDb";
+import { getBusinessDateKey } from "../../../utils/businessDay";
 
 export const checkout = async ({
   cart,
@@ -23,6 +24,7 @@ export const checkout = async ({
     customerName,
     customerPhone,
     branchId,
+    businessDate: getBusinessDateKey(),
     createdAt: serverTimestamp()
   });
 

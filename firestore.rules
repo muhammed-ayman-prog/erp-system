@@ -430,6 +430,12 @@ match /stock/{docId} {
   allow create, update, delete: if false;
 }
 
+  match /branchDailyTargets/{targetId} {
+  allow read: if isLoggedIn() && canReadDailyClosing(resource.data.branchId);
+  // All writes go through callable Cloud Functions (Admin SDK).
+  allow create, update, delete: if false;
+}
+
   // =====================================
   // LOANS
   // =====================================

@@ -4,6 +4,7 @@ import AppCard from "../../../components/ui/AppCard";
 import AppInput from "../../../components/ui/AppInput";
 import AppSelect from "../../../components/ui/AppSelect";
 import { useTranslate } from "../../../useTranslate";
+import { getTodayBusinessDate } from "../../../utils/businessDay";
 
 export default function ExpenseForm({
   amount,
@@ -22,10 +23,7 @@ export default function ExpenseForm({
 }) {
   const { t } = useTranslate();
 
-  const today = new Date();
-  const todayDate = `${today.getFullYear()}-${String(
-    today.getMonth() + 1
-  ).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
+  const todayDate = getTodayBusinessDate();
 
   return (
     <AppCard

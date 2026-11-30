@@ -13,6 +13,7 @@ export default function InvoiceHeader(props) {
   const {
     selectedInvoice,
     formatDateTime,
+    formatDate,
     isMobile,
     t,
     setDropdownOpen,
@@ -171,8 +172,9 @@ export default function InvoiceHeader(props) {
           {infoCard(
             <CalendarDays size={18} />,
             t("invoices.saleDate"),
-            formatDateTime(
-              selectedInvoice.saleDate ||
+            formatDate(
+              selectedInvoice.businessDate ||
+                selectedInvoice.saleDate ||
                 selectedInvoice.createdAt
             )
           )}

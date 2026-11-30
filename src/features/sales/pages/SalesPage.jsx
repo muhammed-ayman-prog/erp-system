@@ -168,10 +168,13 @@ const {
   setCart,
   addToCart,
   updateCartItem,
+  updateItemDiscount,
   removeItem,
   increaseQty,
   decreaseQty,
   subtotal,
+  itemDiscountTotal,
+  discount: effectiveInvoiceDiscount,
   total,
   getPrice,
   handleCheckout,
@@ -182,7 +185,8 @@ const {
   {
     setToastText,
     setShowToast
-  }
+  },
+  user
 );
   
   
@@ -286,7 +290,7 @@ const {
   customerData,
 
   getCustomerTier
-} = useCustomerLookup();
+} = useCustomerLookup(selectedBranch);
  
 
 const {
@@ -326,7 +330,8 @@ const customerState = useMemo(() => ({
 ]);
 const checkoutState = useMemo(() => ({
   subtotal,
-  discount,
+  itemDiscountTotal,
+  discount: effectiveInvoiceDiscount,
   setDiscount,
   total,
 
@@ -343,7 +348,8 @@ const checkoutState = useMemo(() => ({
   loadingCheckout
 }), [
   subtotal,
-  discount,
+  itemDiscountTotal,
+  effectiveInvoiceDiscount,
   setDiscount,
   total,
   paymentMethod,
@@ -470,6 +476,7 @@ const salesContextValue = useMemo(() => ({
 
   addToCart,
   updateCartItem,
+  updateItemDiscount,
 
   getPrice,
   setToastText,
@@ -491,6 +498,7 @@ const salesContextValue = useMemo(() => ({
  inventoryMap,
  addToCart,
  updateCartItem,
+ updateItemDiscount,
  getPrice,
  saleDate,
  setToastText,
@@ -504,7 +512,9 @@ const cartContextValue = useMemo(() => ({
   cartCount,
 
   subtotal,
+  itemDiscountTotal,
   total,
+  updateItemDiscount,
 
   increaseQty,
   decreaseQty,
@@ -514,7 +524,9 @@ const cartContextValue = useMemo(() => ({
   setCart,
   cartCount,
   subtotal,
+  itemDiscountTotal,
   total,
+  updateItemDiscount,
   increaseQty,
   decreaseQty,
   removeItem

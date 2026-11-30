@@ -5,6 +5,7 @@ import { useTranslate } from "../../../../useTranslate";
 
 import UndoButton from "./UndoButton";
 import usePurchaseStockDetails from "../hooks/usePurchaseStockDetails";
+import { getRecordBusinessDate, businessDateKeyToUtcDate } from "../../../../utils/businessDay";
 
 const quantityIsAvailable = (value) =>
   value !== null &&
@@ -215,11 +216,19 @@ export default function PurchaseDetails({
           const quantity = Number(movement.quantity);
           const createdAt = movement.createdAt?.toDate?.() ||
             (movement.createdAt?.seconds ? new Date(movement.createdAt.seconds * 1000) : null);
+          const movementBusinessDate = getRecordBusinessDate(movement, ["createdAt"]);
+          const movementDate = businessDateKeyToUtcDate(movementBusinessDate);
+          const movementDateLabel = movementDate
+            ? movementDate.toLocaleDateString(lang === "ar" ? "ar-EG" : "en-US", { timeZone: "UTC" })
+            : t("purchaseMovement.unavailable");
+          const movementTimeLabel = createdAt
+            ? createdAt.toLocaleTimeString(lang === "ar" ? "ar-EG" : "en-US", { timeZone: "Africa/Cairo", hour: "2-digit", minute: "2-digit" })
+            : "";
           return (
             <div key={movement.id} style={{ border: `1px solid ${theme.colors.border}`, borderRadius: 10, padding: 12 }}>
               <div>{productsMap[movement.productId]?.name || movement.productName || movement.productId || t("purchaseMovement.unavailable")}</div>
               <div>{t(isUndo ? "purchaseMovement.undoMovement" : "purchaseMovement.purchaseMovement")} · {movement.branchName || movement.branchId || t("purchaseMovement.unavailable")}</div>
-              <div>{t("common.date")}: {createdAt ? createdAt.toLocaleString(lang === "ar" ? "ar-EG" : "en-US") : t("purchaseMovement.unavailable")}</div>
+              <div>{t("common.date")}: {movementDateLabel}{movementTimeLabel ? ` · ${movementTimeLabel}` : ""}</div>
               <div>{t("common.quantity")}: {quantityIsAvailable(movement.quantity) ? `${isUndo ? "−" : "+"}${Math.abs(quantity)}` : t("purchaseMovement.unavailable")}</div>
               <div>{t("purchaseMovement.beforeQuantity")}: {before} · {t("purchaseMovement.afterQuantity")}: {after}</div>
               <div>{t("common.user")}: {movement.userName || movement.userId || t("purchaseMovement.unavailable")}</div>

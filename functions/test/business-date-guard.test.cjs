@@ -18,6 +18,13 @@ test("legacy invoices use the Cairo 3 AM business-day boundary", () => {
   assert.equal(getRecordBusinessDate({ createdAt: new Date("2026-01-05T01:00:00.000Z") }), "2026-1-5");
 });
 
+test("legacy backdated invoices use saleDate before createdAt", () => {
+  assert.equal(getRecordBusinessDate({
+    saleDate: new Date("2026-01-05T12:00:00.000Z"),
+    createdAt: new Date("2026-01-07T12:00:00.000Z"),
+  }), "2026-1-5");
+});
+
 test("transaction guard rejects closed dates and permits explicitly reopened dates", async () => {
   const firestore = {
     collection(name) {

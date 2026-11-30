@@ -2,6 +2,7 @@ const { onCall, HttpsError } = require("firebase-functions/v2/https");
 const admin = require("firebase-admin");
 const { FieldValue } = require("firebase-admin/firestore");
 const { requireActiveCaller, assertBranchAccess } = require("./utils/authorization");
+const { sanitizeAuditValue } = require("./utils/auditSanitizer");
 
 const ALLOWED_AUDIT_ACTIONS = {
   Pricing: {
@@ -24,39 +25,6 @@ const ALLOWED_AUDIT_ACTIONS = {
     RESTORE_PRODUCT: ["owner"],
   },
 };
-
-const PRIVATE_FIELDS = new Set([
-  "password", "token", "accesstoken", "refreshtoken", "apikey",
-  "serviceaccountkey", "privatekey", "cost", "costprice", "unitcost",
-  "totalcost", "oilcost", "oilcostperml", "containercost", "overheadcost",
-  "profit", "totalprofit", "margin", "overallmargin",
-]);
-
-function isPrivateFieldName(key) {
-  const normalized = String(key || "").replace(/[^a-z0-9]/gi, "").toLowerCase();
-  return PRIVATE_FIELDS.has(normalized) ||
-    /(cost|profit|margin)/i.test(normalized) ||
-    /(password|token|secret|privatekey|apikey)/i.test(normalized);
-}
-
-function sanitizeAuditValue(value, depth = 0) {
-  if (value === null || value === undefined) return null;
-  if (depth > 5) return "[truncated]";
-  if (typeof value === "string") return value.slice(0, 2000);
-  if (typeof value === "number") return Number.isFinite(value) ? value : null;
-  if (typeof value === "boolean") return value;
-  if (value instanceof Date) return value.toISOString();
-  if (Array.isArray(value)) return value.slice(0, 50).map((entry) => sanitizeAuditValue(entry, depth + 1));
-  if (typeof value === "object") {
-    const output = {};
-    for (const [key, entry] of Object.entries(value).slice(0, 50)) {
-      if (isPrivateFieldName(key)) continue;
-      output[key.slice(0, 100)] = sanitizeAuditValue(entry, depth + 1);
-    }
-    return output;
-  }
-  return String(value).slice(0, 2000);
-}
 
 function safeString(value, label, max = 200) {
   if (value == null || value === "") return "";
@@ -99,7 +67,7 @@ exports.createClientAuditLog = onCall(async (request) => {
   const details = sanitizeAuditValue(request.data?.details || {});
   const metadata = sanitizeAuditValue(request.data?.metadata || {});
 
-  await admin.firestore().collection("logs").add({
+  const safeLog = sanitizeAuditValue({
     action,
     module: moduleName,
     entityType,
@@ -115,10 +83,14 @@ exports.createClientAuditLog = onCall(async (request) => {
     after,
     details,
     metadata,
-    createdAt: FieldValue.serverTimestamp(),
     version: 1,
     source: "client-reported-unverified",
     verification: "NOT_VERIFIED_BY_BUSINESS_OPERATION",
+  });
+
+  await admin.firestore().collection("logs").add({
+    ...safeLog,
+    createdAt: FieldValue.serverTimestamp(),
   });
 
   return { success: true };

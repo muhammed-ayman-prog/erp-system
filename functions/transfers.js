@@ -3,29 +3,18 @@ const admin = require("firebase-admin");
 const { FieldValue } = require("firebase-admin/firestore");
 const { withLog } = require("./utils/withLog");
 const { getCurrentUser } = require("./utils/getCurrentUser");
+const { getBusinessDateKey } = require("./utils/businessDate");
 
 const db = () => admin.firestore();
 const serverTimestamp = () => FieldValue.serverTimestamp();
 
 function getCairoDateKey(date = new Date()) {
-  const parts = new Intl.DateTimeFormat("en-US", {
-    timeZone: "Africa/Cairo",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).formatToParts(date);
-  const values = Object.fromEntries(parts.map(({ type, value }) => [type, value]));
-  return `${values.year}-${values.month}-${values.day}`;
+  return getBusinessDateKey(date);
 }
 
 function getCairoDateKeyFromValue(value) {
   if (!value) return "";
-  const date = typeof value?.toDate === "function"
-    ? value.toDate()
-    : value instanceof Date
-      ? value
-      : null;
-  return date && !Number.isNaN(date.getTime()) ? getCairoDateKey(date) : "";
+  return getBusinessDateKey(value);
 }
 
 function validateTransferDate(value) {
@@ -97,7 +86,7 @@ function validateTransferInput(data = {}) {
   const legacyDate = getCairoDateKeyFromValue(data.createdAt || data.requestedAt);
   const transferDate = validateTransferDate(data.transferDate || legacyDate || getCairoDateKey());
 
-  return { fromBranch, toBranch, productId, qty, transferDate };
+  return { fromBranch, toBranch, productId, qty, transferDate, businessDate: transferDate };
 }
 
 function assertCanRequestFromBranch(user, branchId) {
@@ -189,6 +178,7 @@ function writeTransfer(transaction, input, context, actor, transferRef = db().co
     productId: input.productId,
     qty: input.qty,
     transferDate: input.transferDate,
+    businessDate: input.transferDate,
     user: actor.name || "unknown",
     userId: actor.uid,
     userRole: actor.role,

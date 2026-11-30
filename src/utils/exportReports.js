@@ -1,4 +1,5 @@
 import { theme } from "../theme";
+import { getBusinessDateKey } from "./businessDay";
 
 function safeSheetName(name, index) {
   const cleaned = String(name || `Sheet${index + 1}`)
@@ -245,7 +246,7 @@ export async function exportReportBundleToPDF(bundle, fileName = "APS_Report") {
 export const exportToPDF = (data, title = "Report", options = {}) => {
   return exportReportBundleToPDF({
     title,
-    period: new Date().toLocaleDateString(),
+    period: getBusinessDateKey(),
     sections: [{ title, data }],
     logo: options.logo,
     isArabic: false,

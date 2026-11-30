@@ -831,7 +831,7 @@ export const translations = {
         loansSubtitle: "Manage employee loans",
 
         bonus: "Bonuses",
-        bonusSubtitle: "Manage employee bonuses",
+        bonusSubtitle: "Manage employee bonuses and branch daily targets",
       },
 
       filters: {
@@ -843,6 +843,12 @@ export const translations = {
       addExpense: "Add Expense",
       addLoan: "Add Loan",
       addBonus: "Add Bonus",
+      branchDailyTarget: "Branch Daily Target",
+      branchDailyTargetDescription: "Record the branch target amount without assigning it to an employee.",
+      addBranchDailyTarget: "Add Branch Daily Target",
+      editBranchDailyTarget: "Edit Branch Daily Target",
+      noBranchDailyTargets: "No branch daily targets recorded for this period.",
+      operationDate: "Operation Date",
 
       editExpense: "Edit Expense",
       editLoan: "Edit Loan",
@@ -1437,6 +1443,7 @@ export const translations = {
       loansOnly: "Loans",
 
       bonuses: "Bonuses",
+      branchDailyTargets: "Branch Daily Targets",
       bonusesOnly: "Bonuses",
 
       expectedCash: "Expected Cash",
@@ -2433,7 +2440,7 @@ export const translations = {
         loansSubtitle: "إدارة سلف الموظفين",
 
         bonus: "الحوافز",
-        bonusSubtitle: "إدارة حوافز الموظفين",
+        bonusSubtitle: "إدارة حوافز الموظفين والتارجت اليومي للفرع",
       },
 
       filters: {
@@ -2445,6 +2452,12 @@ export const translations = {
       addExpense: "إضافة مصروف",
       addLoan: "إضافة سلفة",
       addBonus: "إضافة حافز",
+      branchDailyTarget: "تارجت يومي للفرع",
+      branchDailyTargetDescription: "تسجيل مبلغ التارجت على الفرع دون ربطه بموظف معين.",
+      addBranchDailyTarget: "إضافة تارجت يومي",
+      editBranchDailyTarget: "تعديل التارجت اليومي",
+      noBranchDailyTargets: "لا توجد أهداف يومية مسجلة لهذا الفرع في الفترة المحددة.",
+      operationDate: "تاريخ العملية",
 
       editExpense: "تعديل مصروف",
       editLoan: "تعديل سلفة",
@@ -3013,6 +3026,7 @@ export const translations = {
       loansOnly: "سلف",
 
       bonuses: "الحوافز",
+      branchDailyTargets: "التارجت اليومي للفرع",
       bonusesOnly: "حوافز",
 
       expectedCash: "النقدية المتوقعة",

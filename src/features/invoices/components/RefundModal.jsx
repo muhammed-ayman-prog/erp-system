@@ -33,7 +33,25 @@ function getInvoiceGrossTotal(invoice) {
   );
 }
 
-function getInvoiceDiscount(invoice, grossTotal) {
+function getInvoiceItemDiscountTotal(invoice) {
+  const stored = invoice?.itemDiscountTotal === undefined ? NaN : Number(invoice.itemDiscountTotal);
+  if (Number.isFinite(stored) && stored >= 0) return roundMoney(stored);
+
+  return roundMoney((invoice?.items || []).reduce((sum, item) => {
+    const isOil = (item?.containerType || item?.container || "").toLowerCase() === "oil";
+    const quantity = isOil ? 1 : Math.max(1, toNumber(item?.qty) || 1);
+    return sum + Math.max(0, toNumber(item?.unitDiscount)) * quantity;
+  }, 0));
+}
+
+function getInvoiceDiscount(invoice, grossTotal, itemDiscountTotal = 0) {
+  if (invoice?.invoiceDiscount !== undefined && invoice?.invoiceDiscount !== null) {
+    return roundMoney(Math.min(
+      Math.max(0, grossTotal - itemDiscountTotal),
+      Math.max(0, toNumber(invoice.invoiceDiscount))
+    ));
+  }
+
   const discountType = String(
     invoice?.discountType || invoice?.discount?.type || ""
   ).toLowerCase();
@@ -123,12 +141,13 @@ function calculateRefundPreview(invoice, refundMap, getKey, isFullyRefunded) {
   }
 
   const invoiceGrossTotal = getInvoiceGrossTotal(invoice);
-  const invoiceDiscount = getInvoiceDiscount(invoice, invoiceGrossTotal);
+  const itemDiscountTotal = getInvoiceItemDiscountTotal(invoice);
+  const invoiceDiscount = getInvoiceDiscount(invoice, invoiceGrossTotal, itemDiscountTotal);
   const storedInvoiceTotal = [invoice.total, invoice.finalTotal, invoice.netTotal]
     .map((value) => (value === undefined ? NaN : Number(value)))
     .find((value) => Number.isFinite(value) && value >= 0);
 
-  const calculatedNetTotal = Math.max(0, invoiceGrossTotal - invoiceDiscount);
+  const calculatedNetTotal = Math.max(0, invoiceGrossTotal - itemDiscountTotal - invoiceDiscount);
   const invoiceNetTotal = roundMoney(
     storedInvoiceTotal !== undefined &&
       !(invoiceDiscount > 0 && storedInvoiceTotal >= invoiceGrossTotal)
@@ -185,10 +204,25 @@ function calculateRefundPreview(invoice, refundMap, getKey, isFullyRefunded) {
     0,
     invoiceNetTotal - previousRefundedAmount
   );
-  const proportionalRefundAmount =
-    invoiceGrossTotal > 0
-      ? grossAmount * (invoiceNetTotal / invoiceGrossTotal)
-      : grossAmount;
+  const selectedLinesAfterItemDiscount = selectedLines.map((item) => {
+    const isOil = (item.containerType || "").toLowerCase() === "oil";
+    const originalMl = toNumber(item.selectedMl ?? toNumber(item.oilQty) * toNumber(item.qty));
+    const lineItemDiscount = isOil
+      ? (originalMl > 0 ? toNumber(item.unitDiscount) * Math.min(1, item.refundQty / originalMl) : 0)
+      : toNumber(item.unitDiscount) * item.refundQty;
+    const lineGross = getRefundGrossAmount(item);
+    return Math.max(0, roundMoney(lineGross - Math.min(lineGross, lineItemDiscount)));
+  });
+  const selectedNetBeforeInvoiceDiscount = roundMoney(
+    selectedLinesAfterItemDiscount.reduce((sum, value) => sum + value, 0)
+  );
+  const invoiceNetBeforeInvoiceDiscount = Math.max(0, invoiceGrossTotal - itemDiscountTotal);
+  const invoiceDiscountShare = invoiceNetBeforeInvoiceDiscount > 0
+    ? invoiceDiscount * (selectedNetBeforeInvoiceDiscount / invoiceNetBeforeInvoiceDiscount)
+    : 0;
+  const proportionalRefundAmount = roundMoney(
+    Math.max(0, selectedNetBeforeInvoiceDiscount - invoiceDiscountShare)
+  );
   const refundAmount = roundMoney(
     Math.min(
       remainingRefundableAmount,

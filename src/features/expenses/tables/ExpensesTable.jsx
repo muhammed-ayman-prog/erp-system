@@ -13,37 +13,19 @@ import { useTranslate } from "../../../useTranslate";
 import { useAuth } from "../../../store/useAuth";
 import { PERMISSIONS } from "../../../constants/permissions";
 import { hasPermission } from "../../../utils/permissions";
+import { getRecordBusinessDate, businessDateKeyToUtcDate } from "../../../utils/businessDay";
 
 const getOperationDate = (row, lang) => {
   const locale = lang === "ar" ? "ar-EG" : "en-GB";
-
-  if (
-    typeof row.businessDate === "string" &&
-    /^\d{4}-\d{2}-\d{2}$/.test(row.businessDate)
-  ) {
-    const [year, month, day] = row.businessDate.split("-").map(Number);
-
-    const date = new Date(year, month - 1, day);
-
-    return date.toLocaleDateString(locale, {
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-    });
-  }
-
-  const value = row.createdAt;
-
-  const date = value?.toDate
-    ? value.toDate()
-    : value?.seconds
-      ? new Date(value.seconds * 1000)
-      : value
-        ? new Date(value)
-        : null;
-
-  return date && !Number.isNaN(date.getTime())
-    ? date.toLocaleString(locale)
+  const businessDate = getRecordBusinessDate(row, ["createdAt"]);
+  const date = businessDateKeyToUtcDate(businessDate);
+  return date
+    ? date.toLocaleDateString(locale, {
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+        timeZone: "UTC",
+      })
     : "-";
 };
 

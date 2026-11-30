@@ -27,6 +27,7 @@ import {
   Receipt,
   Gift,
   Landmark,
+  Target,
   AlertCircle
 } from "lucide-react";
 
@@ -47,6 +48,7 @@ import { ArrowRight } from "lucide-react";
 import { getEffectiveBranchId, ALL_ASSIGNED_BRANCHES } from "../utils/branchAccess";
 import { getBranchNames } from "../constants/branches";
 import { isInvoiceCancellationRecord, isCancelledInvoice } from "../utils/invoiceCancellation";
+import { getBusinessDateKey, normalizeBusinessDateKey, businessDateKeyToUtcDate } from "../utils/businessDay";
 // ======================================================
 // HELPERS
 // ======================================================
@@ -59,50 +61,10 @@ const formatMoney = (num) => {
 
 };
 
-const BUSINESS_DAY_CUTOFF = 3;
+const getBusinessDate = (date = new Date()) => getBusinessDateKey(date);
 
-const getBusinessDate = (
-  date = new Date()
-) => {
-  const parts = new Intl.DateTimeFormat("en-US", {
-    timeZone: "Africa/Cairo",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    hourCycle: "h23",
-  }).formatToParts(new Date(date));
-
-  const values = Object.fromEntries(
-    parts.map(({ type, value }) => [type, value])
-  );
-
-  const d = new Date(Date.UTC(
-    Number(values.year),
-    Number(values.month) - 1,
-    Number(values.day)
-  ));
-
-  if (Number(values.hour) < BUSINESS_DAY_CUTOFF) {
-    d.setUTCDate(d.getUTCDate() - 1);
-  }
-
-  return new Date(
-    d.getUTCFullYear(),
-    d.getUTCMonth(),
-    d.getUTCDate()
-  );
-};
-
-const toInputDate = (date = new Date()) => {
-  const d = new Date(date);
-
-  const year = d.getFullYear();
-  const month = String(d.getMonth() + 1).padStart(2, "0");
-  const day = String(d.getDate()).padStart(2, "0");
-
-  return `${year}-${month}-${day}`;
-};
+const toInputDate = (value = new Date()) =>
+  normalizeBusinessDateKey(value) || getBusinessDateKey(value);
 
 const toStoredBusinessDateKey = (inputDate) => {
   if (!inputDate) return "";
@@ -123,6 +85,10 @@ const getTimestampDate = (value) => {
     return new Date(value.seconds * 1000);
   }
 
+  // A date-only legacy saleDate is a selected business-date key, not UTC midnight.
+  const dateKey = normalizeBusinessDateKey(value);
+  if (dateKey) return businessDateKeyToUtcDate(dateKey);
+
   const date = value instanceof Date
     ? value
     : new Date(value);
@@ -137,7 +103,7 @@ const isSelectedBusinessDay = (value, selectedDate) => {
 
   const businessDate = getBusinessDate(date);
 
-  return toInputDate(businessDate) === selectedDate;
+  return businessDate === selectedDate;
 };
 // مطابقة تاريخ العملية مع دعم السجلات القديمة
 const matchesSelectedBusinessDate = (record, selectedDate) => {
@@ -148,7 +114,7 @@ const matchesSelectedBusinessDate = (record, selectedDate) => {
     typeof record.businessDate === "string" &&
     record.businessDate.trim()
   ) {
-    return record.businessDate === selectedDate;
+    return normalizeBusinessDateKey(record.businessDate) === normalizeBusinessDateKey(selectedDate);
   }
 
   // السجلات القديمة تعتمد على createdAt
@@ -165,7 +131,7 @@ const isSaleOnSelectedDate = (sale, selectedDate) => {
     typeof sale.businessDate === "string" &&
     sale.businessDate.trim()
   ) {
-    return sale.businessDate === selectedDate;
+    return normalizeBusinessDateKey(sale.businessDate) === normalizeBusinessDateKey(selectedDate);
   }
 
   // توافق مع الفواتير القديمة
@@ -213,7 +179,8 @@ const formatDate = (
     {
       year: "numeric",
       month: "2-digit",
-      day: "2-digit"
+      day: "2-digit",
+      timeZone: "Africa/Cairo"
     }
 
   ) +
@@ -228,7 +195,8 @@ const formatDate = (
 
     {
       hour: "2-digit",
-      minute: "2-digit"
+      minute: "2-digit",
+      timeZone: "Africa/Cairo"
     }
 
   );
@@ -304,6 +272,13 @@ const isMobile =
   const [bonuses, setBonuses] =
     useState([]);
 
+  const [branchDailyTargets, setBranchDailyTargets] =
+    useState([]);
+  const [branchDailyTargetsLoading, setBranchDailyTargetsLoading] =
+    useState(true);
+  const [branchDailyTargetsError, setBranchDailyTargetsError] =
+    useState(null);
+
   const [actualCash, setActualCash] =
   useState("");
   const [actualVisa, setActualVisa] = useState("");
@@ -334,6 +309,9 @@ const [reopening, setReopening] = useState(false);
     setExpenses([]);
     setLoans([]);
     setBonuses([]);
+    setBranchDailyTargets([]);
+    setBranchDailyTargetsLoading(true);
+    setBranchDailyTargetsError(null);
     setAlreadyClosed(false);
     setWasReopened(false);
     setClosingStatusLoaded(false);
@@ -722,6 +700,48 @@ useEffect(() => {
     user?.uid
   ]);
 
+  // ======================================================
+  // BRANCH DAILY TARGETS (separate from employee bonuses)
+  // ======================================================
+  useEffect(() => {
+    setBranchDailyTargets([]);
+    setBranchDailyTargetsError(null);
+
+    if (!branchToUse || branchToUse === ALL_ASSIGNED_BRANCHES) {
+      setBranchDailyTargetsLoading(false);
+      return undefined;
+    }
+
+    setBranchDailyTargetsLoading(true);
+    const targetQuery = isOwner && branchToUse === "all"
+      ? query(
+          collection(db, "branchDailyTargets"),
+          orderBy("createdAt", "desc")
+        )
+      : query(
+          collection(db, "branchDailyTargets"),
+          where("branchId", "==", branchToUse),
+          orderBy("createdAt", "desc")
+        );
+
+    const unsubscribe = onSnapshot(targetQuery, (snapshot) => {
+      setBranchDailyTargets(
+        snapshot.docs.map((document) => ({
+          id: document.id,
+          ...document.data(),
+        }))
+      );
+      setBranchDailyTargetsLoading(false);
+    }, (error) => {
+      console.error("Daily closing branch targets snapshot error:", error);
+      setBranchDailyTargets([]);
+      setBranchDailyTargetsError(error);
+      setBranchDailyTargetsLoading(false);
+    });
+
+    return () => unsubscribe();
+  }, [branchToUse, isOwner, user?.uid]);
+
 // A same-business-day invoice cancellation reverses both legs on the
 // same date. Exclude the cancelled invoice from sales and its cancellation
 // ledger rows from merchandise refunds so the daily net is zero.
@@ -789,13 +809,18 @@ const todayBonuses = useMemo(() => {
   );
 }, [bonuses, selectedBusinessDate]);
 
- 
+const todayBranchDailyTargets = useMemo(() => {
+  return branchDailyTargets.filter((item) =>
+    matchesSelectedBusinessDate(item, selectedBusinessDate)
+  );
+}, [branchDailyTargets, selectedBusinessDate]);
+
 
   // ======================================================
   // ANALYTICS
   // ======================================================
 
-  
+
 const analytics = useMemo(() => {
   let totalSales = 0;
 
@@ -944,6 +969,11 @@ const analytics = useMemo(() => {
     0
   );
 
+  const totalBranchDailyTargets = todayBranchDailyTargets.reduce(
+    (acc, item) => acc + Number(item.amount || 0),
+    0
+  );
+
   // =================================
   // EXPECTED BALANCES
   // =================================
@@ -954,7 +984,8 @@ const analytics = useMemo(() => {
     cancellationRefundCash -
     totalExpenses -
     totalLoans -
-    totalBonuses;
+    totalBonuses -
+    totalBranchDailyTargets;
 
   const expectedVisa =
     visaSales - refundVisa - cancellationRefundVisa;
@@ -982,6 +1013,7 @@ const analytics = useMemo(() => {
     totalExpenses,
     totalLoans,
     totalBonuses,
+    totalBranchDailyTargets,
 
     invoices,
 
@@ -996,7 +1028,8 @@ const analytics = useMemo(() => {
   todayCancellationRefunds,
   todayExpenses,
   todayLoans,
-  todayBonuses
+  todayBonuses,
+  todayBranchDailyTargets
 ]);
 
 const cashDifference =
@@ -1113,6 +1146,15 @@ const handleReopenClosing = async () => {
 };
 
 const handleSaveClosing = async () => {
+  if (branchDailyTargetsLoading || branchDailyTargetsError) {
+    toast.error(
+      lang === "ar"
+        ? "تعذر تحميل تارجت الفرع اليومي. لا يمكن حفظ التقفيل قبل تحميله بنجاح."
+        : "Branch daily targets could not be loaded. Daily closing is blocked until the data is available."
+    );
+    return;
+  }
+
   if (!selectedBusinessDate) {
   toast.error(
     lang === "ar"
@@ -1150,7 +1192,7 @@ if (
     );
     return;
   }
-  
+
 
   if (alreadyClosed) {
 
@@ -1196,6 +1238,7 @@ if (
         expenses: analytics.totalExpenses,
         loans: analytics.totalLoans,
         bonuses: analytics.totalBonuses,
+        branchDailyTargets: analytics.totalBranchDailyTargets,
         invoices: analytics.invoices,
         notes: closingNotes,
       });
@@ -1206,7 +1249,7 @@ if (
     : "Daily closing saved successfully"
 );
 
-      
+
 
     }
 
@@ -1229,7 +1272,7 @@ if (
     }
 
   };
-  if (loading) {
+  if (loading || branchDailyTargetsLoading) {
 
     return (
 
@@ -1293,11 +1336,19 @@ if (
         </div>
       )}
 
+      {branchDailyTargetsError && (
+        <div role="alert" style={{ marginBottom: 16, padding: 14, borderRadius: 10, background: "var(--aps-danger-soft)", color: "var(--aps-danger)" }}>
+          {lang === "ar"
+            ? "تعذر تحميل التارجت اليومي للفرع. راجع الاتصال والصلاحيات قبل حفظ التقفيل."
+            : "Could not load branch daily targets. Check connectivity and permissions before saving the closing."}
+        </div>
+      )}
+
       {/* ====================================================== */}
       {/* HEADER */}
       {/* ====================================================== */}
 
-     
+
 <div
   style={{
     display: "grid",
@@ -1565,6 +1616,13 @@ if (
         />
 
         <StatCard
+          title={t("dailyClosing.branchDailyTargets")}
+          value={analytics.totalBranchDailyTargets}
+          icon={<Target size={22} />}
+          color="var(--aps-brand-600)"
+        />
+
+        <StatCard
           title={t("dailyClosing.expectedCash")}
           value={
             analytics.expectedCash
@@ -1690,12 +1748,17 @@ if (
               }
             />
 
+            <ReconRow
+              title={t("dailyClosing.branchDailyTargets")}
+              value={analytics.totalBranchDailyTargets}
+            />
+
           </div>
 
         </div>
 
       </div>
-    
+
 {/* ====================================================== */}
 {/* DAILY CLOSING - PROFESSIONAL SECTION */}
 {/* ====================================================== */}
@@ -2191,6 +2254,8 @@ if (
           onClick={handleSaveClosing}
           disabled={
             saving ||
+            branchDailyTargetsLoading ||
+            !!branchDailyTargetsError ||
             !closingStatusLoaded ||
             alreadyClosed ||
             branchToUse === "all" ||
@@ -2203,6 +2268,8 @@ if (
             borderRadius: 13,
             background:
               saving ||
+              branchDailyTargetsLoading ||
+              !!branchDailyTargetsError ||
               !closingStatusLoaded ||
               alreadyClosed ||
               branchToUse === "all" ||
@@ -2214,6 +2281,8 @@ if (
             fontWeight: 800,
             cursor:
               saving ||
+              branchDailyTargetsLoading ||
+              !!branchDailyTargetsError ||
               !closingStatusLoaded ||
               alreadyClosed ||
               branchToUse === "all" ||
@@ -2343,7 +2412,7 @@ if (
           </span>
         </div>
 
-        
+
 <div
   style={{
     display: "grid",
@@ -2433,7 +2502,7 @@ if (
           </span>
         </div>
 
-        
+
 <div
   style={{
     display: "grid",
@@ -2521,7 +2590,7 @@ if (
           </span>
         </div>
 
-        
+
 <div
   style={{
     display: "grid",

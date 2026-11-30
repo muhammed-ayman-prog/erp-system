@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import AppCard from "../../../components/ui/AppCard";
 import AppButton from "../../../components/ui/AppButton";
+import { getBusinessDateKey, normalizeBusinessDateKey, businessDateKeyToUtcDate } from "../../../utils/businessDay";
 
 const STATUS_STYLES = {
   pending: {
@@ -36,19 +37,7 @@ const STATUS_STYLES = {
   },
 };
 
-const getLocalDateKey = (value) => {
-  if (!value) return "";
-  const date = value?.toDate ? value.toDate() : value instanceof Date ? value : new Date(value);
-  if (Number.isNaN(date.getTime())) return "";
-  const parts = new Intl.DateTimeFormat("en-US", {
-    timeZone: "Africa/Cairo",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).formatToParts(date);
-  const values = Object.fromEntries(parts.map(({ type, value: partValue }) => [type, partValue]));
-  return `${values.year}-${values.month}-${values.day}`;
-};
+const getLocalDateKey = (value) => getBusinessDateKey(value);
 
 const formatDate = (value, lang) => {
   if (!value) return "—";
@@ -63,13 +52,14 @@ const formatDate = (value, lang) => {
 
 const formatDateOnly = (value, lang) => {
   if (!value) return "—";
-  const date = /^\d{4}-\d{2}-\d{2}$/.test(value)
-    ? new Date(`${value}T12:00:00Z`)
+  const businessDateKey = normalizeBusinessDateKey(value);
+  const date = businessDateKey
+    ? businessDateKeyToUtcDate(businessDateKey)
     : value?.toDate ? value.toDate() : new Date(value);
   if (Number.isNaN(date.getTime())) return "—";
   return new Intl.DateTimeFormat(lang === "ar" ? "ar-EG" : "en-GB", {
     dateStyle: "long",
-    timeZone: "Africa/Cairo",
+    timeZone: businessDateKey ? "UTC" : "Africa/Cairo",
   }).format(date);
 };
 

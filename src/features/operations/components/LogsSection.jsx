@@ -3,36 +3,25 @@ import AppInput from "../../../components/ui/AppInput";
 import AppSelect from "../../../components/ui/AppSelect";
 import AppButton from "../../../components/ui/AppButton";
 import { Activity, ArrowLeftRight, Boxes, Scale, CalendarClock, RotateCcw } from "lucide-react";
+import { getBusinessDateKey, normalizeBusinessDateKey, businessDateKeyToUtcDate } from "../../../utils/businessDay";
 
-const getDateKey = (value) => {
-  if (!value) return "";
-  if (typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value)) return value;
-  const date = value?.toDate ? value.toDate() : value instanceof Date ? value : new Date(value);
-  if (Number.isNaN(date.getTime())) return "";
-  const parts = new Intl.DateTimeFormat("en-US", {
-    timeZone: "Africa/Cairo",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).formatToParts(date);
-  const values = Object.fromEntries(parts.map(({ type, value: partValue }) => [type, partValue]));
-  return `${values.year}-${values.month}-${values.day}`;
-};
+const getDateKey = (value) => normalizeBusinessDateKey(value) || getBusinessDateKey(value);
 
 const formatDateOnly = (value) => {
   if (!value) return "—";
-  const date = /^\d{4}-\d{2}-\d{2}$/.test(value)
-    ? new Date(`${value}T12:00:00Z`)
+  const businessDateKey = normalizeBusinessDateKey(value);
+  const date = businessDateKey
+    ? businessDateKeyToUtcDate(businessDateKey)
     : value?.toDate ? value.toDate() : new Date(value);
   if (Number.isNaN(date.getTime())) return "—";
-  return new Intl.DateTimeFormat(undefined, { year: "numeric", month: "short", day: "numeric", timeZone: "Africa/Cairo" }).format(date);
+  return new Intl.DateTimeFormat(undefined, { year: "numeric", month: "short", day: "numeric", timeZone: businessDateKey ? "UTC" : "Africa/Cairo" }).format(date);
 };
 
-const isBackdatedTransfer = (item) =>
-  item?.actionType === "transfer" &&
-  !!item.transferDate &&
-  !!getDateKey(item.createdAt) &&
-  item.transferDate < getDateKey(item.createdAt);
+const isBackdatedTransfer = (item) => {
+  const transferDate = normalizeBusinessDateKey(item?.transferDate);
+  const createdDate = getDateKey(item?.createdAt);
+  return item?.actionType === "transfer" && Boolean(transferDate && createdDate && transferDate < createdDate);
+};
 
 export default function LogsSection({
   t,

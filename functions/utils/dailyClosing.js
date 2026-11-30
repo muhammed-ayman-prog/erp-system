@@ -143,13 +143,14 @@ function partitionRefundRowsForClosing(refundRows, cancelledSales, targetDate, g
   };
 }
 
-function calculateClosingBalances({ sales, refunds, cancellationRefunds, expenses, loans, bonuses }) {
+function calculateClosingBalances({ sales, refunds, cancellationRefunds, expenses, loans, bonuses, branchDailyTargets }) {
   const salesPayments = sumSalesPayments(sales);
   const refundPayments = sumRefundPayments(refunds);
   const cancellationRefundPayments = sumRefundPayments(cancellationRefunds);
   const totalExpenses = sumNonNegativeAmounts(expenses, "expense");
   const totalLoans = sumNonNegativeAmounts(loans, "loan");
   const totalBonuses = sumNonNegativeAmounts(bonuses, "bonus");
+  const totalBranchDailyTargets = sumNonNegativeAmounts(branchDailyTargets, "branch daily target");
   const totalSales = roundMoney((sales || []).reduce((sum, sale) => sum + Number(sale.total || 0), 0));
   return {
     salesPayments,
@@ -159,7 +160,8 @@ function calculateClosingBalances({ sales, refunds, cancellationRefunds, expense
     totalExpenses,
     totalLoans,
     totalBonuses,
-    expectedCash: roundMoney(salesPayments.cash - refundPayments.cash - cancellationRefundPayments.cash - totalExpenses - totalLoans - totalBonuses),
+    totalBranchDailyTargets,
+    expectedCash: roundMoney(salesPayments.cash - refundPayments.cash - cancellationRefundPayments.cash - totalExpenses - totalLoans - totalBonuses - totalBranchDailyTargets),
     expectedVisa: roundMoney(salesPayments.visa - refundPayments.visa - cancellationRefundPayments.visa),
     expectedInstapay: roundMoney(salesPayments.instapay - refundPayments.instapay - cancellationRefundPayments.instapay),
   };

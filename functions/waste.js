@@ -4,6 +4,7 @@ const { FieldValue } = require("firebase-admin/firestore");
 
 const { withLog } = require("./utils/withLog");
 const { requireRoles, assertBranchAccess } = require("./utils/authorization");
+const { getBusinessDateKey } = require("./utils/businessDate");
 
 const WASTE_TYPES = new Set([
   "tester",
@@ -35,21 +36,9 @@ const validateBusinessDate = (value) => {
     );
   }
 
-  const cairoParts = new Intl.DateTimeFormat("en-US", {
-    timeZone: "Africa/Cairo",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).formatToParts(new Date());
+  const todayBusinessDate = getBusinessDateKey(new Date());
 
-  const parts = Object.fromEntries(
-    cairoParts.map(({ type, value }) => [type, value])
-  );
-
-  const today =
-    `${parts.year}-${parts.month}-${parts.day}`;
-
-  if (value > today) {
+  if (value > todayBusinessDate) {
     throw new HttpsError(
       "invalid-argument",
       "Business date cannot be in the future"

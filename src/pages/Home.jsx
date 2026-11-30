@@ -37,6 +37,7 @@ import { useAuth } from "../store/useAuth";
 import { useApp } from "../store/useApp";
 import { getBranchNames, subscribeBranchScopedCollection } from "../constants/branches";
 import { getEffectiveBranchId } from "../utils/branchAccess";
+import { getBusinessDateKey, getBusinessDayBounds, getRecordBusinessDate, businessDateKeyToUtcDate, getCairoHour } from "../utils/businessDay";
 import { useTranslate } from "../useTranslate";
 import { hasPermission } from "../utils/permissions";
 import { PERMISSIONS } from "../constants/permissions";
@@ -115,17 +116,18 @@ export default function Home() {
   useEffect(() => {
     if (!canReadTodaySales) return undefined;
 
-    const now = new Date();
-    const todayStart = new Date(now);
-    todayStart.setHours(0, 0, 0, 0);
-    const todayEnd = new Date(now);
-    todayEnd.setHours(23, 59, 59, 999);
+    const todayBusinessDate = getBusinessDateKey(new Date());
+    const businessDayBounds = getBusinessDayBounds(todayBusinessDate);
+    if (!businessDayBounds) return undefined;
 
     const unsubscribe = subscribeBranchScopedCollection({
       collectionRef: collection(db, "sales"),
       user,
       selectedBranch: effectiveBranch,
-      constraints: [where("createdAt", ">=", todayStart), where("createdAt", "<=", todayEnd)],
+      constraints: [
+        where("createdAt", ">=", businessDayBounds.start),
+        where("createdAt", "<", businessDayBounds.end),
+      ],
       onData: (sales) => {
         let salesTotal = 0;
         let orderCount = 0;
@@ -133,6 +135,7 @@ export default function Home() {
         sales.forEach((sale) => {
           const status = String(sale.status || "").toLowerCase();
           if (status === "cancelled" || status === "canceled") return;
+          if (getRecordBusinessDate(sale, ["saleDate", "createdAt"]) !== todayBusinessDate) return;
 
           salesTotal += Number(sale.total || 0);
           orderCount += 1;
@@ -149,7 +152,7 @@ export default function Home() {
     return () => unsubscribe();
   }, [user, effectiveBranch, isOwner, canReadTodaySales, salesScopeKey]);
 
-  const currentHour = new Date().getHours();
+  const currentHour = getCairoHour() ?? 12;
   const greeting =
     currentHour < 12
       ? t("greetings.morning")
@@ -157,15 +160,16 @@ export default function Home() {
         ? t("greetings.afternoon")
         : t("greetings.evening");
 
-  const currentDate = new Date().toLocaleDateString(
-    lang === "ar" ? "ar-EG" : "en-GB",
-    {
-      weekday: "long",
-      day: "numeric",
-      month: "long",
-      year: "numeric",
-    }
-  );
+  const currentDateValue = businessDateKeyToUtcDate(getBusinessDateKey(new Date()));
+  const currentDate = currentDateValue
+    ? new Intl.DateTimeFormat(lang === "ar" ? "ar-EG" : "en-GB", {
+        weekday: "long",
+        day: "numeric",
+        month: "long",
+        year: "numeric",
+        timeZone: "UTC",
+      }).format(currentDateValue)
+    : "";
 
   const branchLabel =
     isOwner && effectiveBranch === "all"

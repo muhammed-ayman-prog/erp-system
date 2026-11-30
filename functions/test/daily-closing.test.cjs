@@ -27,6 +27,20 @@ test("daily closing calculates cash, Visa and Instapay separately", () => {
   assert.equal(result.refunds.total, 100);
 });
 
+test("branch daily targets are deducted separately from expected cash alongside employee bonuses", () => {
+  const result = calculateClosingBalances({
+    sales: [{ total: 1000, paymentMethod: "cash" }],
+    expenses: [],
+    loans: [],
+    bonuses: [{ amount: 40, employeeId: "employee-1", employeeName: "Employee" }],
+    branchDailyTargets: [{ amount: 125, branchId: "branch-1" }],
+  });
+
+  assert.equal(result.totalBonuses, 40);
+  assert.equal(result.totalBranchDailyTargets, 125);
+  assert.equal(result.expectedCash, 835);
+});
+
 test("legacy invoice cancellation refunds are attributed to their payment methods", () => {
   const result = sumRefundPayments([], [[
     { method: "cash", amount: 60 },

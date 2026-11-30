@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { httpsCallable } from "firebase/functions";
 import { functions } from "../../../firebaseFunctions";
+import { normalizeEgyptianPhone, isValidEgyptianMobilePhone } from "../../../utils/phone";
+import { resolveCustomerTier } from "../utils/customerTier";
 
 export function useCustomerLookup(branchId) {
 
@@ -16,11 +18,8 @@ export function useCustomerLookup(branchId) {
       : nextPhone;
     setCustomerPhoneState(nextValue);
 
-    const normalized = String(nextValue || "")
-      .replace(/\s/g, "")
-      .replace(/^\+2/, "")
-      .trim();
-    if (normalized.length < 10) setCustomerName("");
+    const normalized = normalizeEgyptianPhone(nextValue);
+    if (!normalized) setCustomerName("");
   }, [customerPhone]);
 
   const [customerDataState, setCustomerDataState] = useState({
@@ -47,11 +46,8 @@ export function useCustomerLookup(branchId) {
   // Fetch only the minimum customer information needed by POS.
   // The request is debounced and cancelled logically to prevent stale results
   // from overwriting a newer phone/branch selection.
-  const normalizedPhone = String(debouncedPhone || "")
-    .replace(/\s/g, "")
-    .replace(/^\+2/, "")
-    .trim();
-  const canLookupCustomer = normalizedPhone.length >= 10
+  const normalizedPhone = normalizeEgyptianPhone(debouncedPhone);
+  const canLookupCustomer = isValidEgyptianMobilePhone(normalizedPhone)
     && Boolean(branchId)
     && !["all", "__all_assigned__"].includes(branchId);
   const lookupKey = `${branchId || ""}::${normalizedPhone}`;
@@ -71,7 +67,7 @@ export function useCustomerLookup(branchId) {
     const fetchCustomer = async () => {
       try {
         const lookupCustomer = httpsCallable(functions, "lookupCustomerForSale");
-        const response = await lookupCustomer({ phone: normalizedPhone, branchId });
+        const response = await lookupCustomer({ phone: debouncedPhone, branchId });
         if (!active || sequence !== requestSequence.current) return;
 
         const customer = response.data?.customer || null;
@@ -86,55 +82,11 @@ export function useCustomerLookup(branchId) {
 
     fetchCustomer();
     return () => { active = false; };
-  }, [canLookupCustomer, lookupKey, normalizedPhone, branchId]);
+ }, [canLookupCustomer, lookupKey, normalizedPhone, branchId, debouncedPhone]);
 
-  const getCustomerTier = (
-    customer
-  ) => {
-
-    const spent =
-      customer?.totalSpent || 0;
-
-    const orders =
-      customer?.ordersCount || 0;
-
-    if (
-      spent >= 50000 &&
-      orders >= 25
-    ) {
-
-      return {
-        label: "Elite ",
-        background: "var(--aps-surface-soft)"
-      };
-    }
-
-    if (
-      spent >= 15000 &&
-      orders >= 10
-    ) {
-
-      return {
-        label: "VIP ",
-        background: "var(--aps-brand-100)"
-      };
-    }
-
-    if (
-      orders >= 5 ||
-      spent >= 6000
-    ) {
-
-      return {
-        label: "Loyal ",
-        background: "var(--aps-surface-soft)"
-      };
-    }
-
-    return {
-      label: "New",
-      background: "var(--aps-surface-soft)"
-    };
+  const getCustomerTier = (customer) => {
+    const { label, background, color, border } = resolveCustomerTier(customer);
+    return { label, background, color, border };
   };
 
   return {

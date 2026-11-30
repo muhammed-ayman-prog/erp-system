@@ -15,6 +15,7 @@ import { useTranslate } from "../../../useTranslate";
 import { useAuth } from "../../../store/useAuth";
 import { PERMISSIONS } from "../../../constants/permissions";
 import { hasPermission } from "../../../utils/permissions";
+import { getRecordBusinessDate, businessDateKeyToUtcDate } from "../../../utils/businessDay";
 
 export default function LoansTable({
   employeeLoans,
@@ -29,7 +30,7 @@ export default function LoansTable({
   setEditAmount,
   setEditNote,
 }) {
-  const { t } = useTranslate();
+  const { t, lang } = useTranslate();
   const { user } = useAuth();
   const canEdit = hasPermission(user, PERMISSIONS.EXPENSES_EDIT);
   const branchNamesById = useMemo(
@@ -138,28 +139,31 @@ export default function LoansTable({
               </span>
             );
 
-          case "date":
-  return (
-    <div
-      style={{
-        display: "flex",
-        alignItems: "center",
-        gap: 8,
-        color: theme.colors.textSecondary,
-        whiteSpace: "nowrap",
-      }}
-    >
-      <CalendarDays size={15} />
-
-      {row.businessDate
-        ? row.businessDate.split("-").reverse().join("/")
-        : new Date(
-            row.createdAt?.seconds
-              ? row.createdAt.seconds * 1000
-              : row.createdAt
-          ).toLocaleString("ar-EG")}
-    </div>
-  );
+          case "date": {
+            const businessDate = getRecordBusinessDate(row, ["createdAt"]);
+            const date = businessDateKeyToUtcDate(businessDate);
+            return (
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 8,
+                  color: theme.colors.textSecondary,
+                  whiteSpace: "nowrap",
+                }}
+              >
+                <CalendarDays size={15} />
+                {date
+                  ? date.toLocaleDateString(lang === "ar" ? "ar-EG" : "en-GB", {
+                      year: "numeric",
+                      month: "2-digit",
+                      day: "2-digit",
+                      timeZone: "UTC",
+                    })
+                  : "-"}
+              </div>
+            );
+          }
 
           case "actions":
             return canEdit ? (

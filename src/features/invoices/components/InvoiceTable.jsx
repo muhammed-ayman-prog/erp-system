@@ -175,8 +175,8 @@ export default function InvoiceTable(props) {
                 selectedInvoice?.id === rowInvoiceId;
 
               const rowDate = isReturn
-                ? s.refundDate
-                : s.saleDate || s.createdAt;
+                ? s.businessDate || s.refundDate || s.createdAt
+                : s.businessDate || s.saleDate || s.createdAt;
 
               return (
                 <tr

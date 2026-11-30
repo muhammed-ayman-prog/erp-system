@@ -1,36 +1,23 @@
 import { isInvoiceCancellationRecord } from "../../../utils/invoiceCancellation";
+import { getBusinessDateKey, normalizeBusinessDateKey, getBusinessHourIndex } from "../../../utils/businessDay";
 
-const CAIRO_TZ = "Africa/Cairo";
 
-function asDate(value) {
-  if (!value) return null;
-  if (typeof value?.toDate === "function") return value.toDate();
-  if (typeof value?.seconds === "number") return new Date(value.seconds * 1000);
-  if (value instanceof Date) return value;
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? null : date;
-}
-
+// Kept as a compatibility export for existing report pages; its semantics are now
+// the Cairo business date, not the calendar date at midnight.
 export function cairoDateKey(value) {
-  if (!value) return "";
-  if (typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value)) return value;
-  const date = asDate(value);
-  if (!date) return "";
-  const parts = new Intl.DateTimeFormat("en-CA", {
-    timeZone: CAIRO_TZ,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).formatToParts(date);
-  const get = (type) => parts.find((part) => part.type === type)?.value || "";
-  return `${get("year")}-${get("month")}-${get("day")}`;
+  return normalizeBusinessDateKey(value) || getBusinessDateKey(value);
 }
 
-export function recordDateKey(record, fields = ["businessDate", "saleDate", "refundDate", "createdAt"]) {
+export function recordDateKey(record, fields = ["saleDate", "refundDate", "createdAt"]) {
+  const explicit = normalizeBusinessDateKey(record?.businessDate);
+  if (explicit) return explicit;
+
   for (const field of fields) {
     const value = record?.[field];
-    if (typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value)) return value;
-    const key = cairoDateKey(value);
+    if (value === null || value === undefined || value === "") continue;
+    const dateOnly = normalizeBusinessDateKey(value);
+    if (dateOnly) return dateOnly;
+    const key = getBusinessDateKey(value);
     if (key) return key;
   }
   return "";
@@ -216,18 +203,6 @@ function aggregateUsage(stock, productsById, range, kind, salesById) {
   return [...usage.values()].sort((a, b) => b.quantity - a.quantity);
 }
 
-function getHour(value) {
-  const date = asDate(value);
-  if (!date) return null;
-  const parts = new Intl.DateTimeFormat("en-US", {
-    timeZone: CAIRO_TZ,
-    hour: "2-digit",
-    hourCycle: "h23",
-  }).formatToParts(date);
-  const hour = Number(parts.find((part) => part.type === "hour")?.value);
-  return Number.isInteger(hour) && hour >= 0 && hour <= 23 ? hour : null;
-}
-
 function monthIntersects(range, monthKey) {
   return monthKey >= range.from.slice(0, 7) && monthKey <= range.to.slice(0, 7);
 }
@@ -241,11 +216,11 @@ export function buildReportsModel(data, range) {
   const currentReturns = (data.returns || [])
     .filter((row) => !isInvoiceCancellationRecord(row))
     .filter((row) => !row.status || row.status !== "sold")
-    .filter((row) => dateInRange(row, range, ["refundDate", "businessDate", "createdAt"]));
+    .filter((row) => dateInRange(row, range, ["refundDate", "createdAt"]));
   const previousReturns = (data.returns || [])
     .filter((row) => !isInvoiceCancellationRecord(row))
     .filter((row) => !row.status || row.status !== "sold")
-    .filter((row) => dateInRange(row, previousRange, ["refundDate", "businessDate", "createdAt"]));
+    .filter((row) => dateInRange(row, previousRange, ["refundDate", "createdAt"]));
 
   const branchCurrent = new Map();
   const branchPrevious = new Map();
@@ -429,9 +404,15 @@ export function buildReportsModel(data, range) {
   const hourlyMap = new Map();
   const branchHourlyMap = new Map();
   currentSales.forEach((sale) => {
-    const hour = getHour(sale.createdAt);
+    const hour = getBusinessHourIndex(sale.createdAt);
     if (hour === null) return;
-    const row = hourlyMap.get(hour) || { hour, label: `${String(hour).padStart(2, "0")}:00`, invoices: 0, sales: 0 };
+
+    // Business-day timeline starts at 03:00 and ends at 02:59 the next day.
+    // Keep `hour` as the chronological business-hour index for chart ordering,
+    // while `clockHour`/`label` preserve the actual Cairo wall-clock time.
+    const clockHour = (hour + 3) % 24;
+    const label = `${String(clockHour).padStart(2, "0")}:00`;
+    const row = hourlyMap.get(hour) || { hour, clockHour, label, invoices: 0, sales: 0 };
     row.invoices += 1;
     row.sales += invoiceAmount(sale);
     hourlyMap.set(hour, row);
@@ -442,7 +423,8 @@ export function buildReportsModel(data, range) {
       branchId,
       branchName: sale.branchName || branchesById.get(branchId)?.name || "—",
       hour,
-      label: `${String(hour).padStart(2, "0")}:00`,
+      clockHour,
+      label,
       invoices: 0,
       sales: 0,
     };
@@ -450,11 +432,15 @@ export function buildReportsModel(data, range) {
     branchRow.sales += invoiceAmount(sale);
     branchHourlyMap.set(branchHourKey, branchRow);
   });
-  const hourlyRows = Array.from({ length: 24 }, (_, hour) => hourlyMap.get(hour) || {
-    hour,
-    label: `${String(hour).padStart(2, "0")}:00`,
-    invoices: 0,
-    sales: 0,
+  const hourlyRows = Array.from({ length: 24 }, (_, hour) => {
+    const clockHour = (hour + 3) % 24;
+    return hourlyMap.get(hour) || {
+      hour,
+      clockHour,
+      label: `${String(clockHour).padStart(2, "0")}:00`,
+      invoices: 0,
+      sales: 0,
+    };
   });
   const activeHours = hourlyRows.filter((row) => row.invoices > 0);
   const peakHour = activeHours.slice().sort((a, b) => b.sales - a.sales)[0] || null;

@@ -1,3 +1,5 @@
+import { getBusinessDateKey, normalizeBusinessDateKey, businessDateKeyToUtcDate, asValidDate } from "../../../utils/businessDay";
+
 // ======================================
 // OIL COMPOSITION KEY
 // ======================================
@@ -260,11 +262,10 @@ export const getSaleType = (
 // ======================================
 
 export const formatDate = (value) => {
-  if (!value?.seconds) return "-";
-
-  return new Date(
-    value.seconds * 1000
-  ).toLocaleDateString();
+  if (value === null || value === undefined || value === "") return "-";
+  const businessDate = normalizeBusinessDateKey(value) || getBusinessDateKey(value);
+  const date = businessDateKeyToUtcDate(businessDate);
+  return date ? date.toLocaleDateString(undefined, { timeZone: "UTC" }) : "-";
 };
 
 
@@ -275,9 +276,7 @@ export const formatDate = (value) => {
 export const formatDateTime = (
   value
 ) => {
-  if (!value?.seconds) return "-";
-
-  return new Date(
-    value.seconds * 1000
-  ).toLocaleString();
+  const date = asValidDate(value);
+  if (!date) return "-";
+  return date.toLocaleString(undefined, { timeZone: "Africa/Cairo" });
 };

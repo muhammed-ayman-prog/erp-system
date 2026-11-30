@@ -139,7 +139,7 @@ const matchSearch =
       }
 
       const matchDate = isDateInRange(
-        s.saleDate || s.createdAt,
+        s.businessDate || s.saleDate || s.createdAt,
         fromDate,
         toDate
       );

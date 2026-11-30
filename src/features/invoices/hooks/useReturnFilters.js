@@ -53,7 +53,7 @@ export default function useReturnFilters({
         r.branchId === branchFilter;
 
       const matchDate = isDateInRange(
-        r.refundDate,
+        r.businessDate || r.refundDate || r.createdAt,
         fromDate,
         toDate
       );

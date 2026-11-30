@@ -1,10 +1,12 @@
+import { getRecordBusinessDate } from "../businessDay";
+
 export default function calculateTopProducts(salesDocs, range) {
   const productMap = {};
 
   salesDocs.forEach((doc) => {
     const sale = doc.data();
-    const date = new Date(sale.createdAt?.seconds * 1000 || Date.now());
-    const day = date.toLocaleDateString("en-CA");
+    const day = getRecordBusinessDate(sale, ["saleDate", "createdAt"]);
+    if (!day) return;
 
     if (range.from && day < range.from) return;
     if (range.to && day > range.to) return;

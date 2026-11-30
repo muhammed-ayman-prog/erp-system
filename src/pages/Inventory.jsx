@@ -14,6 +14,7 @@ import { theme } from "../theme";
 import { getBranchScopedCollection, subscribeBranchScopedCollection } from "../constants/branches";
 import { getBranchScope, getEffectiveBranchId } from "../utils/branchAccess";
 import { getCustomProductCategories } from "../utils/productCategories";
+import { getBusinessMonthKey, getRecordBusinessDate } from "../utils/businessDay";
 
 const EMPTY_ROWS = [];
 export default function Inventory() {
@@ -27,15 +28,13 @@ const [operationsState, setOperationsState] = useState({ scope: "", transfers: [
 const transfers = operationsState.scope === branchToUse ? operationsState.transfers : EMPTY_ROWS;
 const adjustments = operationsState.scope === branchToUse ? operationsState.adjustments : EMPTY_ROWS;
 
-  
+
   const [productsState, setProductsState] = useState({ scope: "", rows: [] });
   const products = productsState.scope === branchToUse ? productsState.rows : EMPTY_ROWS;
   const [stockState, setStockState] = useState({ scope: "", rows: [] });
   const stockData = stockState.scope === branchToUse ? stockState.rows : EMPTY_ROWS;
   const [search, setSearch] = useState("");
-  const [selectedMonth, setSelectedMonth] = useState(
-  new Date().toISOString().slice(0, 7)
-);
+  const [selectedMonth, setSelectedMonth] = useState(() => getBusinessMonthKey(new Date()));
   const [productsList, setProductsList] = useState([]);
   useLayoutEffect(() => {
   let active = true;
@@ -198,7 +197,7 @@ const emptyStats = {
   inQty: 0,
   outQty: 0,
   closing: 0
-}; 
+};
 const renderSection = (title, type, isSub = false, customCategoryKey = null) => {
   const items = filtered
   .filter(p => {
@@ -392,7 +391,7 @@ color:
     : isLowStock
     ? theme.colors.warning
     : theme.colors.success
-      
+
 }}>
   {p.quantity}
 </span>
@@ -431,11 +430,9 @@ const statsMap = (() => {
 
   const map = {};
 
-  const start = new Date(selectedMonth + "-01");
-  const end = new Date(start);
-  end.setMonth(end.getMonth() + 1);
+  const monthKey = selectedMonth;
 
-  
+
 stockData.forEach((s) => {
   if (!s.productId) return;
 
@@ -454,15 +451,9 @@ stockData.forEach((s) => {
     return;
   }
 
-  if (!s.createdAt) return;
-
-  const date = new Date(
-    s.createdAt?.seconds
-      ? s.createdAt.seconds * 1000
-      : s.createdAt
-  );
-
-  if (Number.isNaN(date.getTime())) return;
+  const movementDate = getRecordBusinessDate(s, ["createdAt"]);
+  if (!movementDate) return;
+  const movementMonth = movementDate.slice(0, 7);
 
   const quantity = Number(s.quantity) || 0;
 
@@ -493,7 +484,7 @@ stockData.forEach((s) => {
       : "IN";
 
   // قبل الشهر: حساب Opening
-  if (date < start) {
+  if (movementMonth < monthKey) {
     if (direction === "OUT") {
       stat.opening -= quantity;
     } else {
@@ -501,8 +492,8 @@ stockData.forEach((s) => {
     }
   }
 
-  // خلال الشهر: حساب In و Out
-  if (date >= start && date < end) {
+  // Within the selected Cairo business month.
+  if (movementMonth === monthKey) {
     if (direction === "OUT") {
       stat.outQty += quantity;
     } else {
@@ -526,22 +517,21 @@ stockData.forEach((s) => {
 
     const stat = map[t.productId];
 
-    const date = t.createdAt?.toDate
-      ? t.createdAt.toDate()
-      : new Date(t.createdAt);
+    const transferDate = getRecordBusinessDate(t, ["transferDate", "createdAt"]);
+    if (!transferDate) return;
+    const transferMonth = transferDate.slice(0, 7);
 
     const currentBranch = branchToUse;
 
     if (!currentBranch) return;
 
     // قبل الشهر
-    if (date < start) {
+    if (transferMonth < monthKey) {
       if (t.toBranch === currentBranch) stat.opening += t.qty;
       if (t.fromBranch === currentBranch) stat.opening -= t.qty;
     }
 
-    // خلال الشهر
-    if (date >= start && date < end) {
+    if (transferMonth === monthKey) {
       if (t.toBranch === currentBranch) stat.inQty += t.qty;
       if (t.fromBranch === currentBranch) stat.outQty += t.qty;
     }
@@ -559,18 +549,17 @@ stockData.forEach((s) => {
 
     const stat = map[a.productId];
 
-    const date = a.createdAt?.toDate
-      ? a.createdAt.toDate()
-      : new Date(a.createdAt);
-
+    const adjustmentDate = getRecordBusinessDate(a, ["createdAt"]);
+    if (!adjustmentDate) return;
+    const adjustmentMonth = adjustmentDate.slice(0, 7);
     const type = a.adjustType || a.type;
 
-    if (date < start) {
+    if (adjustmentMonth < monthKey) {
       if (type === "increase") stat.opening += a.qty;
       else stat.opening -= a.qty;
     }
 
-    if (date >= start && date < end) {
+    if (adjustmentMonth === monthKey) {
       if (type === "increase") stat.inQty += a.qty;
       else stat.outQty += a.qty;
     }
@@ -601,10 +590,10 @@ const isMobile = window.innerWidth < 768;
 return (
   <div style={{ padding: isMobile ? "10px" : "20px" }}>
 
-    
+
 
     <h1>Inventory</h1>
-    
+
     <input
   type="month"
   value={selectedMonth}
@@ -622,7 +611,7 @@ return (
 
 {user?.role === "owner" && !selectedBranch && (
   <p style={{ marginBottom: "20px", opacity: 0.6,color: theme.colors.muted }}>
-    اختار فرع من فوق 
+    اختار فرع من فوق
   </p>
 )}
 
@@ -664,7 +653,7 @@ return (
     { label: "Out", value: products.filter(p => p.quantity === 0).length, icon: <CircleX size={18} />, color: theme.colors.danger }
   ].map((card, i) => (
     <div
-      key={i} 
+      key={i}
       style={{
         flex: "1 1 120px",
         background: theme.colors.card,
@@ -743,10 +732,10 @@ return (
 )}
 
 
-      
+
       {!selectedBranch && user?.role === "owner" ? null : (
   <>
-    
+
     {renderSection("French", "French")}
     {renderSection("Oriental A", "Oriental-A")}
     {renderSection("Oriental B", "Oriental-B")}
@@ -765,7 +754,7 @@ return (
     )}
   </>
 )}
-    
+
     </div>
   );
 }

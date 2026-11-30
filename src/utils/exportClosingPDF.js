@@ -1,3 +1,4 @@
+import { normalizeBusinessDateKey } from "./businessDay";
 import logo from "../assets/logo.png";
 
 // ======================================================
@@ -73,6 +74,9 @@ const TEXT = {
 
     bonuses:
       "الحوافز",
+
+    branchDailyTargets:
+      "التارجت اليومي للفرع",
 
     invoices:
       "الفواتير",
@@ -161,6 +165,9 @@ const TEXT = {
 
     bonuses:
       "Bonuses",
+
+    branchDailyTargets:
+      "Branch Daily Targets",
 
     invoices:
       "Invoices",
@@ -353,7 +360,7 @@ export const exportClosingPDF = async (
       : "en"
   );
 
-  
+
 
   // ======================================================
   // BACKGROUND
@@ -372,7 +379,7 @@ export const exportClosingPDF = async (
     297,
     "F"
   );
-  
+
   // ======================================================
   // STATUS BADGE
   // ======================================================
@@ -589,7 +596,7 @@ export const exportClosingPDF = async (
             ],
 
             [
-              item.businessDate || "-",
+              normalizeBusinessDateKey(item.businessDate) || "-",
               safeText(t.businessDate)
             ],
 
@@ -633,7 +640,7 @@ export const exportClosingPDF = async (
 
             [
               t.businessDate,
-              item.businessDate || "-"
+              normalizeBusinessDateKey(item.businessDate) || "-"
             ],
 
             [
@@ -908,6 +915,16 @@ export const exportClosingPDF = async (
             ],
 
             [
+              formatMoney(
+                item.branchDailyTargets || 0,
+                lang
+              ),
+              safeText(
+                t.branchDailyTargets
+              )
+            ],
+
+            [
               String(
                 item.invoices || 0
               ),
@@ -980,6 +997,14 @@ export const exportClosingPDF = async (
               t.bonuses,
               formatMoney(
                 item.bonuses,
+                lang
+              )
+            ],
+
+            [
+              t.branchDailyTargets,
+              formatMoney(
+                item.branchDailyTargets || 0,
                 lang
               )
             ],

@@ -1,4 +1,5 @@
 const { HttpsError } = require("firebase-functions/v2/https");
+const { getRecordBusinessDate: resolveRecordBusinessDate } = require("./businessDate");
 
 function normalizeBusinessDateKey(value) {
   if (typeof value !== "string") {
@@ -23,46 +24,13 @@ function normalizeBusinessDateKey(value) {
   return `${year}-${month}-${day}`;
 }
 
-function getBusinessDateFromTimestamp(value) {
-  const date = value && typeof value.toDate === "function"
-    ? value.toDate()
-    : value instanceof Date
-      ? value
-      : value?.seconds
-        ? new Date(value.seconds * 1000)
-        : value
-          ? new Date(value)
-          : null;
-
-  if (!date || Number.isNaN(date.getTime())) {
+function getRecordBusinessDate(record) {
+  const resolved = resolveRecordBusinessDate(record, ["saleDate", "createdAt"]);
+  if (!resolved) {
     throw new HttpsError("failed-precondition", "Cannot determine the original invoice business date");
   }
-
-  const parts = Object.fromEntries(
-    new Intl.DateTimeFormat("en-US", {
-      timeZone: "Africa/Cairo",
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-      hour: "2-digit",
-      hourCycle: "h23",
-    }).formatToParts(date).map(({ type, value: partValue }) => [type, partValue])
-  );
-
-  const day = new Date(Date.UTC(
-    Number(parts.year),
-    Number(parts.month) - 1,
-    Number(parts.day)
-  ));
-  if (Number(parts.hour) < 3) day.setUTCDate(day.getUTCDate() - 1);
-  return `${day.getUTCFullYear()}-${day.getUTCMonth() + 1}-${day.getUTCDate()}`;
-}
-
-function getRecordBusinessDate(record) {
-  if (typeof record?.businessDate === "string" && record.businessDate.trim()) {
-    return normalizeBusinessDateKey(record.businessDate.trim());
-  }
-  return getBusinessDateFromTimestamp(record?.createdAt);
+  // Preserve the unpadded YYYY-M-D format used by existing dailyClosings documents.
+  return normalizeBusinessDateKey(resolved);
 }
 
 /**

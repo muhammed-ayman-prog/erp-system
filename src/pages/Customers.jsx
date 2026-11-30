@@ -1,308 +1,284 @@
-import { useEffect, useState } from "react";
-import { db } from "../firebaseDb";
-import { useNavigate } from "react-router-dom";
+import { useEffect, useMemo, useState } from "react";
 import { collection, onSnapshot } from "firebase/firestore";
+import {
+  ArrowDownUp,
+  ArrowUpRight,
+  CalendarDays,
+  Crown,
+  Search,
+  RotateCcw,
+  Sparkles,
+  Users,
+  X,
+} from "lucide-react";
+import { useNavigate } from "react-router-dom";
+import { db } from "../firebaseDb";
 import { useAuth } from "../store/useAuth";
 import { useTranslate } from "../useTranslate";
+import {
+  businessDateKeyToUtcDate,
+  getBusinessDateKey,
+  normalizeBusinessDateKey,
+} from "../utils/businessDay";
+import { resolveCustomerTier } from "../features/customers/utils/customerTier";
+import "./customers.css";
+
+const TIER_FILTERS = ["all", "new", "loyal", "vip", "elite"];
+
+function initials(name) {
+  const words = String(name || "").trim().split(/\s+/).filter(Boolean);
+  if (!words.length) return "?";
+  return words.slice(0, 2).map((word) => word[0]).join("").toUpperCase();
+}
+
+function customerLastVisit(customer) {
+  const key = normalizeBusinessDateKey(customer.lastPurchaseBusinessDate)
+    || getBusinessDateKey(customer.lastPurchase);
+  const date = businessDateKeyToUtcDate(key);
+  return date
+    ? date.toLocaleDateString(undefined, { timeZone: "UTC", day: "numeric", month: "short", year: "numeric" })
+    : "—";
+}
+
 export default function Customers() {
-  const { t } = useTranslate();
+  const { t, tt, lang } = useTranslate();
   const navigate = useNavigate();
+  const { user } = useAuth();
+  const isOwner = user?.role === "owner";
+
   const [customers, setCustomers] = useState([]);
   const [search, setSearch] = useState("");
   const [sortBy, setSortBy] = useState("name");
+  const [activeTier, setActiveTier] = useState("all");
   const [loading, setLoading] = useState(true);
-  const { user } = useAuth();
-  const isOwner = user?.role === "owner";
+  const [loadError, setLoadError] = useState(false);
+
   useEffect(() => {
-    if (!isOwner) return undefined;
-    const q = collection(db, "customers");
+  if (!isOwner) return undefined;
 
-  const unsub = onSnapshot(
-    q,
-    (snapshot) => {
+    const unsubscribe = onSnapshot(
+      collection(db, "customers"),
+      (snapshot) => {
+        setCustomers(snapshot.docs.map((customerDoc) => ({
+          id: customerDoc.id,
+          ...customerDoc.data(),
+        })));
+        setLoading(false);
+        setLoadError(false);
+      },
+      (error) => {
+        console.error("Customers list error:", error);
+        setLoading(false);
+        setLoadError(true);
+      },
+    );
 
-      const data = snapshot.docs.map(doc => ({
-        id: doc.id,
-        ...doc.data()
-      }));
+    return () => unsubscribe();
+  }, [isOwner]);
 
-      setCustomers(data);
-      setLoading(false);
-    }
-  );
+  const tierCounts = useMemo(() => customers.reduce((counts, customer) => {
+    const tier = resolveCustomerTier(customer).key;
+    counts[tier] += 1;
+    return counts;
+  }, { new: 0, loyal: 0, vip: 0, elite: 0 }), [customers]);
 
-  return () => unsub();
-}, [isOwner]);
+  const filteredCustomers = useMemo(() => {
+    const normalizedSearch = search.trim().toLocaleLowerCase();
+    return customers
+      .filter((customer) => {
+        const matchesSearch = !normalizedSearch
+          || String(customer.name || "").toLocaleLowerCase().includes(normalizedSearch)
+          || String(customer.phone || "").includes(search.trim());
+        const matchesTier = activeTier === "all"
+          || resolveCustomerTier(customer).key === activeTier;
+        return matchesSearch && matchesTier;
+      })
+      .sort((a, b) => {
+        if (sortBy === "spent") return (Number(b.totalSpent) || 0) - (Number(a.totalSpent) || 0);
+        if (sortBy === "orders") return (Number(b.ordersCount) || 0) - (Number(a.ordersCount) || 0);
+        if (sortBy === "visit") {
+          const aDate = normalizeBusinessDateKey(a.lastPurchaseBusinessDate) || getBusinessDateKey(a.lastPurchase);
+          const bDate = normalizeBusinessDateKey(b.lastPurchaseBusinessDate) || getBusinessDateKey(b.lastPurchase);
+          return String(bDate || "").localeCompare(String(aDate || ""));
+        }
+        return String(a.name || "").localeCompare(String(b.name || ""), lang === "ar" ? "ar" : "en");
+      });
+  }, [customers, search, activeTier, sortBy, lang]);
 
   if (!isOwner) return null;
 
-  const filteredCustomers = customers
-  .filter(c =>
-    (c.name || "").toLowerCase().includes(search.trim().toLowerCase()) ||
-    (c.phone || "").includes(search)
-  )
-  .sort((a, b) => {
-
-    if (sortBy === "spent") {
-      return (b.totalSpent || 0) - (a.totalSpent || 0);
-    }
-
-    if (sortBy === "orders") {
-      return (b.ordersCount || 0) - (a.ordersCount || 0);
-    }
-
-    if (sortBy === "visit") {
-      return (
-        (b.lastPurchase?.seconds || 0) -
-        (a.lastPurchase?.seconds || 0)
-      );
-    }
-
-    return (a.name || "").localeCompare(b.name || "");
-  });
-
   return (
-    <div style={{ flex: 1 }}>
-
-      {/*  Header */}
-      <div style={{
-        display: "flex",
-        justifyContent: "space-between",
-        alignItems: "center",
-        marginBottom: "20px",
-        gap: "12px",
-        flexWrap: "wrap"
-      }}>
-        <h2>
-  {t("customer.title")}
-</h2>
-
-        <div className="card" style={{ padding: "10px 15px" }}>
-          <>
-  <b>{customers.length}</b>
-  {" "}
-  {t("customer.title")}
-</>
+    <main className="aps-customers-page" dir={lang === "ar" ? "rtl" : "ltr"}>
+      <header className="aps-customers-heading">
+        <div>
+          <div className="aps-customers-eyebrow">
+            <Sparkles size={14} />
+            {tt("علاقات العملاء", "CUSTOMER RELATIONSHIPS")}
+          </div>
+          <h1>{t("customer.title")}</h1>
+          <p>{tt("تابع قاعدة عملائك، وافهم شرائحهم، وارجع لتفاصيل كل عميل بسهولة.", "Manage your customer base, understand each segment, and open every relationship in one place.")}</p>
         </div>
-      </div>
-
-      {/*  Search */}
-      <div style={{
-        display: "flex",
-        gap: "10px",
-        marginBottom: "20px",
-        flexWrap: "wrap"
-      }}>
-        <input
-          type="text"
-          placeholder={t("customer.searchCustomers")}
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          style={{
-            flex: 1,
-            padding: "12px",
-            borderRadius: "12px",
-            border: "1px solid var(--border)",
-            minWidth: "220px"
-          }}
-        />
-
-        <select
-          value={sortBy}
-          onChange={(e) => setSortBy(e.target.value)}
-          style={{
-            padding: "12px",
-            borderRadius: "12px",
-            border: "1px solid var(--border)",
-            minWidth: "180px"
-          }}
-        >
-          <option value="name">A-Z</option>
-          <option value="spent">
-  {t("customer.mostSpending")}
-</option>
-          <option value="orders">
-  {t("customer.mostOrders")}
-</option>
-          <option value="visit">
-  {t("customer.latestVisit")}
-</option>
-        </select>
-      </div>
-
-      {/*  Content */}
-      {loading ? (
-        <p>{t("common.loading")}</p>
-      ) : filteredCustomers.length === 0 ? (
-        <div className="card" style={{ textAlign: "center", padding: "30px" }}>
-          <p>{t("common.noData")} </p>
+        <div className="aps-customers-total-pill">
+          <Users size={17} />
+          <strong>{customers.length.toLocaleString()}</strong>
+          <span>{tt("عميل", "customers")}</span>
         </div>
-      ) : (
-        <div style={{
-          display: "grid",
-          gridTemplateColumns:
-            "repeat(auto-fit, minmax(280px, 1fr))",
-          gap: "15px"
-        }}>
+      </header>
 
-          {filteredCustomers.map(c => (
-            <div
-              key={c.id}
-              className="card"
-              style={{
-                cursor: "pointer",
-                transition: "0.25s",
-                border: "1px solid var(--border)",
-                boxShadow: "0 1px 3px color-mix(in srgb, var(--aps-text) 5%, transparent)"
-              }}
-                onClick={() => navigate(`/customers/${c.id}`)}
-              onMouseEnter={(e) => {
-                e.currentTarget.style.transform = "translateY(-4px)";
-                e.currentTarget.style.boxShadow = "0 10px 25px color-mix(in srgb, var(--aps-text) 8%, transparent)";
-              }}
-              onMouseLeave={(e) => {
-                e.currentTarget.style.transform = "translateY(0)";
-                e.currentTarget.style.boxShadow = "0 1px 3px color-mix(in srgb, var(--aps-text) 5%, transparent)";
-              }}
-            >
-              <div style={{
-  display: "flex",
-  justifyContent: "space-between",
-  alignItems: "center",
-  marginBottom: "10px"
-}}>
-  <h3 style={{
-    fontSize: "16px",
-    margin: 0
-  }}>
-    {c.name || t("common.unknown")}
-  </h3>
+      <section className="aps-customers-overview" aria-label={tt("ملخص العملاء", "Customer overview")}>
+        <article className="aps-customer-overview-card">
+          <span className="aps-customer-overview-icon"><Crown size={18} /></span>
+          <div>
+            <span>VIP</span>
+            <strong>{tierCounts.vip.toLocaleString()}</strong>
+          </div>
+        </article>
+        <article className="aps-customer-overview-card">
+          <span className="aps-customer-overview-icon"><Sparkles size={18} /></span>
+          <div>
+            <span>Elite</span>
+            <strong>{tierCounts.elite.toLocaleString()}</strong>
+          </div>
+        </article>
+        <article className="aps-customer-overview-card">
+          <span className="aps-customer-overview-icon"><Sparkles size={18} /></span>
+          <div>
+            <span>{tt("عملاء Loyal", "Loyal customers")}</span>
+            <strong>{tierCounts.loyal.toLocaleString()}</strong>
+          </div>
+        </article>
+        <article className="aps-customer-overview-card">
+          <span className="aps-customer-overview-icon"><Users size={18} /></span>
+          <div>
+            <span>{tt("عملاء جدد", "New customers")}</span>
+            <strong>{tierCounts.new.toLocaleString()}</strong>
+          </div>
+        </article>
+      </section>
 
-  {(c.totalSpent || 0) >= 50000 &&
-(c.ordersCount || 0) >= 25 ? (
+      <section className="aps-customers-workspace">
+        <div className="aps-customers-toolbar">
+          <label className="aps-customers-search">
+            <Search size={18} aria-hidden="true" />
+            <input
+              type="search"
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              placeholder={t("customer.searchCustomers")}
+              aria-label={t("customer.searchCustomers")}
+            />
+            {search && (
+              <button type="button" onClick={() => setSearch("")} aria-label={tt("مسح البحث", "Clear search")}>
+                <X size={15} />
+              </button>
+            )}
+          </label>
 
-  <span style={{
-    fontSize: "12px",
-    padding: "5px 10px",
-    borderRadius: "999px",
-    background: "var(--aps-surface-soft)"
-  }}>
-    {t("customer.elite")}
-  </span>
-
-) : (c.totalSpent || 0) >= 15000 &&
-(c.ordersCount || 0) >= 10 ? (
-
-  <span style={{
-    fontSize: "12px",
-    padding: "5px 10px",
-    borderRadius: "999px",
-    background: "var(--aps-brand-100)"
-  }}>
-    {t("customer.vip")}
-  </span>
-
-) : (c.ordersCount || 0) >= 5 ||
-(c.totalSpent || 0) >= 6000 ? (
-
-  <span style={{
-    fontSize: "12px",
-    padding: "5px 10px",
-    borderRadius: "999px",
-    background: "var(--aps-surface-soft)"
-  }}>
-    {t("customer.loyal")}
-  </span>
-
-) : (
-
-  <span style={{
-    fontSize: "12px",
-    padding: "5px 10px",
-    borderRadius: "999px",
-    background: "var(--aps-surface-soft)"
-  }}>
-    {t("customer.new")}
-  </span>
-
-)}
-</div>
-
-<p style={{
-  color: "var(--aps-brand-600)",
-  fontSize: "13px",
-  marginBottom: "12px"
-}}>
-  {c.phone}
-</p>
-
-<div style={{
-  display: "flex",
-  flexDirection: "column",
-  gap: "6px",
-  fontSize: "13px"
-}}>
-  <div style={{
-  display: "flex",
-  justifyContent: "space-between",
-  alignItems: "center"
-}}>
-  <span>
-   {t("customer.totalSpent")}
-</span>
-
-  <b>
-    {(c.totalSpent || 0).toLocaleString()} EGP
-  </b>
-</div>
-
-<div style={{
-  display: "flex",
-  justifyContent: "space-between",
-  alignItems: "center"
-}}>
-  <span>
-  ↩ {t("customer.refunded")}
-</span>
-
-  <b style={{ color: "var(--aps-danger)" }}>
-    {(c.totalRefunded || 0).toLocaleString()} EGP
-  </b>
-</div>
-
-  <div style={{
-  display: "flex",
-  justifyContent: "space-between",
-  alignItems: "center"
-}}>
-    <span>
-   {t("customer.orders")}
-</span>
-    <b>{c.ordersCount || 0}</b>
-  </div>
-
-  <div style={{
-  display: "flex",
-  justifyContent: "space-between",
-  alignItems: "center"
-}}>
-    <span>
-   {t("customer.lastVisit")}
-</span>
-
-    <b>
-      {c.lastPurchase
-        ? new Date(
-            c.lastPurchase.seconds * 1000
-          ).toLocaleDateString()
-        : "-"}
-    </b>
-  </div>
-</div>
-            </div>
-          ))}
+          <label className="aps-customers-sort">
+            <ArrowDownUp size={16} />
+            <span>{tt("ترتيب حسب", "Sort by")}</span>
+            <select value={sortBy} onChange={(event) => setSortBy(event.target.value)}>
+              <option value="name">A–Z</option>
+              <option value="spent">{t("customer.mostSpending")}</option>
+              <option value="orders">{t("customer.mostOrders")}</option>
+              <option value="visit">{t("customer.latestVisit")}</option>
+            </select>
+          </label>
         </div>
-      )}
-    </div>
+
+        <div className="aps-customers-filter-row">
+          <span className="aps-customers-filter-label">{tt("التصنيف", "Segment")}</span>
+          <div className="aps-customers-tier-filters">
+            {TIER_FILTERS.map((tier) => (
+              <button
+                type="button"
+                key={tier}
+                className={`aps-customer-filter-chip${activeTier === tier ? " is-active" : ""}`}
+                aria-pressed={activeTier === tier}
+                onClick={() => setActiveTier(tier)}
+              >
+                {tier === "all" ? tt("الكل", "All") : t(`customer.${tier}`)}
+                {tier !== "all" && <span>{tierCounts[tier]}</span>}
+              </button>
+            ))}
+          </div>
+          <span className="aps-customers-result-count">
+            {filteredCustomers.length.toLocaleString()} {tt("نتيجة", "results")}
+          </span>
+        </div>
+
+        {loading ? (
+          <div className="aps-customers-state-grid" aria-live="polite">
+            {Array.from({ length: 6 }, (_, index) => <div className="aps-customer-skeleton" key={index} />)}
+          </div>
+        ) : loadError ? (
+          <div className="aps-customers-empty-state">
+            <span className="aps-customers-empty-icon"><Users size={24} /></span>
+            <h3>{tt("تعذر تحميل العملاء", "Unable to load customers")}</h3>
+            <p>{tt("راجع اتصالك أو صلاحيات الوصول ثم حاول مرة أخرى.", "Check your connection or access permissions, then try again.")}</p>
+          </div>
+        ) : filteredCustomers.length === 0 ? (
+          <div className="aps-customers-empty-state">
+            <span className="aps-customers-empty-icon"><Search size={24} /></span>
+            <h3>{tt("لا توجد نتائج مطابقة", "No matching customers")}</h3>
+            <p>{tt("جرّب البحث برقم مختلف أو غيّر تصنيف العملاء.", "Try another name or phone number, or choose a different segment.")}</p>
+            {(search || activeTier !== "all") && (
+              <button type="button" className="aps-customers-reset" onClick={() => { setSearch(""); setActiveTier("all"); }}>
+                {tt("مسح الفلاتر", "Clear filters")}
+              </button>
+            )}
+          </div>
+        ) : (
+          <div className="aps-customers-grid">
+            {filteredCustomers.map((customer) => {
+              const tier = resolveCustomerTier(customer);
+              return (
+                <button
+                  type="button"
+                  key={customer.id}
+                  className="aps-customer-card"
+                  onClick={() => navigate(`/customers/${customer.id}`)}
+                  aria-label={`${tt("فتح ملف العميل", "Open customer profile")}: ${customer.name || t("common.unknown")}`}
+                >
+                  <div className="aps-customer-card-top">
+                    <span className={`aps-customer-avatar tier-${tier.key}`}>{initials(customer.name)}</span>
+                    <span className={`aps-customer-tier tier-${tier.key}`}>
+                      <span className="aps-customer-tier-dot" />
+                      {t(`customer.${tier.key}`)}
+                    </span>
+                    <span className="aps-customer-open-icon"><ArrowUpRight size={16} /></span>
+                  </div>
+
+                  <div className="aps-customer-card-identity">
+                    <h3>{customer.name || t("common.unknown")}</h3>
+                    <span>{customer.phone || "—"}</span>
+                  </div>
+
+                  <div className="aps-customer-card-metrics">
+                    <div>
+                      <span>{t("customer.totalSpent")}</span>
+                      <strong>{(Number(customer.totalSpent) || 0).toLocaleString()} <small>EGP</small></strong>
+                    </div>
+                    <div>
+                      <span>{t("customer.orders")}</span>
+                      <strong>{(Number(customer.ordersCount) || 0).toLocaleString()}</strong>
+                    </div>
+                  </div>
+
+                  <div className="aps-customer-card-footer">
+                    <span><CalendarDays size={14} />{t("customer.lastVisit")}</span>
+                    <strong>{customerLastVisit(customer)}</strong>
+                  </div>
+                  <div className="aps-customer-card-refunded">
+                    <span><RotateCcw size={12} />{t("customer.refunded")}</span>
+                    <strong>{(Number(customer.totalRefunded) || 0).toLocaleString()} EGP</strong>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </section>
+    </main>
   );
 }

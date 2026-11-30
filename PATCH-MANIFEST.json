@@ -1,45 +1,9 @@
 {
-  "name": "APS Dashboard Waste and Financial Operations Patch",
+  "name": "APS POS Discounts React State Fix",
   "version": "1.0.0",
-  "type": "focused-cumulative-frontend-patch",
-  "appliesAfter": [
-    "APS Executive Dashboard Insights Patch",
-    "APS Dashboard Sidebar Patch",
-    "APS Dashboard Arabic Label Fix"
-  ],
+  "created": "2026-11-30",
   "files": [
-    "src/pages/Dashboard.jsx",
-    "src/pages/Dashboard.css",
-    "src/hooks/useExecutiveDashboardData.js",
-    "src/i18n.js",
-    "PATCH-README.md",
-    "PATCH-MANIFEST.json"
+    "src/features/sales/components/cart/CartItemCard.jsx"
   ],
-  "features": [
-    "Waste quantity analytics only, without cost calculations",
-    "Separate oil waste ML quantities from all other product PCS quantities",
-    "Top wasted oils and top wasted piece-based products",
-    "Waste breakdown by branch and recorded waste reason",
-    "Waste quantity comparison alert against the previous period",
-    "Expense totals, categories, branch breakdown and ratio to net sales",
-    "Expense change against the previous period and increase alert",
-    "Employee advance totals by employee and branch, without unsupported balance claims",
-    "Incentive totals by employee and branch, without unsupported payment-status claims"
-  ],
-  "noSchemaChanges": true,
-  "noCloudFunctionsChanges": true,
-  "noFirestoreRulesChanges": true,
-  "noNewDependencies": true,
-  "noFirebaseDeployRequired": true,
-  "validation": {
-    "jsxJavascriptTranspile": "passed",
-    "hookNodeCheck": "passed",
-    "cssParse": "passed",
-    "relativeImportResolution": "passed: 20 imports",
-    "dashboardTranslationReferences": "passed: 194 references, no missing EN/AR keys",
-    "wasteAggregationSmokeTest": "passed",
-    "financialAggregationSmokeTest": "passed",
-    "viteBuild": "not-run: dependencies unavailable in patch preparation environment",
-    "eslint": "not-run: dependencies unavailable in patch preparation environment"
-  }
+  "scope": "Fix React ref access during render in the item-discount input without changing discount business rules."
 }

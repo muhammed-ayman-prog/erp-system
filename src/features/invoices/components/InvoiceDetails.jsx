@@ -32,6 +32,7 @@ export default function InvoiceDetails(props) {
     handlePrint,
 
     formatDateTime,
+    formatDate,
 
     netTotal,
 
@@ -86,6 +87,7 @@ export default function InvoiceDetails(props) {
               formatDateTime={
                 formatDateTime
               }
+              formatDate={formatDate}
               isMobile={isMobile}
               t={t}
               setDropdownOpen={

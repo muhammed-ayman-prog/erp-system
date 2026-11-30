@@ -1,8 +1,13 @@
 import BonusStats from "../components/BonusStats";
 import BonusForm from "../forms/BonusForm";
 import BonusesTable from "../tables/BonusesTable";
+import BranchDailyTargetForm from "../forms/BranchDailyTargetForm";
+import BranchDailyTargetsTable from "../tables/BranchDailyTargetsTable";
+import { useTranslate } from "../../../useTranslate";
 
 export default function BonusSection(props) {
+  const { t } = useTranslate();
+
   return (
     <>
       <BonusStats
@@ -40,6 +45,28 @@ export default function BonusSection(props) {
         loading={props.isAddingBonus}
         onSubmit={props.handleAddBonus}
       />
+
+      <div style={{ marginTop: 28 }}>
+        <h3 style={{ margin: "0 0 12px" }}>{t("expenses.branchDailyTarget")}</h3>
+        <BranchDailyTargetsTable
+          targets={props.branchDailyTargets}
+          branches={props.branches}
+          formatMoney={props.formatMoney}
+          onEdit={props.onEditBranchDailyTarget}
+        />
+        <BranchDailyTargetForm
+          branchId={props.writeBranchId}
+          branchName={props.writeBranchName}
+          amount={props.branchDailyTargetAmount}
+          setAmount={props.setBranchDailyTargetAmount}
+          note={props.branchDailyTargetNote}
+          setNote={props.setBranchDailyTargetNote}
+          businessDate={props.branchDailyTargetBusinessDate}
+          setBusinessDate={props.setBranchDailyTargetBusinessDate}
+          loading={props.isAddingBranchDailyTarget}
+          onSubmit={props.handleAddBranchDailyTarget}
+        />
+      </div>
     </>
   );
 }

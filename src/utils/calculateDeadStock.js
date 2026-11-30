@@ -1,3 +1,5 @@
+import { getBusinessDateKey, getRecordBusinessDate } from "./businessDay";
+
 export default function calculateDeadStock(
   salesDocs,
   inventoryDocs,
@@ -10,6 +12,7 @@ export default function calculateDeadStock(
   const inventoryMap = {};
   const productMeta = {};
   const lastSaleMap = {};
+  const todayBusinessDate = getBusinessDateKey();
 
   // =========================
   // Products Meta
@@ -62,13 +65,9 @@ export default function calculateDeadStock(
       return;
     }
 
-    const saleDate =
+    const saleBusinessDate = getRecordBusinessDate(sale, ["saleDate", "createdAt"]);
 
-      sale.createdAt?.toDate?.() ||
-
-      new Date(sale.createdAt);
-
-    if (!sale.items) return;
+    if (!saleBusinessDate || !sale.items) return;
 
     sale.items.forEach(item => {
 
@@ -80,14 +79,8 @@ export default function calculateDeadStock(
       const currentLastSale =
         lastSaleMap[productId];
 
-      if (
-        !currentLastSale ||
-        saleDate > currentLastSale
-      ) {
-
-        lastSaleMap[productId] =
-          saleDate;
-
+      if (!currentLastSale || saleBusinessDate > currentLastSale) {
+        lastSaleMap[productId] = saleBusinessDate;
       }
 
     });
@@ -136,20 +129,11 @@ export default function calculateDeadStock(
       return;
     }
 
-    const diffDays = Math.floor(
-
-      (
-        Date.now() -
-        lastSale.getTime()
-      )
-
-      /
-
-      (
-        1000 * 60 * 60 * 24
-      )
-
-    );
+    const lastSaleDate = new Date(`${lastSale}T12:00:00.000Z`);
+    const todayDate = new Date(`${todayBusinessDate}T12:00:00.000Z`);
+    const diffDays = Number.isFinite(lastSaleDate.getTime()) && Number.isFinite(todayDate.getTime())
+      ? Math.max(0, Math.floor((todayDate.getTime() - lastSaleDate.getTime()) / 86400000))
+      : 0;
 
     // ✅ Skip active products
     if (diffDays < DEAD_DAYS) {

@@ -1,0 +1,102 @@
+{
+  "name": "APS Performance Optimization Patch",
+  "baseline_archive": "APS-Performance-Optimization-Source.zip",
+  "baseline_commit": "not included in uploaded archive",
+  "modified_files": [
+    "src/firebase.js",
+    "src/App.jsx",
+    "src/migrateInventory.js",
+    "src/hooks/useExecutiveDashboardData.js",
+    "src/hooks/useDashboardData.js",
+    "src/utils/exportReports.js",
+    "src/utils/logAction.js",
+    "src/utils/exportClosingPDF.js",
+    "src/constants/branches.js",
+    "src/components/Notifications.jsx",
+    "src/components/Layout.jsx",
+    "src/store/useAuth.js",
+    "src/pages/Inventory.jsx",
+    "src/pages/Pricing.jsx",
+    "src/pages/Settings.jsx",
+    "src/pages/Users.jsx",
+    "src/pages/Logs.jsx",
+    "src/pages/Login.jsx",
+    "src/pages/Branches.jsx",
+    "src/pages/Home.jsx",
+    "src/pages/DailyClosingHistory.jsx",
+    "src/pages/DailyClosing.jsx",
+    "src/pages/Reports.jsx",
+    "src/pages/CustomerProfile.jsx",
+    "src/pages/Returns.jsx",
+    "src/pages/Customers.jsx",
+    "src/features/invoices/Invoices.jsx",
+    "src/features/targets/TargetsPage.jsx",
+    "src/features/expenses/ExpensesPage.jsx",
+    "src/features/operations/Operations.jsx",
+    "src/features/branches/services/branchesService.js",
+    "src/features/sales/hooks/useProducts.js",
+    "src/features/sales/services/salesService.js",
+    "src/features/sales/services/checkoutService.js",
+    "src/features/operations/hooks/useTransferRequests.js",
+    "src/features/operations/services/transferRequestsService.js",
+    "src/features/expenses/hooks/useLoans.js",
+    "src/features/expenses/hooks/useExpenses.js",
+    "src/features/expenses/hooks/useBonuses.js",
+    "src/features/expenses/services/expensesService.js",
+    "src/features/waste/services/wasteService.js",
+    "src/features/customers/hooks/useCustomerLookup.js",
+    "src/features/targets/services/targetsService.js",
+    "src/features/reports/utils/exportMonthlyReport.js",
+    "src/features/reports/services/reportService.js",
+    "src/features/users/services/users.service.js",
+    "src/features/invoices/hooks/useInvoices.js",
+    "src/features/invoices/hooks/useInvoiceReturns.js",
+    "src/features/invoices/hooks/useReturns.js",
+    "src/features/invoices/services/invoiceService.js",
+    "src/features/invoices/services/cancelInvoice.js",
+    "src/features/invoices/services/handlePartialRefund.js",
+    "src/features/returns/hooks/useReturnedItems.js",
+    "src/features/purchases/services/purchasesService.js",
+    "src/features/purchases/history/hooks/usePurchaseStockDetails.js",
+    "src/features/purchases/history/hooks/usePurchaseHistory.js",
+    "src/features/purchases/history/hooks/usePurchaseCatalog.js",
+    "src/features/purchases/history/hooks/usePurchaseMovements.js",
+    "src/features/purchases/history/services/undoPurchaseService.js",
+    "src/assets/fonts/amiriFont.js"
+  ],
+  "added_files": [
+    "src/firebaseFunctions.js",
+    "src/firebaseApp.js",
+    "src/firebaseDb.js",
+    "src/firebaseAuth.js",
+    "public/fonts/Amiri-Regular.ttf",
+    "src/utils/registerAmiriFont.js"
+  ],
+  "deleted_files": [
+    "src/assets/fonts/Amiri-Regular-normal.js"
+  ],
+  "manual_cleanup": [
+    "src/assets/fonts/Amiri-Regular-normal.js"
+  ],
+  "static_dependency_graph": {
+    "baseline": {
+      "js_jsx_modules": 129,
+      "source_mib": 1.38
+    },
+    "optimized": {
+      "js_jsx_modules": 22,
+      "source_mib": 0.13
+    },
+    "note": "AST source graph from src/main.jsx; not production bundle size"
+  },
+  "checks": {
+    "source_archive_integrity": "PASS",
+    "js_jsx_transpile_parse": "PASS - 309 files",
+    "relative_import_resolution": "PASS - 309 files",
+    "eslint": "NOT RUN - node_modules not supplied",
+    "vite_build": "NOT RUN - node_modules not supplied"
+  },
+  "backend_changes": false,
+  "firestore_rules_or_schema_changes": false,
+  "business_logic_changes_intended": false
+}

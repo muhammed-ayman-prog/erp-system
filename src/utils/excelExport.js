@@ -1,6 +1,7 @@
 import ExcelJS from "exceljs";
 import { saveAs } from "file-saver";
 import toast from "react-hot-toast";
+import { normalizeBusinessDateKey } from "./businessDay";
 
 const EXCEL_MIME =
   "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
@@ -221,8 +222,9 @@ function normalizeCellValue(value, key, lang = currentLanguage()) {
   if (typeof value === "object" && typeof value.seconds === "number") {
     return new Date(value.seconds * 1000);
   }
-  if (typeof value === "string" && DATE_FIELDS.has(key) && /^\d{4}-\d{2}-\d{2}$/.test(value)) {
-    return new Date(`${value}T00:00:00.000Z`);
+  if (typeof value === "string" && DATE_FIELDS.has(key)) {
+    const businessDateKey = normalizeBusinessDateKey(value);
+    if (businessDateKey) return new Date(`${businessDateKey}T12:00:00.000Z`);
   }
   if (typeof value === "object") {
     try {

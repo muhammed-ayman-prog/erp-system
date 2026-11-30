@@ -5,7 +5,8 @@ export function useSales(
   productsWithStock,
   discount,
   pricing,
-  toast
+  toast,
+  user
 )
  {
   const normalize = (value) =>
@@ -13,6 +14,20 @@ export function useSales(
     ?.toString()
     ?.trim()
     ?.toLowerCase();
+  const roundMoney = (value) => Math.round((Number(value || 0) + Number.EPSILON) * 100) / 100;
+  const isOwner = String(user?.role || "").trim().toLowerCase() === "owner";
+  const getDiscountableUnitPrice = (item) => {
+    if (normalize(item?.containerType) === "oil") {
+      const selectedMl = Number(item?.selectedMl ?? item?.oilQty ?? 0);
+      const oilLinePrice = Number(item?.pricePerMl || 0) * selectedMl;
+      return Number.isFinite(oilLinePrice) && oilLinePrice > 0
+        ? oilLinePrice
+        : Number(item?.price || 0);
+    }
+    return Number(item?.price || 0);
+  };
+  const getItemDiscountQuantity = (item) =>
+    normalize(item?.containerType) === "oil" ? 1 : Math.max(1, Number(item?.qty) || 1);
   const getOilCompositionKey = (item) => {
   if (
     (item?.containerType || "").toLowerCase().trim() === "oil"
@@ -81,7 +96,25 @@ const isSameCartItem = (a, b) => {
         return [];
       }
     };
-    return [...readStoredItems("cart"), ...readStoredItems("returnedCart")];
+    const storedItems = [
+      ...readStoredItems("cart"),
+      ...readStoredItems("returnedCart"),
+    ];
+
+    // Normalize old persisted carts before rendering so stale or manually
+    // edited localStorage values can never display/apply a discount above the
+    // current per-piece limit or above the current line's unit value.
+    return storedItems.map((item) => {
+      const requestedDiscount = Number(item?.unitDiscount);
+      const safeRequestedDiscount = Number.isFinite(requestedDiscount)
+        ? Math.max(0, requestedDiscount)
+        : 0;
+      const maximumDiscount = Math.min(50, Math.max(0, getDiscountableUnitPrice(item)));
+      return {
+        ...item,
+        unitDiscount: roundMoney(Math.min(safeRequestedDiscount, maximumDiscount)),
+      };
+    });
   });
 
 useEffect(() => {
@@ -138,6 +171,7 @@ const addToCart = (product) => {
               oilQty: combinedMl,
               pricePerMl,
               price: pricePerMl * combinedMl,
+              unitDiscount: Math.min(50, Number(item.unitDiscount) || 0, roundMoney(pricePerMl * combinedMl)),
             }
           : item
         );
@@ -151,6 +185,7 @@ const addToCart = (product) => {
           selectedMl: incomingMl,
           oilQty: incomingMl,
           price: Number(product.pricePerMl || 0) * incomingMl,
+          unitDiscount: 0,
           category: product.category,
         },
       ];
@@ -168,7 +203,7 @@ const addToCart = (product) => {
       );
     }
 
-    return [...prev, { ...product, qty: 1, category: product.category }];
+    return [...prev, { ...product, qty: 1, unitDiscount: 0, category: product.category }];
   });
 
   return product.name;
@@ -176,17 +211,26 @@ const addToCart = (product) => {
 
 const updateCartItem = (originalItem, updatedItem) => {
   setCart(prev =>
-    prev.map(item =>
-      isSameCartItem(item, originalItem)
-        ? {
-            ...updatedItem,
-            qty: originalItem.qty ?? 1
-          }
-        : item
-    )
+    prev.map(item => {
+      if (!isSameCartItem(item, originalItem)) return item;
+      const mergedItem = { ...updatedItem, qty: originalItem.qty ?? 1 };
+      const requestedDiscount = Number(updatedItem.unitDiscount ?? originalItem.unitDiscount) || 0;
+      mergedItem.unitDiscount = roundMoney(Math.min(50, Math.max(0, requestedDiscount), getDiscountableUnitPrice(mergedItem)));
+      return mergedItem;
+    })
   );
 
   return updatedItem.name;
+};
+
+const updateItemDiscount = (target, value) => {
+  const parsed = value === "" ? 0 : Number(value);
+  const requested = Number.isFinite(parsed) ? Math.max(0, parsed) : 0;
+  setCart(prev => prev.map(item => {
+    if (!isSameCartItem(item, target)) return item;
+    const maximum = Math.min(50, Math.max(0, getDiscountableUnitPrice(item)));
+    return { ...item, unitDiscount: roundMoney(Math.min(requested, maximum)) };
+  }));
 };
 const removeItem = (target) => {
   setCart(prev =>
@@ -247,7 +291,8 @@ const decreaseQty = (target) => {
   return {
     ...item,
     selectedMl: newMl,
-    price: (item.pricePerMl || 0) * newMl
+    price: (item.pricePerMl || 0) * newMl,
+    unitDiscount: roundMoney(Math.min(Number(item.unitDiscount) || 0, 50, (item.pricePerMl || 0) * newMl))
   };
 })()
             : {
@@ -263,7 +308,7 @@ const decreaseQty = (target) => {
       )
   );
 };
-const subtotal = cart.reduce((sum, item) => {
+const subtotal = roundMoney(cart.reduce((sum, item) => {
   if (item.containerType === "oil") {
     return (
       sum +
@@ -272,10 +317,18 @@ const subtotal = cart.reduce((sum, item) => {
     );
   }
 
-  return sum + (item.price || 0) * item.qty;
-}, 0);
+  return sum + (item.price || 0) * (item.qty || 1);
+}, 0));
 
-const total = Math.max(0, subtotal - discount);
+const itemDiscountTotal = roundMoney(cart.reduce((sum, item) => {
+  const unitDiscount = Math.max(0, Math.min(50, Number(item.unitDiscount) || 0));
+  return sum + unitDiscount * getItemDiscountQuantity(item);
+}, 0));
+const remainingAfterItemDiscount = Math.max(0, roundMoney(subtotal - itemDiscountTotal));
+const effectiveInvoiceDiscount = isOwner
+  ? roundMoney(Math.min(remainingAfterItemDiscount, Math.max(0, Number(discount) || 0)))
+  : 0;
+const total = Math.max(0, roundMoney(remainingAfterItemDiscount - effectiveInvoiceDiscount));
 const getPrice = (product, size, containerType) => {
   if (containerType === "oil") {
 
@@ -648,7 +701,8 @@ if (!employeeId || !employeeName?.trim()) {
   branchToUse: selectedBranch,
   total,
   subtotal,
-  discount,
+  itemDiscountTotal,
+  discount: effectiveInvoiceDiscount,
 
   paymentMethod: resolvedPaymentMethod,
   payments: checkoutPayments,
@@ -698,10 +752,13 @@ return {
   setCart,
   addToCart,
   updateCartItem,
+  updateItemDiscount,
   removeItem,
   increaseQty,
   decreaseQty,
   subtotal,
+  itemDiscountTotal,
+  discount: effectiveInvoiceDiscount,
   total,
   getPrice,
   handleCheckout,

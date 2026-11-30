@@ -1,15 +1,5 @@
-import { cloneElement, useEffect, useMemo, useRef, useState } from "react";
+import { cloneElement, lazy, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import {
-  Area,
-  AreaChart,
-  Bar,
-  BarChart,
-  CartesianGrid,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from "recharts";
 import {
   Activity,
   BarChart3,
@@ -47,6 +37,11 @@ import { buildReportsModel, cairoDateKey, daysInRange, recordDateKey } from "../
 import AppPageHeader from "../components/ui/AppPageHeader";
 import AppButton from "../components/ui/AppButton";
 import AppCard from "../components/ui/AppCard";
+import { getBusinessDayBounds } from "../utils/businessDay";
+import DeferredChart from "../components/ui/DeferredChart";
+
+const ReportsNetSalesChart = lazy(() => import("../components/charts/ReportsNetSalesChart"));
+const ReportsHourlyChart = lazy(() => import("../components/charts/ReportsHourlyChart"));
 
 const emptyData = {
   branches: [], sales: [], returns: [], expenses: [], loans: [], bonuses: [],
@@ -104,18 +99,9 @@ function asRows(snapshot) {
 }
 
 function getCairoDayStart(dateKey) {
-  const [year, month, day] = dateKey.split("-").map(Number);
-  const utcStart = Date.UTC(year, month - 1, day);
-  const referenceNoon = new Date(utcStart + 12 * 60 * 60 * 1000);
-  const offsetLabel = new Intl.DateTimeFormat("en-US", {
-    timeZone: "Africa/Cairo",
-    timeZoneName: "longOffset",
-  }).formatToParts(referenceNoon).find((part) => part.type === "timeZoneName")?.value || "GMT";
-  const offsetMatch = offsetLabel.match(/^GMT([+-])(\d{2}):(\d{2})$/);
-  if (!offsetMatch) return new Date(utcStart);
-  const direction = offsetMatch[1] === "+" ? 1 : -1;
-  const offsetMinutes = direction * (Number(offsetMatch[2]) * 60 + Number(offsetMatch[3]));
-  return new Date(utcStart - offsetMinutes * 60 * 1000);
+  const bounds = getBusinessDayBounds(dateKey);
+  if (!bounds) throw new Error(`Invalid Cairo business date: ${dateKey}`);
+  return bounds.start;
 }
 
 function addOneDay(dateKey) {
@@ -392,12 +378,12 @@ export default function Reports() {
 
   const recordRows = {
     sales: model.records.sales.map((row) => ({ id: row.id, invoice: row.invoiceNumber || row.id, date: recordDateKey(row, ["businessDate", "saleDate", "createdAt"]) || "—", branch: row.branchName || "—", employee: row.employeeName || "—", total: invoiceAmountSafe(row), status: row.status || "—" })),
-    returns: model.records.returns.map((row) => ({ id: row.id, invoice: row.invoiceId || row.invoiceDocId || "—", date: row.businessDate || recordDateKey(row, ["refundDate", "createdAt"]) || "—", branch: row.branchName || "—", employee: row.employeeName || "—", amount: Number(row.price || 0), quantity: Number(row.quantity || 0) })),
+    returns: model.records.returns.map((row) => ({ id: row.id, invoice: row.invoiceId || row.invoiceDocId || "—", date: recordDateKey(row, ["refundDate", "createdAt"]) || "—", branch: row.branchName || "—", employee: row.employeeName || "—", amount: Number(row.price || 0), quantity: Number(row.quantity || 0) })),
     expenses: model.records.expenses.map((row) => ({ id: row.id, date: recordDateKey(row, ["businessDate", "createdAt"]) || "—", branch: row.branchName || "—", category: row.category || "—", note: row.note || "", amount: Number(row.amount || 0) })),
     purchases: model.records.purchaseDetails,
-    waste: model.records.waste.map((row) => ({ id: row.id, date: row.businessDate || "—", branch: row.branchName || "—", product: row.productName || row.productId || "—", quantity: Number(row.quantity || 0), reason: row.wasteType || "—" })),
-    adjustments: model.records.adjustments.map((row) => ({ id: row.id, date: row.businessDate || "—", branch: row.branchName || "—", product: row.productName || row.productId || "—", type: row.adjustType || "—", quantity: Number(row.qty || 0), reason: row.reason || "" })),
-    closings: model.records.dailyClosings.map((row) => ({ id: row.id, date: row.businessDate || recordDateKey(row, ["date", "createdAt"]) || "—", branch: row.branchName || "—", cash: Number(row.cashTotal || row.cash || 0), visa: Number(row.visaTotal || row.visa || 0), instapay: Number(row.instapayTotal || row.instapay || 0), status: row.status || "—" })),
+    waste: model.records.waste.map((row) => ({ id: row.id, date: recordDateKey(row, ["createdAt"]) || "—", branch: row.branchName || "—", product: row.productName || row.productId || "—", quantity: Number(row.quantity || 0), reason: row.wasteType || "—" })),
+    adjustments: model.records.adjustments.map((row) => ({ id: row.id, date: recordDateKey(row, ["createdAt"]) || "—", branch: row.branchName || "—", product: row.productName || row.productId || "—", type: row.adjustType || "—", quantity: Number(row.qty || 0), reason: row.reason || "" })),
+    closings: model.records.dailyClosings.map((row) => ({ id: row.id, date: recordDateKey(row, ["date", "createdAt"]) || "—", branch: row.branchName || "—", cash: Number(row.cashTotal || row.cash || 0), visa: Number(row.visaTotal || row.visa || 0), instapay: Number(row.instapayTotal || row.instapay || 0), status: row.status || "—" })),
     logs: model.records.logs.map((row) => ({ id: row.id, date: recordDateKey(row, ["createdAt"]) || "—", action: row.action || "—", module: row.module || "—", by: row.performedByName || "—", branch: row.branchName || "—", status: row.status || "—" })),
   };
 
@@ -566,7 +552,7 @@ export default function Reports() {
               </div>
               <div className="aps-owner-report-chart-grid">
                 <ReportSection title={label("اتجاه صافي المبيعات", "Net sales trend")} description={label("المبيعات بعد خصم المرتجعات حسب تاريخ العملية.", "Sales less refunds by transaction date.")} icon={<TrendingUp size={18} />}>
-                  <MeasuredChart className="aps-owner-report-chart"><AreaChart data={model.dailyRows} margin={{ top: 12, right: 8, left: -12, bottom: 0 }}><defs><linearGradient id="apsReportNetGradient" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="var(--aps-chart-1)" stopOpacity={0.24} /><stop offset="95%" stopColor="var(--aps-chart-1)" stopOpacity={0.02} /></linearGradient></defs><CartesianGrid stroke="var(--aps-border)" strokeDasharray="3 5" vertical={false} /><XAxis dataKey="date" tickFormatter={(value) => value.slice(5)} tick={{ fill: "var(--aps-text-muted)", fontSize: 10 }} axisLine={false} tickLine={false} /><YAxis tick={{ fill: "var(--aps-text-muted)", fontSize: 10 }} axisLine={false} tickLine={false} /><Tooltip formatter={(value) => money(value, lang)} /><Area type="monotone" dataKey="netSales" stroke="var(--aps-chart-1)" fill="url(#apsReportNetGradient)" strokeWidth={2.5} /></AreaChart></MeasuredChart>
+                  <MeasuredChart className="aps-owner-report-chart"><DeferredChart component={ReportsNetSalesChart} className="aps-deferred-chart-fill" data={model.dailyRows} formatValue={(value) => money(value, lang)} fallbackLabel={label("جاري تحميل الرسم البياني...", "Loading chart…")} /></MeasuredChart>
                 </ReportSection>
                 <ReportSection title={label("ترتيب الفروع حسب التارجت", "Branch target ranking")} description={label("ترتيب تنازلي وفق صافي المبيعات مقارنة بالتارجت المحسوب للفترة.", "Descending by net sales against prorated target for the selected range.")} icon={<Target size={18} />}>
                   <ReportTable lang={lang} columns={branchColumns.slice(0, 2).concat(branchColumns.slice(5))} rows={model.branchRows.slice(0, 6)} />
@@ -598,7 +584,7 @@ export default function Reports() {
                 <div><small>{label("أعلى قيمة مبيعات", "Highest sales hour")}</small><strong>{model.peakHour ? `${model.peakHour.label} · ${money(model.peakHour.sales, lang)} ${currencyLabel}` : "—"}</strong></div>
                 <div><small>{label("أقل قيمة في ساعة نشطة", "Lowest sales in an active hour")}</small><strong>{model.quietHour ? `${model.quietHour.label} · ${money(model.quietHour.sales, lang)} ${currencyLabel}` : "—"}</strong></div>
               </div>
-              <MeasuredChart className="aps-owner-report-chart aps-owner-report-hour-chart"><BarChart data={model.hourlyRows} margin={{ top: 12, right: 8, left: -12, bottom: 0 }}><CartesianGrid stroke="var(--aps-border)" strokeDasharray="3 5" vertical={false} /><XAxis dataKey="label" tick={{ fill: "var(--aps-text-muted)", fontSize: 10 }} axisLine={false} tickLine={false} interval={1} /><YAxis tick={{ fill: "var(--aps-text-muted)", fontSize: 10 }} axisLine={false} tickLine={false} /><Tooltip formatter={(value, name) => [name === "sales" ? money(value, lang) : number(value, lang), name === "sales" ? label("المبيعات", "Sales") : label("الفواتير", "Invoices")]} /><Bar dataKey="sales" fill="var(--aps-chart-2)" radius={[5, 5, 0, 0]} /></BarChart></MeasuredChart>
+              <MeasuredChart className="aps-owner-report-chart aps-owner-report-hour-chart"><DeferredChart component={ReportsHourlyChart} className="aps-deferred-chart-fill" data={model.hourlyRows} formatValue={(value, name) => [name === "sales" ? money(value, lang) : number(value, lang), name === "sales" ? label("المبيعات", "Sales") : label("الفواتير", "Invoices")]} fallbackLabel={label("جاري تحميل الرسم البياني...", "Loading chart…")} /></MeasuredChart>
               <ReportTable lang={lang} columns={[{ key: "label", title: label("الساعة", "Hour") }, { key: "invoices", title: label("عدد الفواتير", "Invoices"), align: "end", render: (row) => number(row.invoices, lang) }, { key: "sales", title: label("المبيعات", "Sales"), align: "end", render: (row) => money(row.sales, lang) }]} rows={model.hourlyRows.filter((row) => row.invoices > 0)} />
               <h4>{label("ساعة الذروة وأقل ساعة نشطة لكل فرع", "Peak and quietest active hour by branch")}</h4>
               <ReportTable lang={lang} columns={[{ key: "branchName", title: label("الفرع", "Branch") }, { key: "peakHour", title: label("ذروة البيع", "Peak hour") }, { key: "peakSales", title: label("قيمة الذروة", "Peak sales"), align: "end", render: (row) => money(row.peakSales, lang) }, { key: "quietHour", title: label("أقل ساعة نشطة", "Quietest active hour") }, { key: "quietSales", title: label("قيمة الساعة", "Hour sales"), align: "end", render: (row) => money(row.quietSales, lang) }, { key: "invoiceCount", title: label("الفواتير", "Invoices"), align: "end", render: (row) => number(row.invoiceCount, lang) }]} rows={model.branchHourlyRows} />

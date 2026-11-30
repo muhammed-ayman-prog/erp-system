@@ -16,6 +16,32 @@ export default defineConfig({
         clientsClaim: true,
         skipWaiting: true,
         maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
+        // Large, on-demand feature bundles should not be downloaded during the
+        // initial PWA install. Their hashed URLs are cached after first use.
+        globIgnores: [
+          "**/excelExport-*.js",
+          "**/jspdf.es.min-*.js",
+          "**/jspdf.plugin.autotable-*.js",
+          "**/html2canvas-*.js",
+          "**/CartesianChart-*.js",
+        ],
+        runtimeCaching: [
+          {
+            urlPattern: /\/assets\/(?:excelExport|jspdf\.es\.min|jspdf\.plugin\.autotable|html2canvas|CartesianChart)-[^/]+\.js$/,
+            handler: "CacheFirst",
+            options: {
+              cacheName: "aps-on-demand-feature-assets",
+              expiration: {
+                maxEntries: 24,
+                maxAgeSeconds: 30 * 24 * 60 * 60,
+                purgeOnQuotaError: true,
+              },
+              cacheableResponse: {
+                statuses: [0, 200],
+              },
+            },
+          },
+        ],
       },
       manifest: {
         id: "/",

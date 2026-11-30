@@ -1,0 +1,38 @@
+.aps-deferred-chart-placeholder {
+  display: block;
+  width: 100%;
+  height: 100%;
+  min-height: 100px;
+  overflow: hidden;
+  border-radius: 10px;
+  background: linear-gradient(
+    100deg,
+    var(--aps-surface-soft) 20%,
+    color-mix(in srgb, var(--aps-surface-soft) 58%, var(--aps-border)) 42%,
+    var(--aps-surface-soft) 64%
+  );
+  background-size: 220% 100%;
+  animation: aps-deferred-chart-shimmer 1.5s ease-in-out infinite;
+}
+
+.aps-deferred-chart-placeholder[role="status"] {
+  display: grid;
+  place-items: center;
+  color: var(--aps-text-muted);
+  font-size: 11px;
+}
+
+@keyframes aps-deferred-chart-shimmer {
+  from { background-position: 100% 0; }
+  to { background-position: -120% 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .aps-deferred-chart-placeholder { animation: none; }
+}
+
+.aps-deferred-chart-fill {
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+}

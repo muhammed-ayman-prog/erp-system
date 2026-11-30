@@ -14,6 +14,7 @@ import LogsFilters from "../components/logs/LogsFilters";
 import LogsTable from "../components/logs/LogsTable";
 import normalizeLog from "../utils/logs/normalizeLog";
 import { useTranslate } from "../useTranslate";
+import { getBusinessDateKey } from "../utils/businessDay";
 
 const PAGE_SIZE = 50;
 
@@ -127,11 +128,10 @@ export default function Logs() {
     });
   }, [logs, search, moduleFilter, actionFilter, statusFilter]);
 
-  const todayLogs = filteredLogs.filter((log) => {
-    if (!log.createdAt?.seconds) return false;
-    const logDate = new Date(log.createdAt.seconds * 1000);
-    return logDate.toDateString() === new Date().toDateString();
-  }).length;
+  const todayBusinessDate = getBusinessDateKey(new Date());
+  const todayLogs = filteredLogs.filter((log) =>
+    getBusinessDateKey(log.createdAt) === todayBusinessDate
+  ).length;
   const failedLogs = filteredLogs.filter((log) => log.status === "error").length;
 
   const isArabic = lang === "ar";

@@ -1,3 +1,4 @@
+import { useState } from "react";
 import {
   Plus,
   Minus,
@@ -23,8 +24,10 @@ export default function CartItemCard({
   increaseQty,
   decreaseQty,
   removeItem,
+  updateItemDiscount,
   productsWithStock,
-  popupActions
+  popupActions,
+  lang = "ar"
 }) {
   const {
     setSelectedProduct,
@@ -36,6 +39,11 @@ export default function CartItemCard({
     setShowPopup,
     setEditingItem
   } = popupActions;
+  const [discountDraft, setDiscountDraft] = useState("");
+  const [isDiscountEditing, setIsDiscountEditing] = useState(false);
+  const committedDiscount = Number(item.unitDiscount) > 0
+    ? String(item.unitDiscount)
+    : "";
 
   // دعم الخلطات الجديدة والفواتير القديمة ذات الزيت الواحد
   const oilComponents =
@@ -243,6 +251,82 @@ export default function CartItemCard({
               </strong>
             </div>
           ))}
+        </div>
+      )}
+
+      {/* Optional per-piece discount. The callable validates the same EGP 50 cap. */}
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: "10px",
+          padding: "9px 10px",
+          borderRadius: "10px",
+          background: theme.colors.cardSoft,
+          border: `1px solid ${theme.colors.border}`
+        }}
+      >
+        <div style={{ minWidth: 0, display: "flex", flexDirection: "column", gap: "3px" }}>
+          <strong style={{ fontSize: "12px", color: theme.colors.text }}>
+            {lang === "ar" ? "خصم القطعة" : "Item discount"}
+          </strong>
+          <span style={{ fontSize: "10px", color: theme.colors.textSecondary }}>
+            {lang === "ar" ? "اختياري · بحد أقصى 50 جنيه للقطعة" : "Optional · Max EGP 50 per piece"}
+          </span>
+        </div>
+        <label style={{ display: "flex", alignItems: "center", gap: "5px", flexShrink: 0 }}>
+          <input
+            type="number"
+            min="0"
+            max="50"
+            step="0.01"
+            inputMode="decimal"
+            aria-label={lang === "ar" ? `خصم القطعة ${item.name}` : `Item discount for ${item.name}`}
+            placeholder="0"
+            value={isDiscountEditing ? discountDraft : committedDiscount}
+            onFocus={() => {
+              setDiscountDraft(committedDiscount);
+              setIsDiscountEditing(true);
+            }}
+            onChange={(event) => {
+              const nextValue = event.target.value;
+              const parsedValue = nextValue === "" ? 0 : Number(nextValue);
+              const currentUnitPrice = item.containerType === "oil"
+                ? Number(item.pricePerMl || 0) * Number(item.selectedMl ?? item.oilQty ?? 0)
+                : Number(item.price || 0);
+              const maximumDiscount = Math.min(50, Math.max(0, currentUnitPrice));
+              const safeDraft = nextValue === ""
+                ? ""
+                : Number.isFinite(parsedValue)
+                  ? String(Math.min(maximumDiscount, Math.max(0, parsedValue)))
+                  : nextValue;
+              setDiscountDraft(safeDraft);
+              updateItemDiscount?.(item, safeDraft);
+            }}
+            onBlur={() => {
+              setIsDiscountEditing(false);
+            }}
+            style={{
+              width: "76px",
+              height: "34px",
+              padding: "0 7px",
+              borderRadius: "8px",
+              border: `1px solid ${theme.colors.border}`,
+              background: theme.colors.card,
+              color: theme.colors.text,
+              textAlign: "center",
+              fontSize: "13px",
+              fontWeight: 700
+            }}
+          />
+          <span style={{ fontSize: "10px", color: theme.colors.textSecondary }}>EGP</span>
+        </label>
+      </div>
+      {Number(item.unitDiscount) > 0 && (
+        <div style={{ display: "flex", justifyContent: "space-between", fontSize: "11px", color: "var(--aps-success)" }}>
+          <span>{lang === "ar" ? "إجمالي خصم السطر" : "Line discount total"}</span>
+          <strong>{(Number(item.unitDiscount) * (item.containerType === "oil" ? 1 : Number(item.qty || 1))).toLocaleString()} EGP</strong>
         </div>
       )}
 

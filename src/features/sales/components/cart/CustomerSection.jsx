@@ -52,6 +52,7 @@ useEffect(() => {
   };
 
 }, []);
+const customerTier = customerData ? getCustomerTier(customerData) : null;
   return (
     <div style={{ marginTop: "15px" }}>
 
@@ -119,43 +120,35 @@ useEffect(() => {
       />
 
       {/* Tier */}
-      {customerData && (
-
+      {customerTier && (
         <div style={{ marginBottom: "10px" }}>
-
-          <div style={{
-            display: "flex",
-            flexDirection: "column",
-            alignItems: "flex-start",
-            gap: "2px",
-            padding: "6px 12px",
-            borderRadius: "999px",
-            fontSize: "12px",
-            fontWeight: "600",
-
-            background:
-              getCustomerTier(customerData).background,
-
-            border: "1px solid color-mix(in srgb, var(--aps-text) 5%, transparent)"
-          }}>
-
-            <span>
-              {getCustomerTier(customerData).label}
-            </span>
-
-            <span style={{
-              fontSize: "10px",
-              color: "var(--aps-brand-600)",
-              fontWeight: "500"
-            }}>
-              {(customerData.ordersCount || 0)} Orders •{" "}
-              {customerData.totalSpent || 0} EGP
-            </span>
-
-          </div>
-
+          <span
+            aria-label={`Customer tier: ${customerTier.label}`}
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: "7px",
+              padding: "6px 11px",
+              borderRadius: "999px",
+              fontSize: "12px",
+              fontWeight: "700",
+              color: customerTier.color,
+              background: customerTier.background,
+              border: `1px solid ${customerTier.border}`,
+            }}
+          >
+            <span
+              aria-hidden="true"
+              style={{
+                width: "6px",
+                height: "6px",
+                borderRadius: "50%",
+                background: "currentColor",
+              }}
+            />
+            {customerTier.label}
+          </span>
         </div>
-
       )}
 
       {/* Sales Name */}

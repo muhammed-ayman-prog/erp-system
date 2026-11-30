@@ -6,6 +6,7 @@ import {
 
 import { theme } from "../../../../theme";
 import { useTranslate } from "../../../../useTranslate";
+import { getRecordBusinessDate, businessDateKeyToUtcDate } from "../../../../utils/businessDay";
 import PurchaseDetails from "./PurchaseDetails";
 
 
@@ -118,16 +119,11 @@ export default function HistoryTable({
 
 
 
-          const date =
-            purchase.createdAt?.seconds
-              ? new Date(
-                  purchase.createdAt.seconds * 1000
-                ).toLocaleDateString(
-                  lang === "ar"
-                    ? "ar-EG"
-                    : "en-US"
-                )
-              : "-";
+          const purchaseBusinessDate = getRecordBusinessDate(purchase, ["createdAt"]);
+          const purchaseDate = businessDateKeyToUtcDate(purchaseBusinessDate);
+          const date = purchaseDate
+            ? purchaseDate.toLocaleDateString(lang === "ar" ? "ar-EG" : "en-US", { timeZone: "UTC" })
+            : "-";
 
 
 

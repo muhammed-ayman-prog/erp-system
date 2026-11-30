@@ -12,6 +12,8 @@ import { subscribeBranchScopedCollection } from "../../../constants/branches";
 import {
   createBonusService,
   updateBonusService,
+  createBranchDailyTargetService,
+  updateBranchDailyTargetService,
 } from "../services/expensesService";
 import {
   getTodayBusinessDate,
@@ -24,6 +26,9 @@ export default function useBonuses({ branchId, writeBranchId = branchId, role, u
   const [bonuses, setBonuses] = useState([]);
   const [loadingBonuses, setLoadingBonuses] = useState(true);
   const [bonusesError, setBonusesError] = useState(null);
+  const [branchDailyTargets, setBranchDailyTargets] = useState([]);
+  const [loadingBranchDailyTargets, setLoadingBranchDailyTargets] = useState(true);
+  const [branchDailyTargetsError, setBranchDailyTargetsError] = useState(null);
   const [branchEmployees, setBranchEmployees] = useState([]);
   const [editBranchEmployees, setEditBranchEmployees] = useState([]);
 
@@ -33,14 +38,25 @@ export default function useBonuses({ branchId, writeBranchId = branchId, role, u
   const [bonusNote, setBonusNote] = useState("");
   const [businessDate, setBusinessDate] = useState(getTodayBusinessDate);
 
+  const [branchDailyTargetAmount, setBranchDailyTargetAmount] = useState("");
+  const [branchDailyTargetNote, setBranchDailyTargetNote] = useState("");
+  const [branchDailyTargetBusinessDate, setBranchDailyTargetBusinessDate] = useState(getTodayBusinessDate);
+
   const [editingBonus, setEditingBonus] = useState(null);
   const [editEmployeeData, setEditEmployeeData] = useState(null);
   const [editAmount, setEditAmount] = useState("");
   const [editNote, setEditNote] = useState("");
   const [editBusinessDate, setEditBusinessDate] = useState("");
 
+  const [editingBranchDailyTarget, setEditingBranchDailyTarget] = useState(null);
+  const [editBranchDailyTargetAmount, setEditBranchDailyTargetAmount] = useState("");
+  const [editBranchDailyTargetNote, setEditBranchDailyTargetNote] = useState("");
+  const [editBranchDailyTargetBusinessDate, setEditBranchDailyTargetBusinessDate] = useState("");
+
   const [isAddingBonus, setIsAddingBonus] = useState(false);
   const [isUpdatingBonus, setIsUpdatingBonus] = useState(false);
+  const [isAddingBranchDailyTarget, setIsAddingBranchDailyTarget] = useState(false);
+  const [isUpdatingBranchDailyTarget, setIsUpdatingBranchDailyTarget] = useState(false);
 
   useEffect(() => {
     if (!writeBranchId || writeBranchId === "all" || writeBranchId === "__all_assigned__") {
@@ -113,8 +129,51 @@ export default function useBonuses({ branchId, writeBranchId = branchId, role, u
   }, [branchId, role, user, t]);
 
   useEffect(() => {
+    let active = true;
+    setBranchDailyTargets([]);
+    setLoadingBranchDailyTargets(true);
+    setBranchDailyTargetsError(null);
+    if (!user || !branchId) {
+      setLoadingBranchDailyTargets(false);
+      return undefined;
+    }
+
+    const unsubscribe = subscribeBranchScopedCollection({
+      collectionRef: collection(db, "branchDailyTargets"),
+      user,
+      selectedBranch: branchId,
+      orderByField: "createdAt",
+      onData: (rows) => {
+        if (active) {
+          setBranchDailyTargets(rows);
+          setLoadingBranchDailyTargets(false);
+        }
+      },
+      onError: (error) => {
+        if (!active) return;
+        setBranchDailyTargets([]);
+        setBranchDailyTargetsError(error);
+        setLoadingBranchDailyTargets(false);
+        console.error("Branch daily targets snapshot error:", error);
+        toast.error(t?.("common.error") || "Branch daily targets loading failed");
+      },
+    });
+
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, [branchId, role, user, t]);
+
+  useEffect(() => {
     setEditBusinessDate(editingBonus ? getRecordBusinessDate(editingBonus) : "");
   }, [editingBonus]);
+
+  useEffect(() => {
+    setEditBranchDailyTargetBusinessDate(
+      editingBranchDailyTarget ? getRecordBusinessDate(editingBranchDailyTarget) : ""
+    );
+  }, [editingBranchDailyTarget]);
 
   const handleAddBonus = async () => {
     if (isAddingBonus) return;
@@ -173,6 +232,69 @@ export default function useBonuses({ branchId, writeBranchId = branchId, role, u
     }
   };
 
+  const handleAddBranchDailyTarget = async () => {
+    if (isAddingBranchDailyTarget) return;
+    if (!writeBranchId || writeBranchId === "all" || writeBranchId === "__all_assigned__") {
+      return toast.error("اختر فرعًا محددًا أولًا");
+    }
+    if (!branchDailyTargetAmount) return toast.error("أدخل مبلغ التارجت اليومي");
+    if (!Number.isFinite(Number(branchDailyTargetAmount)) || Number(branchDailyTargetAmount) <= 0) {
+      return toast.error("أدخل مبلغًا صحيحًا");
+    }
+    if (!isValidBusinessDate(branchDailyTargetBusinessDate)) {
+      return toast.error("اختر تاريخ عملية صحيحًا، ولا يمكن اختيار تاريخ مستقبلي");
+    }
+
+    try {
+      setIsAddingBranchDailyTarget(true);
+      await createBranchDailyTargetService({
+        amount: Number(branchDailyTargetAmount),
+        note: branchDailyTargetNote,
+        branchId: writeBranchId,
+        businessDate: branchDailyTargetBusinessDate,
+      });
+      setBranchDailyTargetAmount("");
+      setBranchDailyTargetNote("");
+      setBranchDailyTargetBusinessDate(getTodayBusinessDate());
+      toast.success("تم تسجيل التارجت اليومي للفرع");
+    } catch (error) {
+      console.error("Create branch daily target error:", error);
+      toast.error(error?.message || "حدث خطأ أثناء تسجيل التارجت اليومي");
+    } finally {
+      setIsAddingBranchDailyTarget(false);
+    }
+  };
+
+  const handleUpdateBranchDailyTarget = async () => {
+    if (!editingBranchDailyTarget || isUpdatingBranchDailyTarget) return;
+    if (!Number.isFinite(Number(editBranchDailyTargetAmount)) || Number(editBranchDailyTargetAmount) <= 0) {
+      return toast.error("أدخل مبلغًا صحيحًا");
+    }
+    if (!isValidBusinessDate(editBranchDailyTargetBusinessDate)) {
+      return toast.error("اختر تاريخ عملية صحيحًا، ولا يمكن اختيار تاريخ مستقبلي");
+    }
+
+    try {
+      setIsUpdatingBranchDailyTarget(true);
+      await updateBranchDailyTargetService({
+        id: editingBranchDailyTarget.id,
+        amount: Number(editBranchDailyTargetAmount),
+        note: editBranchDailyTargetNote,
+        businessDate: editBranchDailyTargetBusinessDate,
+      });
+      setEditingBranchDailyTarget(null);
+      setEditBranchDailyTargetAmount("");
+      setEditBranchDailyTargetNote("");
+      setEditBranchDailyTargetBusinessDate("");
+      toast.success("تم تعديل التارجت اليومي للفرع");
+    } catch (error) {
+      console.error("Update branch daily target error:", error);
+      toast.error(error?.message || "حدث خطأ أثناء تعديل التارجت اليومي");
+    } finally {
+      setIsUpdatingBranchDailyTarget(false);
+    }
+  };
+
   const employeeBonuses = useMemo(() => bonuses, [bonuses]);
 
   const getFilteredBonuses = ({ selectedEmployee, fromDate, toDate }) => {
@@ -182,11 +304,20 @@ export default function useBonuses({ branchId, writeBranchId = branchId, role, u
     });
   };
 
+  const getFilteredBranchDailyTargets = ({ fromDate, toDate }) => (
+    branchDailyTargets
+      .filter((target) => matchesBusinessDateRange(target, fromDate, toDate))
+      .sort((a, b) => getRecordBusinessDate(b).localeCompare(getRecordBusinessDate(a)))
+  );
+
   return {
     bonuses,
     loadingBonuses,
     bonusesError,
     employeeBonuses,
+    branchDailyTargets,
+    loadingBranchDailyTargets,
+    branchDailyTargetsError,
     branchEmployees,
     editBranchEmployees,
     selectedBonusEmployee,
@@ -212,5 +343,24 @@ export default function useBonuses({ branchId, writeBranchId = branchId, role, u
     handleAddBonus,
     handleUpdateBonus,
     getFilteredBonuses,
+    getFilteredBranchDailyTargets,
+    branchDailyTargetAmount,
+    setBranchDailyTargetAmount,
+    branchDailyTargetNote,
+    setBranchDailyTargetNote,
+    branchDailyTargetBusinessDate,
+    setBranchDailyTargetBusinessDate,
+    isAddingBranchDailyTarget,
+    handleAddBranchDailyTarget,
+    editingBranchDailyTarget,
+    setEditingBranchDailyTarget,
+    editBranchDailyTargetAmount,
+    setEditBranchDailyTargetAmount,
+    editBranchDailyTargetNote,
+    setEditBranchDailyTargetNote,
+    editBranchDailyTargetBusinessDate,
+    setEditBranchDailyTargetBusinessDate,
+    isUpdatingBranchDailyTarget,
+    handleUpdateBranchDailyTarget,
   };
 }

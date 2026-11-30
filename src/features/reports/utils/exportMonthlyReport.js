@@ -1,17 +1,10 @@
 
+import { getBusinessDateKey, getRecordBusinessDate, normalizeBusinessDateKey } from "../../../utils/businessDay";
+
 const n = (value) => Number.isFinite(Number(value)) ? Number(value) : 0;
 const money = (value, lang) => `${new Intl.NumberFormat(lang === "ar" ? "ar-EG" : "en-US", { maximumFractionDigits: 2 }).format(n(value))} ${lang === "ar" ? "جنيه" : "EGP"}`;
-const fmtDate = (value) => {
-  if (!value) return "";
-  if (typeof value === "string") return value;
-  const date = typeof value?.toDate === "function" ? value.toDate() : value?.seconds ? new Date(value.seconds * 1000) : new Date(value);
-  if (Number.isNaN(date.getTime())) return "";
-  const parts = new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Africa/Cairo", year: "numeric", month: "2-digit", day: "2-digit",
-  }).formatToParts(date);
-  const keyed = Object.fromEntries(parts.map((part) => [part.type, part.value]));
-  return `${keyed.year}-${keyed.month}-${keyed.day}`;
-};
+const fmtDate = (value) => value ? (normalizeBusinessDateKey(value) || getBusinessDateKey(value) || "—") : "—";
+const fmtRecordDate = (record, fields = ["createdAt"]) => getRecordBusinessDate(record, fields) || "—";
 const safeFilePart = (value) => String(value || "all-branches").replace(/[^a-zA-Z0-9_-]+/g, "-").slice(0, 60);
 
 function createWorkbookSheets(report, lang, branchName) {
@@ -65,7 +58,7 @@ function createWorkbookSheets(report, lang, branchName) {
     [t("المليلتر", "Milliliters")]: n(row.ml),
   }));
   const invoices = report.sales.map((row) => ({
-    [t("التاريخ", "Date")]: row.businessDate || fmtDate(row.saleDate || row.createdAt),
+    [t("التاريخ", "Date")]: fmtRecordDate(row, ["saleDate", "createdAt"]),
     [t("رقم الفاتورة", "Invoice")]: row.invoiceNumber || row.id,
     [t("الفرع", "Branch")]: row.branchName || "",
     [t("السيلز", "Salesperson")]: row.employeeName || "",
@@ -86,7 +79,7 @@ function createWorkbookSheets(report, lang, branchName) {
     [t("طريقة الدفع", "Payment method")]: row.paymentMethod,
   }));
   const refunds = report.refunds.map((row) => ({
-    [t("تاريخ المرتجع", "Refund date")]: fmtDate(row.refundDate || row.createdAt),
+    [t("تاريخ المرتجع", "Refund date")]: fmtRecordDate(row, ["refundDate", "createdAt"]),
     [t("رقم الفاتورة", "Invoice")]: row.invoiceId || row.invoiceDocId || "",
     [t("المنتج", "Product")]: row.productName || "",
     [t("الفرع", "Branch")]: row.branchName || "",
@@ -96,28 +89,28 @@ function createWorkbookSheets(report, lang, branchName) {
     [t("طريقة رد المبلغ", "Refund method")]: row.refundPaymentMethod || "",
   }));
   const expenses = report.expenseRows.map((row) => ({
-    [t("التاريخ", "Date")]: row.businessDate || fmtDate(row.createdAt),
+    [t("التاريخ", "Date")]: fmtRecordDate(row),
     [t("الفرع", "Branch")]: row.branchName || row.branchId || "",
     [t("التصنيف", "Category")]: row.category || "",
     [t("المبلغ", "Amount")]: n(row.amount),
     [t("ملاحظات", "Notes")]: row.note || "",
   }));
   const loans = report.loanRows.map((row) => ({
-    [t("التاريخ", "Date")]: row.businessDate || fmtDate(row.createdAt),
+    [t("التاريخ", "Date")]: fmtRecordDate(row),
     [t("الفرع", "Branch")]: row.branchName || row.branchId || "",
     [t("الموظف", "Employee")]: row.employeeName || "",
     [t("المبلغ", "Amount")]: n(row.amount),
     [t("ملاحظات", "Notes")]: row.note || "",
   }));
   const bonuses = report.bonusRows.map((row) => ({
-    [t("التاريخ", "Date")]: row.businessDate || fmtDate(row.createdAt),
+    [t("التاريخ", "Date")]: fmtRecordDate(row),
     [t("الفرع", "Branch")]: row.branchName || row.branchId || "",
     [t("الموظف", "Employee")]: row.employeeName || "",
     [t("المبلغ", "Amount")]: n(row.amount),
     [t("ملاحظات", "Notes")]: row.note || "",
   }));
   const stock = report.stockRows.map((row) => ({
-    [t("التاريخ", "Date")]: row.businessDate || fmtDate(row.createdAt),
+    [t("التاريخ", "Date")]: fmtRecordDate(row),
     [t("الفرع", "Branch")]: row.branchName || row.branchId || "",
     [t("المنتج", "Product")]: row.productName || row.productId || "",
     [t("نوع الحركة", "Movement")]: row.movementType || row.type || row.direction || "",
@@ -126,7 +119,7 @@ function createWorkbookSheets(report, lang, branchName) {
     [t("الكمية", "Quantity")]: n(row.quantity),
   }));
   const purchases = report.purchaseRows.map((row) => ({
-    [t("التاريخ", "Date")]: fmtDate(row.createdAt),
+    [t("التاريخ", "Date")]: fmtRecordDate(row),
     [t("الفرع", "Branch")]: row.branchName || row.branchId || "",
     [t("المستخدم", "User")]: row.userName || "",
     [t("عدد الأصناف", "Line items")]: (row.items || []).length,
@@ -134,7 +127,7 @@ function createWorkbookSheets(report, lang, branchName) {
     [t("تم التراجع", "Undone")]: row.undone ? t("نعم", "Yes") : t("لا", "No"),
   }));
   const purchaseLines = (report.purchaseLineRows || []).map((row) => ({
-    [t("تاريخ الشراء", "Purchase date")]: fmtDate(row.createdAt),
+    [t("تاريخ الشراء", "Purchase date")]: fmtRecordDate(row),
     [t("رقم العملية", "Purchase operation")]: row.purchaseId,
     [t("الفرع", "Branch")]: row.branchName,
     [t("المستخدم", "User")]: row.userName,
@@ -144,7 +137,7 @@ function createWorkbookSheets(report, lang, branchName) {
     [t("الوحدة", "Unit")]: row.unit,
   }));
   const waste = report.wasteRows.map((row) => ({
-    [t("التاريخ", "Date")]: fmtDate(row.businessDate || row.createdAt),
+    [t("التاريخ", "Date")]: fmtRecordDate(row),
     [t("الفرع", "Branch")]: row.branchName || "",
     [t("المنتج", "Product")]: row.productName || row.productId || "",
     [t("نوع الهالك", "Waste type")]: row.wasteType || "",
@@ -154,7 +147,7 @@ function createWorkbookSheets(report, lang, branchName) {
     [t("رقم عملية الهالك", "Waste operation")]: row.wasteOperationId || "",
   }));
   const adjustments = report.adjustmentRows.map((row) => ({
-    [t("التاريخ", "Date")]: fmtDate(row.createdAt || row.businessDate),
+    [t("التاريخ", "Date")]: fmtRecordDate(row),
     [t("الفرع", "Branch")]: row.branchName || row.branchId || "",
     [t("المنتج", "Product")]: row.productName || row.productId || "",
     [t("نوع التعديل", "Adjustment type")]: row.adjustType || "",
@@ -172,7 +165,7 @@ function createWorkbookSheets(report, lang, branchName) {
     [t("نوع اللقطة", "Snapshot type")]: t("رصيد حالي وقت التصدير", "Current at export time"),
   }));
   const transfers = report.transferRows.map((row) => ({
-    [t("التاريخ", "Date")]: row.transferDate || fmtDate(row.createdAt),
+    [t("التاريخ", "Date")]: fmtRecordDate(row, ["transferDate", "createdAt"]),
     [t("من فرع", "From branch")]: row.fromBranchName || row.fromBranch || "",
     [t("إلى فرع", "To branch")]: row.toBranchName || row.toBranch || "",
     [t("المنتج", "Product")]: row.productId || "",
@@ -181,7 +174,7 @@ function createWorkbookSheets(report, lang, branchName) {
     [t("معكوس", "Reversed")]: row.reversed ? t("نعم", "Yes") : t("لا", "No"),
   }));
   const transferRequests = (report.transferRequestRows || []).map((row) => ({
-    [t("تاريخ الطلب", "Requested at")]: fmtDate(row.createdAt || row.requestedAt),
+    [t("تاريخ الطلب", "Requested at")]: fmtRecordDate(row, ["createdAt", "requestedAt"]),
     [t("من فرع", "From branch")]: row.fromBranchName || row.fromBranch || "",
     [t("إلى فرع", "To branch")]: row.toBranchName || row.toBranch || "",
     [t("المنتج", "Product")]: row.productName || row.productId || "",
@@ -193,7 +186,7 @@ function createWorkbookSheets(report, lang, branchName) {
     [t("سبب الرفض", "Rejection reason")]: row.rejectionNote || "",
   }));
   const closings = report.closingRows.map((row) => ({
-    [t("التاريخ", "Date")]: row.businessDate || fmtDate(row.createdAt),
+    [t("التاريخ", "Date")]: fmtRecordDate(row),
     [t("الفرع", "Branch")]: row.branchName || "",
     [t("الفواتير", "Invoices")]: n(row.invoices),
     [t("المبيعات", "Sales")]: n(row.totalSales),
@@ -221,7 +214,7 @@ function createWorkbookSheets(report, lang, branchName) {
     [t("القطع", "Pieces")]: n(row.actualUnits),
   }));
   const logs = report.logs.map((row) => ({
-    [t("التاريخ", "Timestamp")]: fmtDate(row.createdAt),
+    [t("التاريخ", "Timestamp")]: fmtRecordDate(row),
     [t("الإجراء", "Action")]: row.action || "",
     [t("القسم", "Module")]: row.module || "",
     [t("المستخدم", "User")]: row.performedByName || "",
@@ -360,23 +353,23 @@ export async function exportMonthlyReportPDF(report, { lang = "ar", month, branc
     ...report.branchPerformance.map((row) => [t("فرع", "Branch"), row.name, money(row.actualAmount, lang), money(row.targetAmount, lang), row.amountAchievement == null ? "—" : `${row.amountAchievement.toFixed(1)}%`]),
     ...report.employeePerformance.map((row) => [t("سيلز", "Salesperson"), `${row.name} · ${row.branchName}`, money(row.actualAmount, lang), money(row.targetAmount, lang), row.amountAchievement == null ? "—" : `${row.amountAchievement.toFixed(1)}%`]),
   ]);
-  addTable(t("سجل الفواتير", "Invoice Register"), [t("التاريخ", "Date"), t("رقم الفاتورة", "Invoice"), t("الفرع", "Branch"), t("السيلز", "Salesperson"), t("طريقة الدفع", "Payment"), t("الإجمالي", "Total"), t("الحالة", "Status")], report.sales.map((row) => [fmtDate(row.businessDate || row.saleDate || row.createdAt), row.invoiceNumber || row.id || "", row.branchName || "", row.employeeName || "", row.paymentMethod || (Array.isArray(row.payments) ? t("دفع مقسم", "Split") : ""), money(row.total ?? row.finalTotal ?? row.netTotal, lang), row.status || "completed"]));
+  addTable(t("سجل الفواتير", "Invoice Register"), [t("التاريخ", "Date"), t("رقم الفاتورة", "Invoice"), t("الفرع", "Branch"), t("السيلز", "Salesperson"), t("طريقة الدفع", "Payment"), t("الإجمالي", "Total"), t("الحالة", "Status")], report.sales.map((row) => [fmtRecordDate(row, ["saleDate", "createdAt"]), row.invoiceNumber || row.id || "", row.branchName || "", row.employeeName || "", row.paymentMethod || (Array.isArray(row.payments) ? t("دفع مقسم", "Split") : ""), money(row.total ?? row.finalTotal ?? row.netTotal, lang), row.status || "completed"]));
   addTable(t("تفاصيل أصناف الفواتير", "Invoice Line Details"), [t("التاريخ", "Date"), t("الفاتورة", "Invoice"), t("الفرع", "Branch"), t("السيلز", "Salesperson"), t("المنتج", "Product"), t("الكمية", "Qty"), t("الوحدة", "Unit"), t("القيمة", "Net line")], (report.saleLineRows || []).map((row) => [fmtDate(row.businessDate), row.invoiceNumber, row.branchName, row.employeeName, row.productName, row.quantity, row.unit, money(row.netLineAmount, lang)]));
-  addTable(t("سجل المرتجعات", "Refund Register"), [t("التاريخ", "Date"), t("الفاتورة", "Invoice"), t("المنتج", "Product"), t("الفرع", "Branch"), t("السيلز الأصلي", "Original seller"), t("الكمية", "Qty"), t("قيمة المرتجع", "Refund")], report.refunds.map((row) => [fmtDate(row.refundDate || row.createdAt), row.invoiceId || row.invoiceDocId || "", row.productName || "", row.branchName || "", row.employeeName || "", row.quantity, money(row.price, lang)]));
-  addTable(t("تفاصيل المصروفات", "Expense Register"), [t("التاريخ", "Date"), t("الفرع", "Branch"), t("التصنيف", "Category"), t("المبلغ", "Amount"), t("ملاحظات", "Notes")], report.expenseRows.map((row) => [row.businessDate || fmtDate(row.createdAt), row.branchName || "", row.category || "", money(row.amount, lang), row.note || ""]));
+  addTable(t("سجل المرتجعات", "Refund Register"), [t("التاريخ", "Date"), t("الفاتورة", "Invoice"), t("المنتج", "Product"), t("الفرع", "Branch"), t("السيلز الأصلي", "Original seller"), t("الكمية", "Qty"), t("قيمة المرتجع", "Refund")], report.refunds.map((row) => [fmtRecordDate(row, ["refundDate", "createdAt"]), row.invoiceId || row.invoiceDocId || "", row.productName || "", row.branchName || "", row.employeeName || "", row.quantity, money(row.price, lang)]));
+  addTable(t("تفاصيل المصروفات", "Expense Register"), [t("التاريخ", "Date"), t("الفرع", "Branch"), t("التصنيف", "Category"), t("المبلغ", "Amount"), t("ملاحظات", "Notes")], report.expenseRows.map((row) => [fmtRecordDate(row), row.branchName || "", row.category || "", money(row.amount, lang), row.note || ""]));
   addTable(t("السلف والحوافز", "Loans & Bonuses"), [t("النوع", "Type"), t("التاريخ", "Date"), t("الفرع", "Branch"), t("الموظف", "Employee"), t("المبلغ", "Amount")], [
-    ...report.loanRows.map((row) => [t("سلفة", "Loan"), row.businessDate || fmtDate(row.createdAt), row.branchName || "", row.employeeName || "", money(row.amount, lang)]),
-    ...report.bonusRows.map((row) => [t("حافز", "Bonus"), row.businessDate || fmtDate(row.createdAt), row.branchName || "", row.employeeName || "", money(row.amount, lang)]),
+    ...report.loanRows.map((row) => [t("سلفة", "Loan"), fmtRecordDate(row), row.branchName || "", row.employeeName || "", money(row.amount, lang)]),
+    ...report.bonusRows.map((row) => [t("حافز", "Bonus"), fmtRecordDate(row), row.branchName || "", row.employeeName || "", money(row.amount, lang)]),
   ]);
   addTable(t("المصروفات حسب التصنيف", "Expenses by Category"), [t("التصنيف", "Category"), t("القيمة", "Amount")], report.expenseCategories.map((row) => [row.name, money(row.amount, lang)]));
-  addTable(t("التقفيلات اليومية", "Daily Closings"), [t("التاريخ", "Date"), t("الفرع", "Branch"), t("الفواتير", "Invoices"), t("المبيعات", "Sales"), t("كاش فعلي", "Actual cash"), t("فرق الكاش", "Cash variance"), t("فرق الفيزا", "Visa variance"), t("فرق إنستاباي", "Instapay variance")], report.closingRows.map((row) => [row.businessDate || fmtDate(row.createdAt), row.branchName || "", row.invoices, money(row.totalSales, lang), money(row.actualCash, lang), money(row.difference, lang), money(row.visaDifference, lang), money(row.instapayDifference, lang)]));
-  addTable(t("تفاصيل المشتريات", "Purchase Lines"), [t("التاريخ", "Date"), t("عملية الشراء", "Purchase"), t("الفرع", "Branch"), t("المنتج", "Product"), t("الكمية", "Qty"), t("الوحدة", "Unit")], (report.purchaseLineRows || []).map((row) => [fmtDate(row.createdAt), row.purchaseId, row.branchName, row.productName, row.quantity, row.unit]));
-  addTable(t("الهالك", "Waste"), [t("التاريخ", "Date"), t("الفرع", "Branch"), t("المنتج", "Product"), t("النوع", "Type"), t("الكمية", "Qty"), t("ملاحظات", "Notes")], report.wasteRows.map((row) => [row.businessDate || fmtDate(row.createdAt), row.branchName, row.productName, row.wasteType, row.quantity, row.note || ""]));
-  addTable(t("تعديلات المخزون", "Stock Adjustments"), [t("التاريخ", "Date"), t("الفرع", "Branch"), t("المنتج", "Product"), t("النوع", "Type"), t("الكمية", "Qty"), t("السبب", "Reason")], report.adjustmentRows.map((row) => [fmtDate(row.createdAt), row.branchName, row.productName, row.adjustType, row.qty, row.reason || ""]));
+  addTable(t("التقفيلات اليومية", "Daily Closings"), [t("التاريخ", "Date"), t("الفرع", "Branch"), t("الفواتير", "Invoices"), t("المبيعات", "Sales"), t("كاش فعلي", "Actual cash"), t("فرق الكاش", "Cash variance"), t("فرق الفيزا", "Visa variance"), t("فرق إنستاباي", "Instapay variance")], report.closingRows.map((row) => [fmtRecordDate(row), row.branchName || "", row.invoices, money(row.totalSales, lang), money(row.actualCash, lang), money(row.difference, lang), money(row.visaDifference, lang), money(row.instapayDifference, lang)]));
+  addTable(t("تفاصيل المشتريات", "Purchase Lines"), [t("التاريخ", "Date"), t("عملية الشراء", "Purchase"), t("الفرع", "Branch"), t("المنتج", "Product"), t("الكمية", "Qty"), t("الوحدة", "Unit")], (report.purchaseLineRows || []).map((row) => [fmtRecordDate(row), row.purchaseId, row.branchName, row.productName, row.quantity, row.unit]));
+  addTable(t("الهالك", "Waste"), [t("التاريخ", "Date"), t("الفرع", "Branch"), t("المنتج", "Product"), t("النوع", "Type"), t("الكمية", "Qty"), t("ملاحظات", "Notes")], report.wasteRows.map((row) => [fmtRecordDate(row), row.branchName, row.productName, row.wasteType, row.quantity, row.note || ""]));
+  addTable(t("تعديلات المخزون", "Stock Adjustments"), [t("التاريخ", "Date"), t("الفرع", "Branch"), t("المنتج", "Product"), t("النوع", "Type"), t("الكمية", "Qty"), t("السبب", "Reason")], report.adjustmentRows.map((row) => [fmtRecordDate(row), row.branchName, row.productName, row.adjustType, row.qty, row.reason || ""]));
   addTable(t("المخزون المنخفض حاليًا", "Current Low Stock Snapshot"), [t("الفرع", "Branch"), t("المنتج", "Product"), t("المتاح", "Available"), t("حد التنبيه", "Threshold")], report.lowStock.map((row) => [row.branchName, row.name, row.quantity, row.threshold]));
-  addTable(t("سجل التحويلات", "Transfers"), [t("التاريخ", "Date"), t("من", "From"), t("إلى", "To"), t("المنتج", "Product"), t("الكمية", "Qty"), t("المستخدم", "User")], report.transferRows.map((row) => [row.transferDate || fmtDate(row.createdAt), row.fromBranchName || row.fromBranch, row.toBranchName || row.toBranch, row.productId, row.qty, row.user || ""]));
-  addTable(t("طلبات التحويل", "Transfer Requests"), [t("تاريخ الطلب", "Requested at"), t("من فرع", "From"), t("إلى فرع", "To"), t("المنتج", "Product"), t("الكمية", "Qty"), t("طالب التحويل", "Requested by"), t("الحالة", "Status")], (report.transferRequestRows || []).map((row) => [fmtDate(row.createdAt || row.requestedAt), row.fromBranchName || row.fromBranch || "", row.toBranchName || row.toBranch || "", row.productName || row.productId || "", row.qty, row.requestedByName || "", row.status || ""]));
-  addTable(t("سجل نشاط النظام", "System Activity"), [t("التاريخ", "Date"), t("الإجراء", "Action"), t("القسم", "Module"), t("المستخدم", "User"), t("الفرع", "Branch"), t("الحالة", "Status"), t("مصدر السجل", "Source")], report.logs.map((row) => [fmtDate(row.createdAt), row.action || "", row.module || "", row.performedByName || "", row.branchName || "", row.status || "", row.source === "cloud_function" ? t("موثق بالخادم", "Backend recorded") : ["client_callable", "client_reported"].includes(row.source) ? t("بلاغ من التطبيق", "Client reported") : t("قديم / غير محدد", "Legacy / unknown")]));
+  addTable(t("سجل التحويلات", "Transfers"), [t("التاريخ", "Date"), t("من", "From"), t("إلى", "To"), t("المنتج", "Product"), t("الكمية", "Qty"), t("المستخدم", "User")], report.transferRows.map((row) => [fmtRecordDate(row, ["transferDate", "createdAt"]), row.fromBranchName || row.fromBranch, row.toBranchName || row.toBranch, row.productId, row.qty, row.user || ""]));
+  addTable(t("طلبات التحويل", "Transfer Requests"), [t("تاريخ الطلب", "Requested at"), t("من فرع", "From"), t("إلى فرع", "To"), t("المنتج", "Product"), t("الكمية", "Qty"), t("طالب التحويل", "Requested by"), t("الحالة", "Status")], (report.transferRequestRows || []).map((row) => [fmtRecordDate(row, ["createdAt", "requestedAt"]), row.fromBranchName || row.fromBranch || "", row.toBranchName || row.toBranch || "", row.productName || row.productId || "", row.qty, row.requestedByName || "", row.status || ""]));
+  addTable(t("سجل نشاط النظام", "System Activity"), [t("التاريخ", "Date"), t("الإجراء", "Action"), t("القسم", "Module"), t("المستخدم", "User"), t("الفرع", "Branch"), t("الحالة", "Status"), t("مصدر السجل", "Source")], report.logs.map((row) => [fmtRecordDate(row), row.action || "", row.module || "", row.performedByName || "", row.branchName || "", row.status || "", row.source === "cloud_function" ? t("موثق بالخادم", "Backend recorded") : ["client_callable", "client_reported"].includes(row.source) ? t("بلاغ من التطبيق", "Client reported") : t("قديم / غير محدد", "Legacy / unknown")]));
 
   const pages = doc.internal.getNumberOfPages();
   for (let page = 1; page <= pages; page += 1) {

@@ -22,6 +22,7 @@ import {
   RotateCcw,
   Search,
   Store,
+  Target,
   TrendingDown,
   User2,
   Wallet,
@@ -37,6 +38,7 @@ import { useTranslate } from "../useTranslate";
 import { theme } from "../theme";
 import { getEffectiveBranchId } from "../utils/branchAccess";
 import { subscribeBranchScopedCollection } from "../constants/branches";
+import { businessDateKeyToUtcDate, normalizeBusinessDateKey } from "../utils/businessDay";
 
 // ======================================================
 // HELPERS
@@ -81,6 +83,7 @@ const formatDate = (timestamp, lang) => {
       year: "numeric",
       month: "2-digit",
       day: "2-digit",
+      timeZone: "Africa/Cairo",
     }
   );
 
@@ -89,10 +92,23 @@ const formatDate = (timestamp, lang) => {
     {
       hour: "2-digit",
       minute: "2-digit",
+      timeZone: "Africa/Cairo",
     }
   );
 
   return `${datePart} • ${timePart}`;
+};
+
+const formatBusinessDate = (value, lang) => {
+  const dateKey = normalizeBusinessDateKey(value);
+  const date = businessDateKeyToUtcDate(dateKey);
+  if (!date) return "-";
+  return date.toLocaleDateString(lang === "ar" ? "ar-EG" : "en-GB", {
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    timeZone: "UTC",
+  });
 };
 
 const getStatusConfig = (status, lang) => {
@@ -107,7 +123,7 @@ const getStatusConfig = (status, lang) => {
       bg: "var(--aps-surface-soft)",
       color: "var(--aps-brand-700)",
       border: "var(--aps-warning-soft)",
-      label: lang === "ar" ? "زيادة" : "Over", 
+      label: lang === "ar" ? "زيادة" : "Over",
     },
     short: {
       bg: "var(--aps-surface)",
@@ -192,7 +208,7 @@ export default function DailyClosingHistory() {
       data = data.filter((item) => {
         const searchableText = `${item.branchName || ""}
           ${item.createdBy || ""}
-          ${item.businessDate || ""}
+          ${normalizeBusinessDateKey(item.businessDate) || ""}
           ${item.notes || ""}
           ${item.differenceStatus || ""}`.toLowerCase();
 
@@ -806,7 +822,7 @@ export default function DailyClosingHistory() {
 
                         <Td>
                           <span style={{ fontWeight: 750, color: "var(--aps-brand-800)" }}>
-                            {item.businessDate || "-"}
+                            {formatBusinessDate(item.businessDate, lang)}
                           </span>
                         </Td>
 
@@ -949,7 +965,7 @@ export default function DailyClosingHistory() {
                                       fontWeight: 750,
                                     }}
                                   >
-                                    {item.businessDate || "-"}
+                                    {formatBusinessDate(item.businessDate, lang)}
                                   </div>
                                   <StatusBadge status={item.differenceStatus} lang={lang} />
                                 </div>
@@ -1081,6 +1097,13 @@ export default function DailyClosingHistory() {
                                     lang={lang}
                                     color="var(--aps-success)"
                                     icon={<Gift size={18} />}
+                                  />
+                                  <BreakdownCard
+                                    title={t("dailyClosing.branchDailyTargets")}
+                                    value={item.branchDailyTargets || 0}
+                                    lang={lang}
+                                    color="var(--aps-brand-600)"
+                                    icon={<Target size={18} />}
                                   />
                                   <BreakdownCard
                                     title={t("dailyClosing.invoiceCount")}

@@ -2,6 +2,7 @@ const { onCall, HttpsError } = require("firebase-functions/v2/https");
 const admin = require("firebase-admin");
 const { FieldValue } = require("firebase-admin/firestore");
 const { withLog } = require("./utils/withLog");
+const { getBusinessDateKey } = require("./utils/businessDate");
 
 const { requireRoles, assertBranchAccess } = require("./utils/authorization");
 
@@ -50,6 +51,7 @@ exports.createPurchase = onCall(
 
       const purchaseRef =
         db.collection("purchases").doc();
+      const businessDate = getBusinessDateKey(new Date());
 
       const stockLogRefs = items.map(() => db.collection("stock").doc());
       const branchSnap = await db.collection("branches").doc(branchId).get();
@@ -109,6 +111,7 @@ exports.createPurchase = onCall(
           branchName,
           userId: callerUid,
           userName: userData?.name || "",
+          businessDate,
           createdAt: now,
           undone: false,
         });
@@ -127,6 +130,7 @@ exports.createPurchase = onCall(
             referenceId: purchaseRef.id,
             userId: callerUid,
             userName: userData?.name || "",
+            businessDate,
             createdAt: now,
           });
         });
@@ -263,6 +267,7 @@ exports.undoPurchase = onCall(
         ])
       );
 
+      const undoBusinessDate = getBusinessDateKey(new Date());
       const result = await db.runTransaction(async (transaction) => {
         // Re-read the purchase inside the transaction to prevent duplicate undo.
         const latestPurchaseSnap = await transaction.get(purchaseRef);
@@ -317,6 +322,7 @@ exports.undoPurchase = onCall(
         transaction.update(purchaseRef, {
           undone: true,
           undoneAt: now,
+          undoneBusinessDate: undoBusinessDate,
           undoneBy: callerUid,
           undoneByName: caller.name || caller.displayName || "",
         });
@@ -342,6 +348,7 @@ exports.undoPurchase = onCall(
             movementSource: "PURCHASE",
             type: "purchase_undo",
             referenceId: purchaseId,
+            businessDate: undoBusinessDate,
             createdAt: now,
             userId: callerUid,
             userName: caller.name || caller.displayName || "",

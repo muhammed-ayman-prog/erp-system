@@ -1,4 +1,5 @@
 import { isInvoiceCancellationRecord, isCancelledInvoice } from "../utils/invoiceCancellation";
+import { getRecordBusinessDate } from "../utils/businessDay";
 import {
   useLayoutEffect,
   useState
@@ -148,10 +149,8 @@ const effectiveBranch = getEffectiveBranchId(user, selectedBranch);
 
         activeSalesDocs.forEach((document) => {
           const sale = document.data();
-          const date = new Date(
-            sale.createdAt?.seconds * 1000 || Date.now()
-          );
-          const day = date.toLocaleDateString("en-CA");
+          const day = getRecordBusinessDate(sale, ["saleDate", "createdAt"]);
+          if (!day) return;
 
           if (range.from && day < range.from) return;
           if (range.to && day > range.to) return;
@@ -307,7 +306,7 @@ const effectiveBranch = getEffectiveBranchId(user, selectedBranch);
       loadingTimers.clear();
     };
   }, [range, effectiveBranch, user]);
-  
+
 
  return {
   data,

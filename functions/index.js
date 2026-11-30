@@ -6,6 +6,7 @@ const { requireRoles, assertBranchAccess, validatePositiveAmount, validateText }
 const { calculateClosingBalances, sumRefundPayments, filterSalesCancelledOnDate, partitionRefundRowsForClosing, isInvoiceCancellationRecord } = require("./utils/dailyClosing");
 const branches = require("./branches");
 const audit = require("./audit");
+const { getBusinessDateKey, getRecordBusinessDate: resolveRecordBusinessDate } = require("./utils/businessDate");
 admin.initializeApp();
 
 // Resolve a salesperson login to the employee rows used by POS invoices.
@@ -189,23 +190,10 @@ const validateBusinessDate = (value) => {
     );
   }
 
-  // حساب تاريخ اليوم حسب توقيت مصر
-  const parts = new Intl.DateTimeFormat("en-US", {
-    timeZone: "Africa/Cairo",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).formatToParts(new Date());
+  // Future-date validation follows the same 03:00 Africa/Cairo business day.
+  const todayBusinessDate = getBusinessDateKey(new Date());
 
-  const dateParts = Object.fromEntries(
-    parts.map(({ type, value }) => [type, value])
-  );
-
-  const todayCairo =
-    `${dateParts.year}-${dateParts.month}-${dateParts.day}`;
-
-  // منع أي تاريخ مستقبلي
-  if (value > todayCairo) {
+  if (value > todayBusinessDate) {
     throw new HttpsError(
       "invalid-argument",
       "Business date cannot be in the future"
@@ -221,65 +209,17 @@ const toStoredBusinessDateKey = (value) => {
   return `${Number(year)}-${Number(month)}-${Number(day)}`;
 };
 
-// Legacy records without businessDate are assigned to the same 3:00 AM
-// business-day boundary used by DailyClosing.jsx, using Cairo time.
+// Legacy records without businessDate follow the same 03:00 Africa/Cairo
+// boundary. Backdated legacy invoices use saleDate before falling back to createdAt.
 const getRecordBusinessDate = (record) => {
-  if (
-    typeof record?.businessDate === "string" &&
-    /^\d{4}-\d{2}-\d{2}$/.test(record.businessDate)
-  ) {
-    return record.businessDate;
-  }
-
-  const rawCreatedAt = record?.createdAt;
-  const createdAt =
-    rawCreatedAt && typeof rawCreatedAt.toDate === "function"
-      ? rawCreatedAt.toDate()
-      : rawCreatedAt instanceof Date
-        ? rawCreatedAt
-        : rawCreatedAt?.seconds
-          ? new Date(rawCreatedAt.seconds * 1000)
-          : rawCreatedAt
-            ? new Date(rawCreatedAt)
-            : null;
-
-  if (!createdAt || Number.isNaN(createdAt.getTime())) {
+  const businessDate = resolveRecordBusinessDate(record, ["saleDate", "refundDate", "createdAt"]);
+  if (!businessDate) {
     throw new HttpsError(
       "failed-precondition",
       "Cannot determine the business date for this legacy record"
     );
   }
-
-  const parts = new Intl.DateTimeFormat("en-US", {
-    timeZone: "Africa/Cairo",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    hourCycle: "h23",
-  }).formatToParts(createdAt);
-
-  const dateParts = Object.fromEntries(
-    parts.map(({ type, value }) => [type, value])
-  );
-
-  const cairoDate = new Date(
-    Date.UTC(
-      Number(dateParts.year),
-      Number(dateParts.month) - 1,
-      Number(dateParts.day)
-    )
-  );
-
-  if (Number(dateParts.hour) < 3) {
-    cairoDate.setUTCDate(cairoDate.getUTCDate() - 1);
-  }
-
-  const year = cairoDate.getUTCFullYear();
-  const month = String(cairoDate.getUTCMonth() + 1).padStart(2, "0");
-  const day = String(cairoDate.getUTCDate()).padStart(2, "0");
-
-  return `${year}-${month}-${day}`;
+  return businessDate;
 };
 
 // A missing status is treated as closed for compatibility with existing
@@ -630,7 +570,7 @@ exports.toggleUserStatus = onCall(
       );
     }
     const next = current === "active" ? "disabled" : "active";
-    
+
     await userRef.update({ status: next });
 
     return {
@@ -1131,6 +1071,9 @@ exports.updateBonus = onCall(
         branchId,
         branchSnap,
       } = await getAuthorizedExpenseRecord(request, "bonuses", id);
+      if (before.recordType === "branch_daily_target") {
+        throw new HttpsError("failed-precondition", "Use the branch daily target update operation for this record");
+      }
       const validatedEmployee = getEmployeeForBranchRecord(branchSnap, employeeId);
       const safeAmount = validatePositiveAmount(amount, "bonus amount");
       const safeNote = validateText(note, "bonus note", 1000);
@@ -1191,6 +1134,139 @@ exports.updateBonus = onCall(
   )
 );
 
+exports.createBranchDailyTarget = onCall(
+  withLog(
+    {
+      action: "ADD_BRANCH_DAILY_TARGET",
+      module: "Expenses",
+      severity: "success",
+    },
+    async (request) => {
+      const { uid, caller } = await requireRoles(request, ["owner", "supervisor", "branch_manager"]);
+      const { amount, note, branchId, businessDate } = request.data || {};
+      assertBranchAccess(caller, branchId);
+
+      const safeAmount = validatePositiveAmount(amount, "branch daily target amount");
+      const safeNote = validateText(note, "branch daily target note", 1000);
+      const validBusinessDate = validateBusinessDate(businessDate);
+      const db = admin.firestore();
+      const branchSnap = await db.collection("branches").doc(branchId).get();
+
+      if (
+        !branchSnap.exists ||
+        branchSnap.data()?.archived === true ||
+        branchSnap.data()?.isArchived === true ||
+        ["disabled", "inactive", "archived"].includes(String(branchSnap.data()?.status || "").toLowerCase())
+      ) {
+        throw new HttpsError("failed-precondition", "Branch is unavailable");
+      }
+
+      await assertBusinessDateIsOpen(branchId, validBusinessDate);
+
+      const branchName = String(branchSnap.data()?.name || "");
+      const targetRef = await db.collection("branchDailyTargets").add({
+        recordType: "branch_daily_target",
+        amount: safeAmount,
+        note: safeNote,
+        branchId,
+        branchName,
+        businessDate: validBusinessDate,
+        createdById: uid,
+        createdBy: caller.name || caller.displayName || request.auth?.token?.name || "Unknown",
+        createdAt: FieldValue.serverTimestamp(),
+      });
+
+      return {
+        success: true,
+        branchId,
+        branchName,
+        targetId: targetRef.id,
+        targetName: "Branch Daily Target",
+        before: null,
+        after: {
+          recordType: "branch_daily_target",
+          amount: safeAmount,
+          note: safeNote,
+          businessDate: validBusinessDate,
+        },
+        logDetails: {
+          branchId,
+          branchName,
+          amount: safeAmount,
+          note: safeNote,
+          businessDate: validBusinessDate,
+          recordType: "branch_daily_target",
+        },
+      };
+    }
+  )
+);
+
+exports.updateBranchDailyTarget = onCall(
+  withLog(
+    {
+      action: "UPDATE_BRANCH_DAILY_TARGET",
+      module: "Expenses",
+      severity: "warning",
+    },
+    async (request) => {
+      const { id, amount, note, businessDate } = request.data || {};
+      const {
+        recordRef,
+        record: before,
+        branchId,
+        branchSnap,
+      } = await getAuthorizedExpenseRecord(request, "branchDailyTargets", id);
+
+      if (before.recordType !== "branch_daily_target") {
+        throw new HttpsError("failed-precondition", "This record is not a branch daily target");
+      }
+
+      const safeAmount = validatePositiveAmount(amount, "branch daily target amount");
+      const safeNote = validateText(note, "branch daily target note", 1000);
+      const updatedBusinessDate = businessDate === undefined
+        ? getRecordBusinessDate(before)
+        : validateBusinessDate(businessDate);
+
+      await assertRecordBusinessDateIsOpen(branchId, before, updatedBusinessDate);
+      await recordRef.update({
+        amount: safeAmount,
+        note: safeNote,
+        businessDate: updatedBusinessDate,
+      });
+
+      const branchName = String(branchSnap.data()?.name || before.branchName || "");
+      return {
+        success: true,
+        branchId,
+        branchName,
+        targetId: id,
+        targetName: "Branch Daily Target",
+        before: {
+          recordType: before.recordType,
+          amount: before.amount,
+          note: before.note || "",
+          businessDate: getRecordBusinessDate(before),
+        },
+        after: {
+          recordType: before.recordType,
+          amount: safeAmount,
+          note: safeNote,
+          businessDate: updatedBusinessDate,
+        },
+        logDetails: {
+          branchId,
+          branchName,
+          amount: safeAmount,
+          note: safeNote,
+          businessDate: updatedBusinessDate,
+          recordType: "branch_daily_target",
+        },
+      };
+    }
+  )
+);
+
 exports.createDailyClosing = onCall(
   withLog(
     {
@@ -1241,12 +1317,13 @@ exports.createDailyClosing = onCall(
           .get();
         return snapshot.docs.map((doc) => ({ id: doc.id, ...doc.data() }));
       };
-      const [rawSalesRows, refundRows, expenseRows, loanRows, bonusRows, cancelledSales] = await Promise.all([
+      const [rawSalesRows, refundRows, expenseRows, loanRows, bonusRows, branchDailyTargetRows, cancelledSales] = await Promise.all([
         loadBranchRows("sales"),
         loadBranchRows("returns"),
         loadBranchRows("expenses"),
         loadBranchRows("loans"),
         loadBranchRows("bonuses"),
+        loadBranchRows("branchDailyTargets"),
         loadLegacyCancelledSales(),
       ]);
       // Same-day cancellations are excluded from both that day's sales and
@@ -1321,6 +1398,7 @@ exports.createDailyClosing = onCall(
         expenses: expenseRows,
         loans: loanRows,
         bonuses: bonusRows,
+        branchDailyTargets: branchDailyTargetRows,
       });
       if (legacyCancellationPayments.length) {
         const legacyRefunds = sumRefundPayments([], legacyCancellationPayments);
@@ -1332,7 +1410,7 @@ exports.createDailyClosing = onCall(
         closingTotals.expectedVisa -= legacyRefunds.visa;
         closingTotals.expectedInstapay -= legacyRefunds.instapay;
       }
-      const { salesPayments, refunds, cancellationRefunds, totalSales, totalExpenses, totalLoans, totalBonuses, expectedCash, expectedVisa, expectedInstapay } = closingTotals;
+      const { salesPayments, refunds, cancellationRefunds, totalSales, totalExpenses, totalLoans, totalBonuses, totalBranchDailyTargets, expectedCash, expectedVisa, expectedInstapay } = closingTotals;
 
       const readActual = (key) => {
         const value = Number(data[key] ?? 0);
@@ -1377,6 +1455,7 @@ exports.createDailyClosing = onCall(
         expenses: roundMoney(totalExpenses),
         loans: roundMoney(totalLoans),
         bonuses: roundMoney(totalBonuses),
+        branchDailyTargets: roundMoney(totalBranchDailyTargets),
         invoices: salesRows.length,
         notes: validateText(data.notes, "closing notes", 2000),
         status: "closed",
@@ -1426,6 +1505,7 @@ exports.createDailyClosing = onCall(
           expenses: closingData.expenses,
           loans: closingData.loans,
           bonuses: closingData.bonuses,
+          branchDailyTargets: closingData.branchDailyTargets,
           invoices: salesRows.length,
         },
       };
@@ -1567,33 +1647,50 @@ exports.partialRefund = sales.partialRefund;
 // POS customer lookup. Only the minimum fields required by the checkout UI
 // are returned; customer phone, notes, tags and purchase history are never
 // exposed by this callable.
+const { normalizeEgyptianPhone, buildPhoneSearchCandidates } = require("./utils/phone");
+
 exports.lookupCustomerForSale = onCall(async (request) => {
   const { caller } = await requireRoles(request, ["owner", "supervisor", "branch_manager", "assistant_manager", "sales"]);
   const branchId = request.data?.branchId;
   assertBranchAccess(caller, branchId);
   const rawPhone = validateText(request.data?.phone, "customer phone", 40, true);
-  const compactPhone = rawPhone.replace(/\s+/g, "");
-  const normalizedPhone = compactPhone.replace(/^\+?2/, "");
-  const candidates = [...new Set([rawPhone, compactPhone, normalizedPhone, `+2${normalizedPhone}`].filter(Boolean))];
+  const normalizedPhone = normalizeEgyptianPhone(rawPhone);
+  if (!normalizedPhone) return { customer: null };
+
   const db = admin.firestore();
   const branchSnap = await db.collection("branches").doc(branchId).get();
   if (!branchSnap.exists || branchSnap.data()?.archived === true || branchSnap.data()?.isArchived === true || ["disabled", "inactive", "archived"].includes(String(branchSnap.data()?.status || "").toLowerCase())) {
     throw new HttpsError("failed-precondition", "Branch is unavailable");
   }
-  for (const phone of candidates) {
-    const snapshot = await db.collection("customers").where("phone", "==", phone).limit(1).get();
-    if (!snapshot.empty) {
-      const customer = snapshot.docs[0].data() || {};
-      return {
-        customer: {
-          name: typeof customer.name === "string" ? customer.name.slice(0, 150) : "",
-          totalSpent: Number.isFinite(Number(customer.totalSpent)) ? Number(customer.totalSpent) : 0,
-          ordersCount: Number.isFinite(Number(customer.ordersCount)) ? Number(customer.ordersCount) : 0,
-        },
-      };
-    }
+
+  const phoneCandidates = buildPhoneSearchCandidates(rawPhone);
+  const candidateQueries = [
+    db.collection("customers").where("phoneNormalized", "==", normalizedPhone).limit(5),
+    db.collection("customers").where("phone", "in", phoneCandidates).limit(10),
+  ];
+  const snapshots = await Promise.all(candidateQueries.map((candidateQuery) => candidateQuery.get()));
+  const matches = new Map();
+  for (const snapshot of snapshots) {
+    for (const document of snapshot.docs) matches.set(document.id, document);
   }
-  return { customer: null };
+
+  if (matches.size > 1) {
+    throw new HttpsError(
+      "failed-precondition",
+      "Multiple customer records use this phone number. Resolve duplicate customer records before continuing."
+    );
+  }
+
+  const customerDoc = matches.values().next().value;
+  if (!customerDoc) return { customer: null };
+  const customer = customerDoc.data() || {};
+  return {
+    customer: {
+      name: typeof customer.name === "string" ? customer.name.slice(0, 150) : "",
+      totalSpent: Number.isFinite(Number(customer.totalSpent)) ? Number(customer.totalSpent) : 0,
+      ordersCount: Number.isFinite(Number(customer.ordersCount)) ? Number(customer.ordersCount) : 0,
+    },
+  };
 });
 
 exports.createClientAuditLog = audit.createClientAuditLog;

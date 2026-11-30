@@ -1,3 +1,5 @@
+import { getRecordBusinessDate } from "../businessDay";
+
 export default function
 calculateTopOils(
   salesDocs,
@@ -10,15 +12,8 @@ calculateTopOils(
 
     const d = doc.data();
 
-    const date = new Date(
-      d.createdAt?.seconds * 1000 ||
-      Date.now()
-    );
-
-    const day =
-      date.toLocaleDateString(
-        "en-CA"
-      );
+    const day = getRecordBusinessDate(d, ["saleDate", "createdAt"]);
+    if (!day) return;
 
     if (
       range.from &&

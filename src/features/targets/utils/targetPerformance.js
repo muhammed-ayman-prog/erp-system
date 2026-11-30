@@ -1,37 +1,9 @@
 import { isInvoiceCancellationRecord } from "../../../utils/invoiceCancellation";
-
-const CAIRO_TIME_ZONE = "Africa/Cairo";
-
-function toDate(value) {
-  if (!value) return null;
-  if (typeof value?.toDate === "function") {
-    const date = value.toDate();
-    return Number.isNaN(date.getTime()) ? null : date;
-  }
-  if (typeof value?.seconds === "number") {
-    const date = new Date(value.seconds * 1000);
-    return Number.isNaN(date.getTime()) ? null : date;
-  }
-  if (value instanceof Date) return Number.isNaN(value.getTime()) ? null : value;
-  if (typeof value === "string") {
-    const date = new Date(value);
-    return Number.isNaN(date.getTime()) ? null : date;
-  }
-  return null;
-}
+import { getBusinessDateKey, normalizeBusinessDateKey } from "../../../utils/businessDay";
 
 export function getCairoMonth(value) {
-  if (typeof value === "string" && /^\d{4}-\d{2}/.test(value)) return value.slice(0, 7);
-  const date = toDate(value);
-  if (!date) return "";
-  const parts = new Intl.DateTimeFormat("en-CA", {
-    timeZone: CAIRO_TIME_ZONE,
-    year: "numeric",
-    month: "2-digit",
-  }).formatToParts(date);
-  const year = parts.find((part) => part.type === "year")?.value;
-  const month = parts.find((part) => part.type === "month")?.value;
-  return year && month ? `${year}-${month}` : "";
+  const dateKey = normalizeBusinessDateKey(value) || getBusinessDateKey(value);
+  return dateKey ? dateKey.slice(0, 7) : "";
 }
 
 function getSalePieceCount(sale) {

@@ -1,13 +1,19 @@
 import { useMemo, useState } from "react";
 import { useTranslate } from "../../../../useTranslate";
 import usePurchaseMovements from "../hooks/usePurchaseMovements";
+import { getRecordBusinessDate, businessDateKeyToUtcDate } from "../../../../utils/businessDay";
 
-function formatDate(value, locale) {
-  const date = value?.toDate?.() ||
-    (value?.seconds ? new Date(value.seconds * 1000) : value ? new Date(value) : null);
-  return date && !Number.isNaN(date.getTime())
-    ? date.toLocaleString(locale)
-    : "—";
+function formatDate(movement, locale) {
+  const businessDate = getRecordBusinessDate(movement, ["createdAt"]);
+  const date = businessDateKeyToUtcDate(businessDate);
+  const timestamp = movement?.createdAt?.toDate?.() ||
+    (movement?.createdAt?.seconds ? new Date(movement.createdAt.seconds * 1000) : movement?.createdAt ? new Date(movement.createdAt) : null);
+  if (!date) return "—";
+  const dateLabel = date.toLocaleDateString(locale, { timeZone: "UTC" });
+  const timeLabel = timestamp && !Number.isNaN(timestamp.getTime())
+    ? timestamp.toLocaleTimeString(locale, { timeZone: "Africa/Cairo", hour: "2-digit", minute: "2-digit" })
+    : "";
+  return timeLabel ? `${dateLabel} · ${timeLabel}` : dateLabel;
 }
 
 function hasRecordedNumber(value) {
@@ -70,7 +76,7 @@ export default function PurchaseMovementTimeline({ productsMap }) {
           >
             <strong>{productsMap[movement.productId]?.name || movement.productName || movement.productId || t("purchaseMovement.unavailable")}</strong>
             <div>{t("purchaseMovement.movementType")}: {t(isUndo ? "purchaseMovement.undoMovement" : "purchaseMovement.purchaseMovement")}</div>
-            <div>{t("common.date")}: {formatDate(movement.createdAt, lang === "ar" ? "ar-EG" : "en-US")}</div>
+            <div>{t("common.date")}: {formatDate(movement, lang === "ar" ? "ar-EG" : "en-US")}</div>
             <div>{t("common.quantity")}: {hasRecordedNumber(movement.quantity) ? `${isUndo ? "−" : "+"}${Math.abs(quantity)}` : t("purchaseMovement.unavailable")}</div>
             <div>{t("common.branch")}: {movement.branchName || movement.branchId || t("purchaseMovement.unavailable")}</div>
             <div>{t("purchaseMovement.reference")}: {movement.referenceId || movement.purchaseId || t("purchaseMovement.unavailable")}</div>

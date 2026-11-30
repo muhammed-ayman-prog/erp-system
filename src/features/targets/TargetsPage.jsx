@@ -25,15 +25,11 @@ import AppButton from "../../components/ui/AppButton";
 import TargetEditorModal from "./components/TargetEditorModal";
 import { saveMonthlyTarget } from "./services/targetsService";
 import { calculateTargetPerformance } from "./utils/targetPerformance";
+import { getBusinessMonthKey } from "../../utils/businessDay";
 import "./targets.css";
 
 function getCurrentCairoMonth() {
-  const parts = new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Africa/Cairo",
-    year: "numeric",
-    month: "2-digit",
-  }).formatToParts(new Date());
-  return `${parts.find((part) => part.type === "year")?.value}-${parts.find((part) => part.type === "month")?.value}`;
+  return getBusinessMonthKey(new Date());
 }
 
 function numberFormat(value, lang) {

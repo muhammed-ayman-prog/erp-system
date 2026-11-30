@@ -9,17 +9,17 @@ import { db } from "../../../firebaseDb";
 
 const MONTHLY_FIELDS = {
   sales: ["businessDate", "saleDate", "createdAt"],
-  returns: ["refundDate", "createdAt"],
+  returns: ["businessDate", "refundDate", "createdAt"],
   stock: ["businessDate", "createdAt"],
-  purchases: ["createdAt"],
+  purchases: ["businessDate", "createdAt"],
   expenses: ["businessDate", "createdAt"],
   bonuses: ["businessDate", "createdAt"],
   loans: ["businessDate", "createdAt"],
   dailyClosings: ["businessDate", "createdAt"],
-  adjustments: ["createdAt"],
+  adjustments: ["businessDate", "createdAt"],
   logs: ["createdAt"],
   transfers: ["transferDate", "createdAt"],
-  transferRequests: ["createdAt", "requestedAt"],
+  transferRequests: ["businessDate", "createdAt", "requestedAt"],
 };
 
 function previousMonth(month) {
@@ -59,6 +59,32 @@ async function loadMonthlyCollection(name, months, fields = MONTHLY_FIELDS[name]
     const bounds = monthBounds(month);
     fields.forEach((field) => {
       const isDateOnly = field === "businessDate" || field === "transferDate";
+
+      // DailyClosing historically stores businessDate as YYYY-M-D (unpadded),
+      // while newer/other collections use YYYY-MM-DD. Lexicographic range
+      // queries are incorrect for the unpadded shape, so fetch exact day keys
+      // in Firestore `in` batches and keep a timestamp fallback for legacy rows.
+      if (name === "dailyClosings" && field === "businessDate") {
+        const [year, monthNumber] = month.split("-").map(Number);
+        const daysInMonth = new Date(Date.UTC(year, monthNumber, 0)).getUTCDate();
+        const paddedKeys = Array.from({ length: daysInMonth }, (_, index) =>
+          `${month}-${String(index + 1).padStart(2, "0")}`
+        );
+        const unpaddedKeys = Array.from({ length: daysInMonth }, (_, index) =>
+          `${year}-${monthNumber}-${index + 1}`
+        );
+        [...paddedKeys, ...unpaddedKeys].forEach((key, index, keys) => {
+          // Batch no more than Firestore's 30-value `in` limit.
+          if (index % 30 === 0) {
+            requests.push(query(
+              collectionRef,
+              where(field, "in", keys.slice(index, index + 30))
+            ));
+          }
+        });
+        return;
+      }
+
       requests.push(query(
         collectionRef,
         where(field, ">=", isDateOnly ? bounds.stringStart : bounds.timestampStart),

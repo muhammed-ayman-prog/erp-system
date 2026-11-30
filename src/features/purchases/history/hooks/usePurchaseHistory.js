@@ -6,6 +6,7 @@ import usePurchaseBranch from "../../hooks/usePurchaseBranch";
 import usePurchaseCatalog from "./usePurchaseCatalog";
 import { useAuth } from "../../../../store/useAuth";
 import { subscribeBranchScopedCollection } from "../../../../constants/branches";
+import { getRecordBusinessDate } from "../../../../utils/businessDay";
 
 const EMPTY_PURCHASES = Object.freeze([]);
 
@@ -67,21 +68,12 @@ export default function usePurchaseHistory() {
         ]),
       ].some((value) => String(value || "").toLowerCase().includes(searchText));
 
-      const createdAt = purchase.createdAt?.seconds
-        ? new Date(purchase.createdAt.seconds * 1000)
-        : purchase.createdAt?.toDate?.() || null;
-
-      let matchesDate = true;
-      if (createdAt && fromDate) {
-        const startDate = new Date(fromDate);
-        startDate.setHours(0, 0, 0, 0);
-        if (createdAt < startDate) matchesDate = false;
-      }
-      if (createdAt && toDate) {
-        const endDate = new Date(toDate);
-        endDate.setHours(23, 59, 59, 999);
-        if (createdAt > endDate) matchesDate = false;
-      }
+      const purchaseBusinessDate = getRecordBusinessDate(purchase, ["createdAt"]);
+      const matchesDate = Boolean(
+        purchaseBusinessDate &&
+        (!fromDate || purchaseBusinessDate >= fromDate) &&
+        (!toDate || purchaseBusinessDate <= toDate)
+      );
 
       return matchesSearch && matchesDate;
     });

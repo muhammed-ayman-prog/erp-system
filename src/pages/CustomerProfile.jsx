@@ -1,790 +1,685 @@
-import { isCancelledInvoice } from "../utils/invoiceCancellation";
-import { useEffect, useState } from "react";
-import { useParams } from "react-router-dom";
+import { lazy, useEffect, useMemo, useState } from "react";
+import { useNavigate, useParams } from "react-router-dom";
 import {
   collection,
-  query,
-  where,
   doc,
+  getDocs,
   onSnapshot,
-  updateDoc
+  query,
+  updateDoc,
+  where,
 } from "firebase/firestore";
-import { db } from "../firebaseDb";
 import {
-  LineChart,
-  Line,
-  XAxis,
-  YAxis,
-  Tooltip,
-  ResponsiveContainer,
-  CartesianGrid
-} from "recharts";
+  ArrowLeft,
+  CalendarDays,
+  ChevronDown,
+  ChevronUp,
+  Clock3,
+  FileText,
+  MessageCircle,
+  Package,
+  Plus,
+  ReceiptText,
+  RotateCcw,
+  Save,
+  ShoppingBag,
+  Sparkles,
+  Tag,
+  TrendingUp,
+  UserRound,
+  Wallet,
+  X,
+} from "lucide-react";
+import { db } from "../firebaseDb";
 import { useTranslate } from "../useTranslate";
 import { useAuth } from "../store/useAuth";
+import { isDateInRange } from "../utils/dateFilter";
+import { isCancelledInvoice, isInvoiceCancellationRecord } from "../utils/invoiceCancellation";
+import {
+  businessDateKeyToUtcDate,
+  getBusinessDateKey,
+  getRecordBusinessDate,
+  normalizeBusinessDateKey,
+} from "../utils/businessDay";
+import {
+  getCustomerReturnAmount,
+  resolveCustomerTier,
+} from "../features/customers/utils/customerTier";
 import toast from "react-hot-toast";
+import DeferredChart from "../components/ui/DeferredChart";
+import "./customers.css";
 
-const CUSTOMER_PROFILE_INITIAL_TIME = Date.now();
-export default function CustomerProfile() {
-  const { t } = useTranslate();
-  const { id } = useParams();
-  const saveCustomerNotes = async () => {
+const CustomerSpendingChart = lazy(() => import("../components/charts/CustomerSpendingChart"));
 
-  try {
+const RETURN_QUERY_BATCH_SIZE = 30;
 
-    await updateDoc(
-      doc(db, "customers", id),
-      {
-        notes: customer.notes || "",
-        tags: customer.tags || []
-      }
-    );
+function asDate(value) {
+  if (!value) return null;
+  const date = typeof value?.toDate === "function"
+    ? value.toDate()
+    : typeof value?.seconds === "number"
+      ? new Date(value.seconds * 1000)
+      : value instanceof Date
+        ? value
+        : new Date(value);
+  return Number.isFinite(date?.getTime?.()) ? date : null;
+}
 
-    toast.success(t("common.success"));
-
-  } catch (err) {
-
-    console.error(err);
-
-    toast.error(t("common.error"));
-
+function recordSortTime(record, fields = ["createdAt"]) {
+  for (const field of fields) {
+    const date = asDate(record?.[field]);
+    if (date) return date.getTime();
   }
-};
-const addTag = () => {
+  const businessDate = getRecordBusinessDate(record, fields);
+  return businessDate ? new Date(`${businessDate}T12:00:00.000Z`).getTime() : 0;
+}
 
-  if (!tagInput.trim()) return;
+function formatRecordDate(record, fields, locale) {
+  const businessDate = getRecordBusinessDate(record, fields);
+  const date = businessDateKeyToUtcDate(businessDate);
+  return date
+    ? date.toLocaleDateString(locale, { timeZone: "UTC", day: "numeric", month: "short", year: "numeric" })
+    : "—";
+}
 
-  const exists = (
-    customer.tags || []
-  ).includes(tagInput.trim());
+function formatMoney(value) {
+  return `${(Number(value) || 0).toLocaleString()} EGP`;
+}
 
-  if (exists) return;
+function getInitials(name) {
+  const parts = String(name || "").trim().split(/\s+/).filter(Boolean);
+  return parts.length ? parts.slice(0, 2).map((part) => part[0]).join("").toUpperCase() : "?";
+}
 
-  setCustomer(prev => ({
-    ...prev,
+function getReturnItemAmount(item) {
+  return getCustomerReturnAmount(item);
+}
 
-    tags: [
-      ...(prev.tags || []),
-
-      tagInput.trim()
-    ]
-  }));
-
-  setTagInput("");
-};
-
-const removeTag = (tag) => {
-
-  setCustomer(prev => ({
-    ...prev,
-
-    tags: (
-      prev.tags || []
-    ).filter(t => t !== tag)
-  }));
-};
+export default function CustomerProfile() {
+  const { t, tt, lang } = useTranslate();
+  const { id } = useParams();
+  const navigate = useNavigate();
+  const { user } = useAuth();
+  const isOwner = user?.role === "owner";
 
   const [customer, setCustomer] = useState(null);
   const [sales, setSales] = useState([]);
+  const [returns, setReturns] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [returnsLoading, setReturnsLoading] = useState(false);
+  const [returnsError, setReturnsError] = useState(false);
   const [fromDate, setFromDate] = useState("");
   const [toDate, setToDate] = useState("");
-  const [openIndex, setOpenIndex] = useState(null);
+  const [activeTab, setActiveTab] = useState("overview");
+  const [openInvoiceId, setOpenInvoiceId] = useState(null);
   const [tagInput, setTagInput] = useState("");
-  const { user } = useAuth();
+  const locale = lang === "ar" ? "ar-EG" : "en-US";
 
   useEffect(() => {
+    if (!isOwner || !id) return undefined;
 
-  if (user?.role !== "owner") {
-    return;
-  }
-
-  const customerRef = doc(db, "customers", id);
-
-  const unsubCustomer = onSnapshot(
-    customerRef,
-    (customerSnap) => {
-
-      if (customerSnap.exists()) {
-
-        setCustomer(customerSnap.data());
-
-      } else {
-
+    setLoading(true);
+    const unsubscribeCustomer = onSnapshot(
+      doc(db, "customers", id),
+      (customerSnapshot) => {
+        setCustomer(customerSnapshot.exists()
+          ? { id: customerSnapshot.id, ...customerSnapshot.data() }
+          : null);
+      },
+      (error) => {
+        console.error("Customer profile error:", error);
         setCustomer(null);
+        setLoading(false);
+      },
+    );
 
+    const salesQuery = query(
+      collection(db, "sales"),
+      where("customerId", "==", id),
+    );
+    const unsubscribeSales = onSnapshot(
+      salesQuery,
+      (salesSnapshot) => {
+        setSales(salesSnapshot.docs.map((saleDocument) => ({
+          id: saleDocument.id,
+          ...saleDocument.data(),
+        })));
+        setLoading(false);
+      },
+      (error) => {
+        console.error("Customer sales error:", error);
+        setSales([]);
+        setLoading(false);
+      },
+    );
+
+    return () => {
+      unsubscribeCustomer();
+      unsubscribeSales();
+    };
+  }, [id, isOwner]);
+
+  // Refund documents reference the original sale through invoiceDocId. Query
+  // those exact invoices in Firestore-compatible batches rather than scanning
+  // the complete returns collection or assuming a customerId exists on returns.
+  useEffect(() => {
+    const invoiceIds = [...new Set(sales.map((sale) => sale.id).filter(Boolean))];
+    if (!invoiceIds.length) {
+      setReturns([]);
+      setReturnsLoading(false);
+      setReturnsError(false);
+      return undefined;
+    }
+
+    let active = true;
+    setReturnsLoading(true);
+    setReturnsError(false);
+
+    const loadCustomerReturns = async () => {
+      try {
+        const batches = [];
+        for (let index = 0; index < invoiceIds.length; index += RETURN_QUERY_BATCH_SIZE) {
+          batches.push(invoiceIds.slice(index, index + RETURN_QUERY_BATCH_SIZE));
+        }
+
+        const snapshots = await Promise.all(batches.map((batch) => getDocs(query(
+          collection(db, "returns"),
+          where("invoiceDocId", "in", batch),
+        ))));
+
+        if (!active) return;
+        const rows = snapshots.flatMap((snapshot) => snapshot.docs.map((returnDocument) => ({
+          id: returnDocument.id,
+          ...returnDocument.data(),
+        })));
+        setReturns(rows
+          .filter((row) => !isInvoiceCancellationRecord(row))
+          .filter((row) => !row.type || row.type === "refund")
+          .sort((a, b) => recordSortTime(b, ["refundDate", "createdAt"]) - recordSortTime(a, ["refundDate", "createdAt"])));
+        setReturnsLoading(false);
+      } catch (error) {
+        console.error("Customer returns error:", error);
+        if (active) {
+          setReturns([]);
+          setReturnsLoading(false);
+          setReturnsError(true);
+        }
       }
+    };
+
+    loadCustomerReturns();
+    return () => { active = false; };
+  }, [sales]);
+
+  const saveCustomerNotes = async () => {
+    if (!customer?.id) return;
+    try {
+      await updateDoc(doc(db, "customers", id), {
+        notes: customer.notes || "",
+        tags: customer.tags || [],
+      });
+      toast.success(t("common.success"));
+    } catch (error) {
+      console.error("Save customer notes error:", error);
+      toast.error(t("common.error"));
     }
-  );
-
-  const q = query(
-    collection(db, "sales"),
-    where("customerId", "==", id)
-  );
-
-  const unsubSales = onSnapshot(
-    q,
-    (salesSnap) => {
-
-      const salesData = salesSnap.docs.map(doc => ({
-        id: doc.id,
-        ...doc.data()
-      }));
-
-      setSales(salesData);
-
-      setLoading(false);
-    }
-  );
-
-  return () => {
-    unsubCustomer();
-    unsubSales();
   };
 
-}, [id, user]);
-  const filteredSales = sales.filter(s => {
-  if (!s.createdAt?.seconds) return false;
+  const addTag = () => {
+    const nextTag = tagInput.trim();
+    if (!nextTag || (customer?.tags || []).includes(nextTag)) return;
+    setCustomer((previous) => ({
+      ...previous,
+      tags: [...(previous?.tags || []), nextTag],
+    }));
+    setTagInput("");
+  };
 
-const date = new Date(
-  s.createdAt.seconds * 1000
-);
+  const removeTag = (tag) => {
+    setCustomer((previous) => ({
+      ...previous,
+      tags: (previous?.tags || []).filter((item) => item !== tag),
+    }));
+  };
 
-  if (fromDate && date < new Date(fromDate)) return false;
-  if (toDate) {
-  const end = new Date(toDate);
-  end.setHours(23, 59, 59, 999);
+  const filteredSales = useMemo(() => sales.filter((sale) => (
+    isDateInRange(sale.businessDate || sale.saleDate || sale.createdAt, fromDate, toDate)
+  )), [sales, fromDate, toDate]);
+  const salesForMetrics = useMemo(
+    () => filteredSales.filter((sale) => !isCancelledInvoice(sale)),
+    [filteredSales],
+  );
+  const filteredReturns = useMemo(() => returns.filter((refund) => (
+    isDateInRange(refund.businessDate || refund.refundDate || refund.createdAt, fromDate, toDate)
+  )), [returns, fromDate, toDate]);
 
-  if (date > end) return false;
-}
+  const metrics = useMemo(() => {
+    const grossRevenue = salesForMetrics.reduce((sum, sale) => sum + (Number(sale.total) || 0), 0);
+    const refundedAmount = salesForMetrics.reduce((sum, sale) => sum + (Number(sale.refundedAmount) || 0), 0);
+    const netSpent = grossRevenue - refundedAmount;
+    return {
+      grossRevenue,
+      refundedAmount,
+      netSpent,
+      avgSpend: netSpent / (salesForMetrics.length || 1),
+    };
+  }, [salesForMetrics]);
 
-  return true;
-});
+  const topProducts = useMemo(() => {
+    const productStats = new Map();
+    salesForMetrics.forEach((sale) => {
+      (sale.items || []).forEach((item) => {
+        const name = item.name || t("common.unknown");
+        productStats.set(name, (productStats.get(name) || 0) + (Number(item.qty) || 0));
+      });
+    });
+    return [...productStats.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5);
+  }, [salesForMetrics, t]);
 
+  const chartData = useMemo(() => [...salesForMetrics]
+    .sort((a, b) => recordSortTime(a, ["saleDate", "createdAt"]) - recordSortTime(b, ["saleDate", "createdAt"]))
+    .map((sale) => ({
+      date: formatRecordDate(sale, ["saleDate", "createdAt"], locale),
+      net: (Number(sale.total) || 0) - (Number(sale.refundedAmount) || 0),
+    })), [salesForMetrics, locale]);
 
-  if (loading)
-    return <div className="card" style={{
-  padding: "30px",
-  textAlign: "center"
-}}>
-  <p>{t("common.loading")}</p>
-</div>
+  const groupedReturns = useMemo(() => {
+    const groups = new Map();
+    filteredReturns.forEach((refund) => {
+      const groupId = refund.returnId || refund.id;
+      if (!groups.has(groupId)) {
+        groups.set(groupId, {
+          id: groupId,
+          invoiceId: refund.invoiceId || refund.invoiceNumber || refund.invoiceDocId,
+          branchName: refund.branchName,
+          employeeName: refund.employeeName || refund.performedByName,
+          refundDate: refund.refundDate || refund.createdAt,
+          items: [],
+          amount: 0,
+        });
+      }
+      const group = groups.get(groupId);
+      group.items.push(refund);
+      group.amount += getReturnItemAmount(refund);
+      group.branchName ||= refund.branchName;
+      group.employeeName ||= refund.employeeName || refund.performedByName;
+    });
+    return [...groups.values()].sort((a, b) => recordSortTime(b, ["refundDate", "createdAt"]) - recordSortTime(a, ["refundDate", "createdAt"]));
+  }, [filteredReturns]);
 
-  if (!customer)
-    return <p style={{ padding: "20px" }}>{t("common.notFound")}</p>;
+  // Preserve the profile's existing classification basis: filtered net spend plus
+  // the customer's stored order count. The shared helper keeps the same thresholds.
+  const tier = resolveCustomerTier({ ...(customer || {}), totalSpent: metrics.netSpent });
+  const lastPurchaseBusinessDate = normalizeBusinessDateKey(customer?.lastPurchaseBusinessDate)
+    || getBusinessDateKey(customer?.lastPurchase);
+  const lastPurchaseDay = businessDateKeyToUtcDate(lastPurchaseBusinessDate);
+  const todayBusinessDay = businessDateKeyToUtcDate(getBusinessDateKey());
+  const lastVisitDays = lastPurchaseDay && todayBusinessDay
+    ? Math.max(0, Math.floor((todayBusinessDay.getTime() - lastPurchaseDay.getTime()) / 86400000))
+    : null;
+  const phoneDigits = String(customer?.phone || "").replace(/\D/g, "");
+  const whatsappPhone = phoneDigits.startsWith("0") ? `20${phoneDigits.slice(1)}` : phoneDigits;
 
-  const salesForMetrics = filteredSales.filter((sale) => !isCancelledInvoice(sale));
-  const productStats = {};
+  if (!isOwner) return null;
 
-salesForMetrics.forEach(s => {
-  s.items?.forEach(item => {
-    if (!productStats[item.name]) {
-      productStats[item.name] = 0;
-    }
-    productStats[item.name] += item.qty;
-  });
-});
-
-const topProducts = Object.entries(productStats)
-  .sort((a, b) => b[1] - a[1])
-  .slice(0, 5);
-  const chartData = salesForMetrics.map(s => ({
-  date: new Date(s.createdAt.seconds * 1000).toLocaleDateString(),
-  net:
-(s.total || 0) -
-(s.refundedAmount || 0)
-}));
-//  Gross Revenue
-const grossRevenue = salesForMetrics.reduce(
-  (sum, s) =>
-    sum + (s.total || 0),
-  0
-);
-
-// ↩ Total Refunded
-const refundedAmount = salesForMetrics.reduce(
-  (sum, s) =>
-    sum + (s.refundedAmount || 0),
-  0
-);
-
-//  Net Spending
-const netSpent =
-  grossRevenue - refundedAmount;
-
-//  Average Order
-const avgSpend =
-  netSpent / (salesForMetrics.length || 1);
-
-
-
-let customerType =
-`${t("customer.new")}`;
-
-if (
-  netSpent >= 50000 &&
-  (customer.ordersCount || 0) >= 25
-) {
-
-  customerType =
-`${t("customer.elite")} `;
-
-} else if (
-  netSpent >= 15000 &&
-  (customer.ordersCount || 0) >= 10
-) {
-
-  customerType =
-`${t("customer.vip")} `;
-
-} else if (
-  (customer.ordersCount || 0) >= 5 ||
-  netSpent >= 6000
-) {
-
-  customerType =
-`${t("customer.loyal")} `;
-
-}
-
-const lastVisitDays = customer.lastPurchase
-  ? (CUSTOMER_PROFILE_INITIAL_TIME - customer.lastPurchase.seconds * 1000) / (1000 * 60 * 60 * 24)
-  : null;
-  return (
-    <div style={{ flex: 1 }}>
-
-      {/*  Header */}
-
-      <div className="card" style={{ marginBottom: "20px" }}>
-        <h2 style={{
-  color: "var(--aps-brand-800)",
-  fontSize: "20px",
-  fontWeight: "600",
-  marginBottom: "5px",
-  display: "flex",
-  alignItems: "center",
-  gap: "8px",
-  flexWrap: "wrap"
-}}>
-   {customer.name || t("customer.noName")}
-</h2>
-        <p style={{ color: "var(--aps-brand-600)", fontSize: "14px" }}>
-          {customer.phone}
-        </p>
-        <a
-          href={`https://wa.me/${
-            (customer.phone || "")
-              .replace(/\D/g, "")
-              .replace(/^0/, "20")
-          }`}
-          target="_blank"
-          rel="noreferrer"
-          style={{
-            display: "inline-block",
-
-            marginTop: "12px",
-
-            padding: "10px 14px",
-
-            borderRadius: "12px",
-
-            background: "var(--aps-success)",
-
-            color: "var(--aps-surface)",
-
-            textDecoration: "none",
-
-            fontWeight: "600"
-          }}
-        >
-           {t("customer.whatsapp")}
-        </a>
+  if (loading) {
+    return (
+      <div className="aps-customer-profile-loading" dir={lang === "ar" ? "rtl" : "ltr"}>
+        <div className="aps-customer-profile-skeleton aps-customer-profile-skeleton-hero" />
+        <div className="aps-customer-profile-skeleton-row">
+          {Array.from({ length: 4 }, (_, index) => <div className="aps-customer-profile-skeleton" key={index} />)}
+        </div>
+        <div className="aps-customer-profile-skeleton aps-customer-profile-skeleton-body" />
       </div>
-      <div className="card" style={{ marginBottom: "20px" }}>
+    );
+  }
 
-  <h3 style={{ marginBottom: "10px" }}>
-     {t("customer.notesTags")}
-  </h3>
+  if (!customer) {
+    return (
+      <div className="aps-customer-profile-empty" dir={lang === "ar" ? "rtl" : "ltr"}>
+        <UserRound size={27} />
+        <h2>{t("common.notFound")}</h2>
+        <button type="button" onClick={() => navigate("/customers")}>{tt("العودة إلى العملاء", "Back to customers")}</button>
+      </div>
+    );
+  }
 
-  <textarea
-    value={customer.notes || ""}
-    onChange={(e) =>
-      setCustomer(prev => ({
-        ...prev,
-        notes: e.target.value
-      }))
-    }
-    placeholder={t("customer.addCustomerNotes")}
-    style={{
-      width: "100%",
-      minHeight: "90px",
-      padding: "12px",
-      borderRadius: "12px",
-      border: "1px solid var(--border)",
-      marginBottom: "10px"
-    }}
-  />
-
-  {/*  Add Tag */}
-<div style={{
- display: "flex",
-  gap: "10px",
-  marginBottom: "12px",
-  flexWrap: "wrap"
-}}>
-
-  <input
-    type="text"
-    placeholder={t("customer.addTag")}
-    value={tagInput}
-    onChange={(e) =>
-      setTagInput(e.target.value)
-    }
-    style={{
-      flex: 1,
-      padding: "10px",
-      borderRadius: "10px",
-      border: "1px solid var(--border)",
-      minWidth: "220px"
-    }}
-  />
-
-  <button
-    onClick={addTag}
-    style={{
-      padding: "10px 14px",
-      borderRadius: "10px",
-      border: "none",
-      background: "var(--aps-brand-800)",
-      color: "var(--aps-surface)",
-      cursor: "pointer"
-    }}
-  >
-    {t("common.add")}
-  </button>
-
-</div>
-
-{/*  Tags */}
-<div style={{
-  display: "flex",
-  gap: "8px",
-  flexWrap: "wrap"
-}}>
-
-  {(customer.tags || []).map(tag => (
-
-    <div
-      key={tag}
-      style={{
-        display: "flex",
-        alignItems: "center",
-        gap: "6px",
-
-        padding: "6px 12px",
-
-        borderRadius: "999px",
-
-        background: "var(--aps-surface-soft)",
-
-        fontSize: "12px"
-      }}
-    >
-
-      <span>{tag}</span>
-
-      <button
-        onClick={() => removeTag(tag)}
-        style={{
-          border: "none",
-          background: "transparent",
-          cursor: "pointer",
-          color: "var(--aps-danger)",
-          fontWeight: "bold"
-        }}
-      >
-        ×
+  return (
+    <main className="aps-customer-profile" dir={lang === "ar" ? "rtl" : "ltr"}>
+      <button type="button" className="aps-customer-back" onClick={() => navigate("/customers")}>
+        <ArrowLeft size={16} />
+        {tt("كل العملاء", "All customers")}
       </button>
 
-    </div>
+      <section className="aps-customer-profile-hero">
+        <div className="aps-customer-profile-identity">
+          <div className={`aps-customer-profile-avatar tier-${tier.key}`}>{getInitials(customer.name)}</div>
+          <div className="aps-customer-profile-name-wrap">
+            <div className="aps-customer-profile-kicker"><Sparkles size={13} />{tt("ملف العميل", "CUSTOMER PROFILE")}</div>
+            <div className="aps-customer-profile-title-row">
+              <h1>{customer.name || t("customer.noName")}</h1>
+              <span className={`aps-customer-tier tier-${tier.key}`}>
+                <span className="aps-customer-tier-dot" />
+                {t(`customer.${tier.key}`)}
+              </span>
+            </div>
+            <div className="aps-customer-profile-contact">
+              <span><UserRound size={14} />{customer.phone || "—"}</span>
+              {customer.email && <span>{customer.email}</span>}
+            </div>
+          </div>
+        </div>
+        <div className="aps-customer-profile-actions">
+          {whatsappPhone && (
+            <a
+              className="aps-customer-whatsapp"
+              href={`https://wa.me/${whatsappPhone}`}
+              target="_blank"
+              rel="noreferrer"
+            >
+              <MessageCircle size={16} />
+              {t("customer.whatsapp")}
+            </a>
+          )}
+          <div className="aps-customer-profile-visit">
+            <CalendarDays size={15} />
+            <span>{t("customer.lastVisit")}</span>
+            <strong>{lastPurchaseDay ? lastPurchaseDay.toLocaleDateString(locale, { timeZone: "UTC", day: "numeric", month: "short", year: "numeric" }) : "—"}</strong>
+          </div>
+        </div>
+      </section>
 
-  ))}
+      <section className="aps-customer-profile-stats">
+        <article className="aps-profile-stat-card">
+          <span className="aps-profile-stat-icon"><Wallet size={17} /></span>
+          <span className="aps-profile-stat-label">{t("customer.grossRevenue")}</span>
+          <strong>{formatMoney(metrics.grossRevenue)}</strong>
+        </article>
+        <article className="aps-profile-stat-card">
+          <span className="aps-profile-stat-icon"><ShoppingBag size={17} /></span>
+          <span className="aps-profile-stat-label">{t("customer.orders")}</span>
+          <strong>{filteredSales.length.toLocaleString()}</strong>
+        </article>
+        <article className="aps-profile-stat-card is-refund">
+          <span className="aps-profile-stat-icon"><RotateCcw size={17} /></span>
+          <span className="aps-profile-stat-label">{t("customer.refunded")}</span>
+          <strong>{formatMoney(metrics.refundedAmount)}</strong>
+        </article>
+        <article className="aps-profile-stat-card is-net">
+          <span className="aps-profile-stat-icon"><TrendingUp size={17} /></span>
+          <span className="aps-profile-stat-label">{t("customer.netSpending")}</span>
+          <strong>{formatMoney(metrics.netSpent)}</strong>
+        </article>
+      </section>
 
-</div>
-
-{/*  Save */}
-<button
-  onClick={saveCustomerNotes}
-  style={{
-    marginTop: "14px",
-
-    padding: "10px 16px",
-
-    borderRadius: "10px",
-
-    border: "none",
-
-    background: "var(--aps-brand-800)",
-
-    color: "var(--aps-surface)",
-
-    cursor: "pointer",
-
-    fontWeight: "600"
-  }}
->
-  {t("customer.saveNotes")}
-</button>
-
-</div>
-
-      {/*  Stats */}
-      <div className="card" style={{ marginBottom: "20px" }}>
-  <h3 style={{ marginBottom: "10px" }}>{t("reports.insights")} </h3>
-
-  <p>{t("customer.type")} <b>{customerType}</b></p>
-  <p>{t("customer.avgOrder")} <b>{Math.round(avgSpend)} EGP</b></p>
-
-  {lastVisitDays && lastVisitDays > 30 && (
-    <p style={{ color: "var(--aps-danger)" }}> {t("customer.inactive")}</p>
-  )}
-</div>
-     <div style={{ display: "flex",
-      gap: "10px",
-      marginBottom: "15px",
-      flexWrap: "wrap"
-  }}>
-  <input
-    type="date"
-    value={fromDate}
-    onChange={(e) => setFromDate(e.target.value)}
-  />
-
-  <input
-    type="date"
-    value={toDate}
-    onChange={(e) => setToDate(e.target.value)}
-  />
-</div>
-      <div
-        style={{
-          display: "grid",
-          gridTemplateColumns:
-          "repeat(auto-fit, minmax(240px, 1fr))",
-          gap: "15px",
-          marginBottom: "20px"
-        }}
-      >
-        {/*  Total */}
-        <div className="card">
-          <p style={{ color: "var(--aps-brand-600)", fontSize: "13px" }}>
-            {t("customer.grossRevenue")}
-          </p>
-
-          <h2 style={{ color: "var(--aps-brand-800)", fontWeight: "bold" }}>
-            {grossRevenue.toLocaleString()} EGP
-          </h2>
+      <section className="aps-customer-profile-controls">
+        <div className="aps-customer-profile-section-title">
+          <div>
+            <h2>{tt("النشاط وسجل العميل", "Customer activity")}</h2>
+            <p>{tt("استعرض المشتريات والمرتجعات خلال فترة محددة.", "Review purchases and refunds within a selected period.")}</p>
+          </div>
+          <div className="aps-customer-date-filters">
+            <label>
+              <span>{tt("من", "From")}</span>
+              <input type="date" value={fromDate} max={toDate || undefined} onChange={(event) => setFromDate(event.target.value)} />
+            </label>
+            <label>
+              <span>{tt("إلى", "To")}</span>
+              <input type="date" value={toDate} min={fromDate || undefined} onChange={(event) => setToDate(event.target.value)} />
+            </label>
+            {(fromDate || toDate) && (
+              <button type="button" className="aps-customer-clear-dates" onClick={() => { setFromDate(""); setToDate(""); }} aria-label={tt("مسح الفترة", "Clear date range")}>
+                <X size={15} />
+              </button>
+            )}
+          </div>
         </div>
 
-        {/*  Orders */}
-        <div className="card">
-          <p style={{ color: "var(--aps-brand-600)", fontSize: "13px" }}>
-            {t("customer.orders")}
-          </p>
+        <nav className="aps-customer-profile-tabs" aria-label={tt("أقسام ملف العميل", "Customer profile sections")}>
+          <button type="button" className={activeTab === "overview" ? "is-active" : ""} onClick={() => setActiveTab("overview")}>
+            <Sparkles size={15} />{tt("نظرة عامة", "Overview")}
+          </button>
+          <button type="button" className={activeTab === "purchases" ? "is-active" : ""} onClick={() => setActiveTab("purchases")}>
+            <ReceiptText size={15} />{t("customer.purchases")}<span>{filteredSales.length}</span>
+          </button>
+          <button type="button" className={activeTab === "returns" ? "is-active" : ""} onClick={() => setActiveTab("returns")}>
+            <RotateCcw size={15} />{tt("المرتجعات", "Returns")}<span>{filteredReturns.length}</span>
+          </button>
+        </nav>
+      </section>
 
-          <h2 style={{ color: "var(--aps-brand-800)", fontWeight: "bold" }}>
-            {filteredSales.length}
-          </h2>
-        </div>
-        {/* ↩ Refunded */}
-        <div className="card">
+      {activeTab === "overview" && (
+        <section className="aps-customer-overview-layout">
+          <div className="aps-customer-overview-main-column">
+            <article className="aps-profile-panel aps-profile-chart-panel">
+              <div className="aps-profile-panel-heading">
+                <div>
+                  <h3>{t("reports.spendingTrend")}</h3>
+                  <p>{tt("صافي قيمة الفواتير حسب تاريخ البيع.", "Net invoice value over the selected period.")}</p>
+                </div>
+                <span className="aps-profile-panel-icon"><TrendingUp size={17} /></span>
+              </div>
+              {chartData.length === 0 ? (
+                <div className="aps-profile-inline-empty">{t("common.noData")}</div>
+              ) : (
+                <DeferredChart
+                  component={CustomerSpendingChart}
+                  className="aps-profile-chart-wrap"
+                  data={chartData}
+                  formatMoney={formatMoney}
+                  netLabel={tt("الصافي", "Net amount")}
+                  fallbackLabel={tt("جاري تحميل الرسم البياني...", "Loading chart…")}
+                />
+              )}
+            </article>
 
-          <p style={{
-            color: "var(--aps-brand-600)",
-            fontSize: "13px"
-          }}>
-            {t("customer.refunded")}
-          </p>
+            <article className="aps-profile-panel">
+              <div className="aps-profile-panel-heading">
+                <div>
+                  <h3>{t("reports.topProducts")}</h3>
+                  <p>{tt("أكثر المنتجات شراءً حسب الكمية.", "Most purchased products by quantity.")}</p>
+                </div>
+                <span className="aps-profile-panel-icon"><Package size={17} /></span>
+              </div>
+              {topProducts.length === 0 ? (
+                <div className="aps-profile-inline-empty">{t("common.noData")}</div>
+              ) : (
+                <div className="aps-profile-top-products">
+                  {topProducts.map(([name, quantity], index) => (
+                    <div className="aps-profile-product-row" key={name}>
+                      <span className="aps-profile-product-rank">{index + 1}</span>
+                      <span className="aps-profile-product-name">{name}</span>
+                      <strong>{quantity.toLocaleString()} <small>{t("common.qty")}</small></strong>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </article>
+          </div>
 
-          <h2 style={{
-            color: "var(--aps-danger)",
-            fontWeight: "bold"
-          }}>
-            {refundedAmount.toLocaleString()} EGP
-          </h2>
+          <aside className="aps-customer-overview-side-column">
+            <article className="aps-profile-panel aps-profile-notes-panel">
+              <div className="aps-profile-panel-heading">
+                <div>
+                  <h3>{t("customer.notesTags")}</h3>
+                  <p>{tt("ملاحظات داخلية تساعد فريقك على خدمة العميل.", "Internal notes to help your team serve this customer.")}</p>
+                </div>
+                <span className="aps-profile-panel-icon"><FileText size={17} /></span>
+              </div>
+              <textarea
+                value={customer.notes || ""}
+                onChange={(event) => setCustomer((previous) => ({ ...previous, notes: event.target.value }))}
+                placeholder={t("customer.addCustomerNotes")}
+                rows={5}
+              />
+              <div className="aps-profile-tag-input">
+                <input
+                  type="text"
+                  value={tagInput}
+                  onChange={(event) => setTagInput(event.target.value)}
+                  onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); addTag(); } }}
+                  placeholder={t("customer.addTag")}
+                />
+                <button type="button" onClick={addTag} disabled={!tagInput.trim()} aria-label={t("common.add")}>
+                  <Plus size={16} />
+                </button>
+              </div>
+              <div className="aps-profile-tags">
+                {(customer.tags || []).map((tag) => (
+                  <span className="aps-profile-tag" key={tag}>
+                    <Tag size={12} />{tag}
+                    <button type="button" onClick={() => removeTag(tag)} aria-label={`${tt("حذف", "Remove")} ${tag}`}><X size={12} /></button>
+                  </span>
+                ))}
+                {(customer.tags || []).length === 0 && <span className="aps-profile-no-tags">{tt("لا توجد تصنيفات إضافية", "No additional tags")}</span>}
+              </div>
+              <button type="button" className="aps-profile-save-notes" onClick={saveCustomerNotes}>
+                <Save size={15} />{t("customer.saveNotes")}
+              </button>
+            </article>
 
-        </div>
+            <article className="aps-profile-panel aps-profile-loyalty-panel">
+              <div className="aps-profile-loyalty-top">
+                <span className="aps-profile-panel-icon"><Sparkles size={17} /></span>
+                <span>{tt("حالة العميل", "Customer status")}</span>
+              </div>
+              <div className="aps-profile-loyalty-tier">
+                <strong>{t(`customer.${tier.key}`)}</strong>
+                <span className={`aps-customer-tier tier-${tier.key}`}><span className="aps-customer-tier-dot" />{t(`customer.${tier.key}`)}</span>
+              </div>
+              <div className="aps-profile-loyalty-detail">
+                <Clock3 size={14} />
+                {lastVisitDays === null
+                  ? tt("لا يوجد تاريخ زيارة مسجل", "No visit date recorded")
+                  : lastVisitDays > 30
+                    ? tt(`آخر زيارة منذ ${lastVisitDays} يوم`, `Last visit ${lastVisitDays} days ago`)
+                    : tt("عميل زارنا مؤخرًا", "Recently active customer")}
+              </div>
+              {lastVisitDays !== null && lastVisitDays > 30 && (
+                <div className="aps-profile-inactive-hint">{t("customer.inactive")}</div>
+              )}
+              <div className="aps-profile-average-row">
+                <span>{t("customer.avgOrder")}</span>
+                <strong>{formatMoney(Math.round(metrics.avgSpend))}</strong>
+              </div>
+            </article>
+          </aside>
+        </section>
+      )}
 
-        {/*  Net */}
-        <div className="card">
+      {activeTab === "purchases" && (
+        <section className="aps-profile-panel aps-profile-history-panel">
+          <div className="aps-profile-panel-heading">
+            <div>
+              <h3>{t("customer.purchases")}</h3>
+              <p>{tt("كل فواتير العميل وتفاصيل المنتجات داخل كل فاتورة.", "Customer invoices and the products recorded in each purchase.")}</p>
+            </div>
+            <span className="aps-profile-panel-icon"><ShoppingBag size={17} /></span>
+          </div>
+          {filteredSales.length === 0 ? (
+            <div className="aps-profile-history-empty"><ShoppingBag size={22} /><strong>{t("customer.noPurchases")}</strong></div>
+          ) : (
+            <div className="aps-profile-history-list">
+              {[...filteredSales]
+                .sort((a, b) => recordSortTime(b, ["saleDate", "createdAt"]) - recordSortTime(a, ["saleDate", "createdAt"]))
+                .map((sale) => {
+                  const isOpen = openInvoiceId === sale.id;
+                  const cancelled = isCancelledInvoice(sale);
+                  const saleNet = (Number(sale.total) || 0) - (Number(sale.refundedAmount) || 0);
+                  return (
+                    <article className={`aps-profile-history-card${isOpen ? " is-open" : ""}`} key={sale.id}>
+                      <button type="button" className="aps-profile-history-trigger" onClick={() => setOpenInvoiceId(isOpen ? null : sale.id)} aria-expanded={isOpen}>
+                        <span className="aps-profile-history-leading"><ReceiptText size={17} /></span>
+                        <span className="aps-profile-history-main">
+                          <strong>{sale.invoiceNumber || t("common.notAvailable")}</strong>
+                          <small>{sale.branchName || t("common.unknown")} · {formatRecordDate(sale, ["saleDate", "createdAt"], locale)}</small>
+                        </span>
+                        <span className="aps-profile-history-value">
+                          <strong>{formatMoney(saleNet)}</strong>
+                          {cancelled && <small className="is-cancelled">{tt("ملغاة", "Cancelled")}</small>}
+                          {!cancelled && sale.refundedAmount > 0 && <small className="is-refunded">{tt("تم استرداد", "Refunded")} {formatMoney(sale.refundedAmount)}</small>}
+                        </span>
+                        <span className="aps-profile-history-chevron">{isOpen ? <ChevronUp size={17} /> : <ChevronDown size={17} />}</span>
+                      </button>
+                      {isOpen && (
+                        <div className="aps-profile-purchase-details">
+                          <div className="aps-profile-purchase-meta">
+                            <span><UserRound size={13} />{sale.employeeName || t("common.unknown")}</span>
+                            <span><Wallet size={13} />{sale.paymentMethod ? t(`payment.${sale.paymentMethod}`) : "—"}</span>
+                          </div>
+                          {(sale.items || []).map((item, index) => (
+                            <div className="aps-profile-purchase-item" key={`${sale.id}-${index}`}>
+                              <div>
+                                <strong>{item.name || t("common.unknown")}</strong>
+                                <small>{item.containerType || item.container || "—"}{item.size ? ` · ${item.size}` : ""}</small>
+                              </div>
+                              <span>{Number(item.qty) || 0} × {formatMoney(item.price)}</span>
+                            </div>
+                          ))}
+                          {(sale.items || []).length === 0 && <span className="aps-profile-no-tags">{t("common.noData")}</span>}
+                        </div>
+                      )}
+                    </article>
+                  );
+                })}
+            </div>
+          )}
+        </section>
+      )}
 
-          <p style={{
-            color: "var(--aps-brand-600)",
-            fontSize: "13px"
-          }}>
-            {t("customer.netSpending")}
-          </p>
-
-          <h2 style={{
-            color: "var(--aps-success)",
-            fontWeight: "bold"
-          }}>
-            {netSpent.toLocaleString()} EGP
-          </h2>
-
-        </div>
-        {/*  Last Visit */}
-        <div className="card">
-          <p style={{ color: "var(--aps-brand-600)", fontSize: "13px" }}>
-            {t("customer.lastVisit")}
-          </p>
-
-          <h2 style={{ color: "var(--aps-brand-800)", fontWeight: "bold" }}>
-            {customer.lastPurchase
-              ? new Date(
-                  customer.lastPurchase.seconds * 1000
-                ).toLocaleDateString()
-              : "-"}
-          </h2>
-        </div>
-      </div>
-
-      <div className="card" style={{ marginBottom: "20px" }}>
-  <h3 style={{ marginBottom: "10px" }}>
-    {t("reports.topProducts")}
-  </h3>
-
-  {topProducts.length === 0 ? (
-    <p style={{ color: "var(--text-muted)" }}>{t("common.noData")}</p>
-  ) : (
-    topProducts.map(([name, qty], i) => (
-      <div
-        key={i}
-        style={{
-          display: "flex",
-          justifyContent: "space-between",
-          alignItems: "center",
-          gap: "10px",
-          flexWrap: "wrap",
-          padding: "8px 0",
-          marginBottom: "6px"
-        }}
-      >
-        <span>{name}</span>
-        <b>{qty}</b>
-      </div>
-    ))
-  )}
-</div>
-<div className="card" style={{ marginBottom: "20px" }}>
-  <h3 style={{ marginBottom: "10px" }}>{t("reports.spendingTrend")} </h3>
-
-  <ResponsiveContainer width="100%" height={200}>
-  <LineChart data={chartData}>
-
-    <CartesianGrid strokeDasharray="3 3" />
-
-    <XAxis dataKey="date" />
-
-    <YAxis />
-
-    <Tooltip />
-
-    <Line
-      type="monotone"
-      dataKey="net"
-      strokeWidth={2}
-      dot={true}
-    />
-
-  </LineChart>
-</ResponsiveContainer>
-</div>
-      {/*  Purchases */}
-      <div className="card">
-        <h3 style={{
-  color: "var(--aps-brand-800)",
-  fontWeight: "600",
-  fontSize: "16px",
-  marginBottom: "10px"
-}}>
-  {t("customer.purchases")}
-</h3>
-
-        {filteredSales.length === 0 ? (
-          <p style={{ color: "var(--aps-brand-600)" }}>
-            {t("customer.noPurchases")}
-          </p>
-        ) : (
-  <div>
-  {[...filteredSales]
-    .sort((a, b) => b.createdAt.seconds - a.createdAt.seconds)
-    .map((s, i) => (
-  <div
-  key={i}
-  className="card"
-  style={{
-    marginBottom: "10px",
-    cursor: "pointer",
-    transition: "0.2s",
-    border: "1px solid var(--border)",
-    boxShadow: "0 1px 3px color-mix(in srgb, var(--aps-text) 5%, transparent)"
-  }}
-  onClick={() => setOpenIndex(openIndex === i ? null : i)}
-
-  onMouseEnter={(e) => {
-    e.currentTarget.style.transform = "translateY(-2px)";
-    e.currentTarget.style.boxShadow =
-      "0 10px 20px color-mix(in srgb, var(--aps-text) 6%, transparent)";
-  }}
-
-  onMouseLeave={(e) => {
-    e.currentTarget.style.transform = "translateY(0)";
-    e.currentTarget.style.boxShadow =
-      "0 1px 3px color-mix(in srgb, var(--aps-text) 5%, transparent)";
-  }}
->
-    {/*  Header */}
-    <div style={{
-  display: "flex",
-  justifyContent: "space-between",
-  alignItems: "flex-start",
-  flexWrap: "wrap",
-  marginBottom: "10px",
-  gap: "10px"
-}}>
-
-  <div>
-    <div style={{
-      fontWeight: "700",
-      fontSize: "15px",
-      color: "var(--text-primary)"
-    }}>
-      {s.invoiceNumber || t("common.notAvailable")}
-    </div>
-
-    <div style={{
-      fontSize: "12px",
-      color: "var(--aps-brand-600)",
-      marginTop: "3px"
-    }}>
-       {s.branchName || t("common.unknown")}
-    </div>
-
-    <div style={{
-      fontSize: "12px",
-      color: "var(--aps-brand-600)",
-      marginTop: "3px"
-    }}>
-       {s.employeeName || t("common.unknown")}
-    </div>
-  </div>
-
-  <div style={{ textAlign: "right" }}>
-    <b style={{
-      color: "var(--text-primary)",
-      fontSize: "16px"
-    }}>
-      {(
-        (s.total || 0) -
-        (s.refundedAmount || 0)
-      ).toLocaleString()} EGP
-    </b>
-
-    <div style={{
-      color: "var(--text-muted)",
-      fontSize: "12px",
-      marginTop: "4px"
-    }}>
-      {new Date(
-        s.createdAt.seconds * 1000
-      ).toLocaleString()}
-    </div>
-  </div>
-
-</div>
-
-    {/*  Items */}
-    <div style={{ fontSize: "12px", color: "var(--aps-brand-600)" }}>
-  {t(`payment.${t(`payment.${s.paymentMethod}`)}`)}
-</div>
-
-{s.refundedAmount > 0 && (
-  <span style={{
-    display: "inline-block",
-    marginTop: "8px",
-    padding: "4px 10px",
-    borderRadius: "999px",
-    fontSize: "11px",
-    background: "var(--aps-surface-soft)",
-    color: "var(--aps-danger)",
-    fontWeight: "600"
-  }}>
-    ↩ Refunded:
-    {s.refundedAmount.toLocaleString()} EGP
-  </span>
-)}
-    {openIndex === i && (
-  <div style={{ marginTop: "10px" }}>
-    {s.items?.map((item, idx) => (
-
-  <div
-    key={idx}
-    style={{
-      marginTop: "8px",
-      padding: "10px",
-      borderRadius: "10px",
-      background: "var(--aps-surface)",
-      display: "flex",
-      justifyContent: "space-between",
-      alignItems: "center"
-    }}
-  >
-
-    {/*  اسم المنتج */}
-    <div>
-      <div style={{ fontWeight: "500" }}>
-        {item.name}
-      </div>
-
-      <div style={{
-        fontSize: "12px",
-        color: "var(--aps-brand-600)",
-        display: "flex",
-        flexDirection: "column",
-        gap: "3px",
-        marginTop: "4px"
-      }}>
-        <span>
-          {t("common.qty")} {item.qty}
-        </span>
-
-        <span>
-           {item.containerType || "-"}
-        </span>
-
-        {item.size && (
-          <span>
-             {item.size}
-          </span>
-        )}
-      </div>
-    </div>
-
-    {/*  السعر */}
-    <div style={{ fontSize: "12px", color: "var(--aps-brand-600)" }}>
-  {item.qty} × {item.price} EGP
-</div>
-
-  </div>
-))}
-  </div>
-)}
-  </div>
-))}
-</div>
-        )}
-      </div>
-
-    </div>
+      {activeTab === "returns" && (
+        <section className="aps-profile-panel aps-profile-history-panel">
+          <div className="aps-profile-panel-heading">
+            <div>
+              <h3>{tt("سجل المرتجعات", "Return history")}</h3>
+              <p>{tt("عمليات الاسترداد المرتبطة بفواتير هذا العميل.", "Refund transactions linked to this customer's invoices.")}</p>
+            </div>
+            <span className="aps-profile-panel-icon is-refund"><RotateCcw size={17} /></span>
+          </div>
+          {returnsLoading ? (
+            <div className="aps-profile-history-empty">{t("common.loading")}</div>
+          ) : returnsError ? (
+            <div className="aps-profile-history-empty is-error">
+              <RotateCcw size={22} />
+              <strong>{tt("تعذر تحميل سجل المرتجعات", "Unable to load return history")}</strong>
+              <small>{tt("لم يتم تغيير أي بيانات. حاول تحديث الصفحة.", "No data was changed. Try refreshing the page.")}</small>
+            </div>
+          ) : groupedReturns.length === 0 ? (
+            <div className="aps-profile-history-empty"><RotateCcw size={22} /><strong>{tt("لا توجد مرتجعات مسجلة", "No returns recorded")}</strong></div>
+          ) : (
+            <div className="aps-profile-returns-list">
+              {groupedReturns.map((group) => (
+                <article className="aps-profile-return-card" key={group.id}>
+                  <div className="aps-profile-return-header">
+                    <div className="aps-profile-return-title">
+                      <span><RotateCcw size={16} /></span>
+                      <div>
+                        <strong>{group.invoiceId || tt("فاتورة غير محددة", "Invoice not specified")}</strong>
+                        <small>{formatRecordDate({ refundDate: group.refundDate }, ["refundDate"], locale)}</small>
+                      </div>
+                    </div>
+                    <strong className="aps-profile-return-amount">−{formatMoney(group.amount)}</strong>
+                  </div>
+                  <div className="aps-profile-return-meta">
+                    {group.branchName && <span>{group.branchName}</span>}
+                    {group.employeeName && <span>{tt("بواسطة", "By")} {group.employeeName}</span>}
+                    <span>{group.items.length} {tt("صنف", "items")}</span>
+                  </div>
+                  <div className="aps-profile-return-items">
+                    {group.items.map((item, index) => (
+                      <div className="aps-profile-return-item" key={item.id || `${group.id}-${index}`}>
+                        <span>{item.productName || item.name || t("common.unknown")}</span>
+                        <small>{Number(item.quantity) || 0}{String(item.container || item.containerType || "").toLowerCase() === "oil" ? " ml" : ` ${tt("قطعة", "pcs")}`}</small>
+                        <strong>{formatMoney(getReturnItemAmount(item))}</strong>
+                      </div>
+                    ))}
+                  </div>
+                </article>
+              ))}
+            </div>
+          )}
+        </section>
+      )}
+    </main>
   );
 }

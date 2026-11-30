@@ -38,6 +38,7 @@
 
   import { LOG_MODULES }
   from "../../constants/logModules";
+import { getBusinessDateKey, getRecordBusinessDate, normalizeBusinessDateKey } from "../../utils/businessDay";
 import {
   CUSTOM_PRODUCT_CATEGORY_OPTION,
   CUSTOM_READY_PRODUCT_TYPE_OPTION,
@@ -101,31 +102,17 @@ import {
     gray: "#f3f4f6"
   };
 
-  const getLocalDateKey = (date = new Date()) => {
-    const parts = new Intl.DateTimeFormat("en-US", {
-      timeZone: "Africa/Cairo",
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-    }).formatToParts(date);
-    const values = Object.fromEntries(parts.map(({ type, value }) => [type, value]));
-    return `${values.year}-${values.month}-${values.day}`;
-  };
+  const getLocalDateKey = (date = new Date()) => getBusinessDateKey(date);
 
   const getActivityDateKey = (item) => {
-    if (item?.actionType === "transfer" && /^\d{4}-\d{2}-\d{2}$/.test(item.transferDate || "")) {
-      return item.transferDate;
+    if (item?.actionType === "transfer") {
+      const transferDate = normalizeBusinessDateKey(item.transferDate);
+      if (transferDate) return transferDate;
     }
-    const value = item?.createdAt?.toDate ? item.createdAt.toDate() : item?.createdAt;
-    const date = value instanceof Date ? value : value ? new Date(value) : null;
-    return date && !Number.isNaN(date.getTime()) ? getLocalDateKey(date) : "";
+    return getRecordBusinessDate(item, ["createdAt"]);
   };
 
-  const getCreatedAtDateKey = (item) => {
-    const value = item?.createdAt?.toDate ? item.createdAt.toDate() : item?.createdAt;
-    const date = value instanceof Date ? value : value ? new Date(value) : null;
-    return date && !Number.isNaN(date.getTime()) ? getLocalDateKey(date) : "";
-  };
+  const getCreatedAtDateKey = (item) => getRecordBusinessDate(item, ["createdAt"]);
 
   export default function Operations() {
     const { user } = useAuth();
@@ -471,6 +458,7 @@ import {
               user: user?.name || "unknown",
               createdAt: new Date(),
               transferDate,
+              businessDate: transferDate,
               reversed: false,
             },
             ...prev,
@@ -510,6 +498,7 @@ import {
               userId: request.requestedBy,
               createdAt: new Date(),
               transferDate: request.transferDate,
+              businessDate: request.businessDate || request.transferDate,
               reversed: false,
             },
             ...prev,
@@ -823,6 +812,7 @@ import {
           qty: Number(adjustQty),
           reason: adjustReason,
           user: user?.name || "unknown",
+          businessDate: getBusinessDateKey(new Date()),
           createdAt: serverTimestamp(),
           reversed: false
         });
@@ -857,6 +847,7 @@ import {
             qty: Number(adjustQty),
             reason: adjustReason,
             user: user?.name || "unknown",
+            businessDate: getBusinessDateKey(new Date()),
             createdAt: new Date(),
             reversed: false
           },

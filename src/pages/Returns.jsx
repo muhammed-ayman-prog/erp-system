@@ -10,6 +10,7 @@ import { useApp } from "../store/useApp";
 import { theme } from "../theme";
 import { getEffectiveBranchId } from "../utils/branchAccess";
 import { getBranchScopedCollection } from "../constants/branches";
+import { getBusinessDateKey, normalizeBusinessDateKey, businessDateKeyToUtcDate } from "../utils/businessDay";
 export default function Returns() {
   const { user } = useAuth();
   const { selectedBranch } = useApp();
@@ -78,16 +79,13 @@ useEffect(() => {
     );
 }, []);
 
-  const formatDate = (ts) => {
-    if (!ts) return "-";
+  const formatDate = (value) => {
+    if (value === null || value === undefined || value === "") return "-";
     try {
-      return new Date(ts.seconds * 1000).toLocaleString(
-  undefined,
-  {
-    dateStyle: "medium",
-    timeStyle: "short"
-  }
-);
+      const businessDate = normalizeBusinessDateKey(value) || getBusinessDateKey(value);
+      const date = businessDateKeyToUtcDate(businessDate);
+      if (!date) return "-";
+      return date.toLocaleDateString(undefined, { dateStyle: "medium", timeZone: "UTC" });
     } catch {
       return "-";
     }
@@ -151,10 +149,10 @@ const thStyle = {
   padding: 12
 };
   return (
-    
+
     <div style={{ padding: "20px" }}>
       {loadError && <div role="alert" style={{ color: "var(--aps-danger)", marginBottom: 12 }}>{t("common.error")}</div>}
-      
+
       {/* Header */}
 
 <div
@@ -303,11 +301,11 @@ const thStyle = {
   style={{
     width: "100%",
     borderCollapse: "separate",
-    borderSpacing: "0 8px", 
+    borderSpacing: "0 8px",
     minWidth: 850
   }}
 >
-            
+
             <thead
   style={{
     background: theme.colors.cardSoft,
@@ -316,7 +314,7 @@ const thStyle = {
     fontWeight: 700
   }}
 >
-  
+
   <tr>
     <th style={{ ...thStyle, textAlign: "center" }}>{t("returns.invoice")}</th>
 <th style={{ ...thStyle, textAlign: "left" }}>
@@ -396,7 +394,7 @@ onMouseLeave={(e) => {
   e.currentTarget.style.boxShadow =
     "0 4px 12px color-mix(in srgb, var(--aps-text) 5%, transparent)";
 }}
-                  
+
                 >
                  <td
   style={{
@@ -506,7 +504,7 @@ onMouseLeave={(e) => {
     textAlign: "center"
   }}
 >
-  {formatDate(r.createdAt)}
+  {formatDate(r.businessDate || r.refundDate || r.createdAt)}
 </td>
                 </tr>
               );
@@ -615,7 +613,7 @@ onMouseLeave={(e) => {
   {t("returns.selectReturnDescription")}
 </div>
 
-          
+
         </div>
       ) : (
         <>
@@ -663,7 +661,7 @@ onMouseLeave={(e) => {
 
           <InfoRow
             label={t("common.date")}
-            value={formatDate(selectedReturn.createdAt)}
+            value={formatDate(selectedReturn.businessDate || selectedReturn.refundDate || selectedReturn.createdAt)}
           />
 
           <InfoRow

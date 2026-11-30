@@ -20,6 +20,7 @@ export const processCheckout = async (payload = {}) => {
     branchToUse: payload.branchToUse,
     total: payload.total,
     subtotal: payload.subtotal,
+    itemDiscountTotal: payload.itemDiscountTotal,
     discount: payload.discount,
     paymentMethod: payload.paymentMethod,
     payments: payload.payments,

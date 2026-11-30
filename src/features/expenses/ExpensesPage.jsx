@@ -16,10 +16,11 @@ import { theme } from "../../theme";
 import { useTranslate } from "../../useTranslate";
 import ExpenseHeader from "./components/ExpenseHeader";
 import ExpenseTabs from "./components/ExpenseTabs";
-import ExpenseToolbar from "./components/ExpenseToolbar"; 
+import ExpenseToolbar from "./components/ExpenseToolbar";
 import EditExpenseDialog from "./dialogs/EditExpenseDialog";
 import EditLoanDialog from "./dialogs/EditLoanDialog";
 import EditBonusDialog from "./dialogs/EditBonusDialog";
+import EditBranchDailyTargetDialog from "./dialogs/EditBranchDailyTargetDialog";
 import ExpensesSection from "./sections/ExpensesSection";
 import LoansSection from "./sections/LoansSection";
 import BonusesSection from "./sections/BonusesSection";
@@ -27,25 +28,18 @@ import useExpenses from "./hooks/useExpenses";
 import useLoans from "./hooks/useLoans";
 import useBonuses from "./hooks/useBonuses";
 import toast from "react-hot-toast";
-import { isDateInRange } from "../../utils/dateFilter";
+import { getRecordBusinessDate, getBusinessDateKey } from "../../utils/businessDay";
 import AppFilterChips from "../../components/ui/AppFilterChips";
 import { getTodayRange } from "../../utils/dateFilter";
 import { getEffectiveBranchId, ALL_ASSIGNED_BRANCHES } from "../../utils/branchAccess";
 import { getBranchesForUser } from "../../constants/branches";
 const isBusinessDateInRange = (record, fromDate, toDate) => {
   if (!fromDate && !toDate) return true;
-
-  if (record.businessDate) {
-    return (
-      (!fromDate || record.businessDate >= fromDate) &&
-      (!toDate || record.businessDate <= toDate)
-    );
-  }
-
-  return isDateInRange(record.createdAt, fromDate, toDate);
+  const dateKey = getRecordBusinessDate(record, ["createdAt"]);
+  return Boolean(dateKey && (!fromDate || dateKey >= fromDate) && (!toDate || dateKey <= toDate));
 };
 export default function Expenses() {
-  const { t } = useTranslate(); 
+  const { t } = useTranslate();
   const { user } = useAuth();
   const { selectedBranch } = useApp();
   const [operationBranchSelection, setOperationBranchSelection] = useState({
@@ -76,7 +70,7 @@ export default function Expenses() {
   const authorizedBranches = user && authorizedBranchesState.scopeKey === authorizedBranchesScopeKey
     ? authorizedBranchesState.branches
     : [];
- 
+
 
 
   const [tab, setTab] = useState("expenses");
@@ -248,6 +242,25 @@ const {
   handleUpdateBonus,
 
   getFilteredBonuses,
+  getFilteredBranchDailyTargets,
+  branchDailyTargetAmount,
+  setBranchDailyTargetAmount,
+  branchDailyTargetNote,
+  setBranchDailyTargetNote,
+  branchDailyTargetBusinessDate,
+  setBranchDailyTargetBusinessDate,
+  isAddingBranchDailyTarget,
+  handleAddBranchDailyTarget,
+  editingBranchDailyTarget,
+  setEditingBranchDailyTarget,
+  editBranchDailyTargetAmount,
+  setEditBranchDailyTargetAmount,
+  editBranchDailyTargetNote,
+  setEditBranchDailyTargetNote,
+  editBranchDailyTargetBusinessDate,
+  setEditBranchDailyTargetBusinessDate,
+  isUpdatingBranchDailyTarget,
+  handleUpdateBranchDailyTarget,
 } = bonusesHook;
 
   const [search, setSearch] = useState("");
@@ -349,6 +362,11 @@ const filteredBonuses = getFilteredBonuses({
   toDate,
 });
 
+const filteredBranchDailyTargets = getFilteredBranchDailyTargets({
+  fromDate,
+  toDate,
+});
+
 
 
 
@@ -363,15 +381,7 @@ const exportToExcel = async () => {
       amount: e.amount,
       category: e.category || "عام",
       note: e.note || "",
-      date: e.businessDate || (
-  e.createdAt?.toDate
-    ? e.createdAt.toDate().toLocaleString()
-    : e.createdAt?.seconds
-      ? new Date(e.createdAt.seconds * 1000).toLocaleString()
-      : e.createdAt
-        ? new Date(e.createdAt).toLocaleString()
-        : ""
-)
+      date: getRecordBusinessDate(e, ["createdAt"])
     }));
   }
 
@@ -380,33 +390,29 @@ const exportToExcel = async () => {
     employee: l.employeeName,
     amount: l.amount,
     note: l.note || "",
-    date: l.businessDate || (
-      l.createdAt?.toDate
-        ? l.createdAt.toDate().toLocaleString()
-        : l.createdAt?.seconds
-          ? new Date(l.createdAt.seconds * 1000).toLocaleString()
-          : l.createdAt
-            ? new Date(l.createdAt).toLocaleString()
-            : ""
-    )
+    date: getRecordBusinessDate(l, ["createdAt"])
   }));
 }
 
   if (tab === "bonus") {
-  data = filteredBonuses.map(b => ({
-    employee: b.employeeName,
-    amount: b.amount,
-    note: b.note || "",
-    date: b.businessDate || (
-      b.createdAt?.toDate
-        ? b.createdAt.toDate().toLocaleString()
-        : b.createdAt?.seconds
-          ? new Date(b.createdAt.seconds * 1000).toLocaleString()
-          : b.createdAt
-            ? new Date(b.createdAt).toLocaleString()
-            : ""
-    )
-  }));
+    data = [
+      ...filteredBonuses.map((bonus) => ({
+        type: "Employee Bonus",
+        employee: bonus.employeeName,
+        branch: bonus.branchName || bonus.branchId || "",
+        amount: bonus.amount,
+        note: bonus.note || "",
+        date: getRecordBusinessDate(bonus, ["createdAt"]),
+      })),
+      ...filteredBranchDailyTargets.map((target) => ({
+        type: "Branch Daily Target",
+        employee: "",
+        branch: target.branchName || target.branchId || "",
+        amount: target.amount,
+        note: target.note || "",
+        date: getRecordBusinessDate(target, ["createdAt"]),
+      })),
+    ];
 }
 
   const { createExcelWorkbook, addJsonWorksheet, downloadExcelWorkbook } =
@@ -416,7 +422,7 @@ const exportToExcel = async () => {
 
   const saved = await downloadExcelWorkbook(
     workbook,
-    `${tab}-${new Date().toISOString().slice(0, 10)}`
+    `${tab}-${getBusinessDateKey(new Date())}`
   );
 
   if (saved) {
@@ -520,12 +526,12 @@ const exportToExcel = async () => {
 />
 {((tab === "expenses" && expensesHook.loadingExpenses) ||
   (tab === "loans" && loansHook.loadingLoans) ||
-  (tab === "bonuses" && bonusesHook.loadingBonuses)) && (
+  (tab === "bonus" && (bonusesHook.loadingBonuses || bonusesHook.loadingBranchDailyTargets))) && (
   <div role="status" style={{ padding: 12 }}>{t("common.loading")}</div>
 )}
 {((tab === "expenses" && expensesHook.expensesError) ||
   (tab === "loans" && loansHook.loansError) ||
-  (tab === "bonuses" && bonusesHook.bonusesError)) && (
+  (tab === "bonus" && (bonusesHook.bonusesError || bonusesHook.branchDailyTargetsError))) && (
   <div role="alert" style={{ padding: 12, color: "var(--aps-danger)" }}>{t("common.error")}</div>
 )}
 {branchToUse === ALL_ASSIGNED_BRANCHES && (
@@ -587,7 +593,7 @@ const exportToExcel = async () => {
       )}
 
       {/*  Add */}
-      
+
 <EditExpenseDialog
   open={!!editingExpense}
   onClose={() => setEditingExpense(null)}
@@ -635,6 +641,18 @@ const exportToExcel = async () => {
   loading={isUpdatingBonus}
   onSubmit={handleUpdateBonus}
 />
+<EditBranchDailyTargetDialog
+  open={!!editingBranchDailyTarget}
+  onClose={() => setEditingBranchDailyTarget(null)}
+  amount={editBranchDailyTargetAmount}
+  setAmount={setEditBranchDailyTargetAmount}
+  note={editBranchDailyTargetNote}
+  setNote={setEditBranchDailyTargetNote}
+  businessDate={editBranchDailyTargetBusinessDate}
+  setBusinessDate={setEditBranchDailyTargetBusinessDate}
+  loading={isUpdatingBranchDailyTarget}
+  onSubmit={handleUpdateBranchDailyTarget}
+/>
 
 {tab === "loans" && (
   <LoansSection
@@ -672,7 +690,7 @@ const exportToExcel = async () => {
 />
 )}
 
- 
+
 {tab === "bonus" && (
   <BonusesSection
      employeeBonuses={filteredBonuses}
@@ -706,9 +724,25 @@ const exportToExcel = async () => {
     setEditEmployeeData={setBonusEditEmployee}
     setEditAmount={setBonusEditAmount}
     setEditNote={setBonusEditNote}
+    branchDailyTargets={filteredBranchDailyTargets}
+    writeBranchId={writeBranchId}
+    writeBranchName={authorizedBranches.find((branch) => branch.id === writeBranchId)?.name || ""}
+    branchDailyTargetAmount={branchDailyTargetAmount}
+    setBranchDailyTargetAmount={setBranchDailyTargetAmount}
+    branchDailyTargetNote={branchDailyTargetNote}
+    setBranchDailyTargetNote={setBranchDailyTargetNote}
+    branchDailyTargetBusinessDate={branchDailyTargetBusinessDate}
+    setBranchDailyTargetBusinessDate={setBranchDailyTargetBusinessDate}
+    isAddingBranchDailyTarget={isAddingBranchDailyTarget}
+    handleAddBranchDailyTarget={handleAddBranchDailyTarget}
+    onEditBranchDailyTarget={(target) => {
+      setEditingBranchDailyTarget(target);
+      setEditBranchDailyTargetAmount(String(target.amount ?? ""));
+      setEditBranchDailyTargetNote(target.note || "");
+    }}
   />
 )}
-    
+
     </div>
       </div>
   );
