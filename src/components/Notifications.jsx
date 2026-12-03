@@ -1,280 +1,85 @@
-import { Bell, BellOff, Trash2 } from "lucide-react";
-import { useCallback, useEffect, useState, useRef } from "react";
-import { db } from "../firebaseDb";
+import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  ArrowLeftRight,
+  Bell,
+  BellOff,
+  CheckCheck,
+  CheckCircle2,
+  Clock3,
+  LoaderCircle,
+  Trash2,
+  XCircle,
+} from "lucide-react";
 import {
   collection,
+  deleteDoc,
+  doc,
   onSnapshot,
-  getDocs,
   query,
-  where
+  where,
+  writeBatch,
 } from "firebase/firestore";
-import { useApp } from "../store/useApp";
-import { useNavigate }
-from "react-router-dom";
-import timeAgo from
-"../utils/timeAgo";
+import { db } from "../firebaseDb";
+import { useNavigate } from "react-router-dom";
 import { useAuth } from "../store/useAuth";
-import { useTranslate } from "../useTranslate";
+import { useApp } from "../store/useApp";
+import timeAgo from "../utils/timeAgo";
+import { localizedAlert, localizedConfirm } from "../utils/localizedDialogs";
+
+const getNotificationIcon = (type) => {
+  if (type === "TRANSFER_REQUEST_APPROVED") return CheckCircle2;
+  if (type === "TRANSFER_REQUEST_REJECTED") return XCircle;
+  return ArrowLeftRight;
+};
+
+const readStorage = (userId) => {
+  if (!userId || typeof window === "undefined") return [];
+  try {
+    const scopedValue = localStorage.getItem(`readNotifications:${userId}`);
+    const value = JSON.parse(
+      scopedValue ?? localStorage.getItem("readNotifications") ?? "[]"
+    );
+    return Array.isArray(value)
+      ? value.filter((id) => typeof id === "string" && id.startsWith("system_"))
+      : [];
+  } catch {
+    return [];
+  }
+};
+
 export default function Notifications() {
   const { user } = useAuth();
-  const { selectedBranch, lang } = useApp();
-  const { t } = useTranslate();
-  const [notifications, setNotifications] = useState([]);
-  const [systemNotificationsState, setSystemNotificationsState] = useState({
-    userId: null,
-    items: [],
-  });
-  const systemNotifications = systemNotificationsState.userId === user?.uid
-    ? systemNotificationsState.items
-    : [];
-  const setSystemNotifications = useCallback((updater) => {
-    setSystemNotificationsState((current) => {
-      const currentItems = current.userId === user?.uid ? current.items : [];
-      const nextItems = typeof updater === "function" ? updater(currentItems) : updater;
-      return { userId: user?.uid || null, items: nextItems };
-    });
-  }, [user?.uid]);
-  const [showNotif, setShowNotif] = useState(false);
-  const [hiddenIds, setHiddenIds] = useState([]); //  حل Clear All
-  const [readIds, setReadIds] =
-  useState(() => {
-
-    const saved =
-      localStorage.getItem(
-        "readNotifications"
-      );
-
-    return saved
-      ? JSON.parse(saved)
-      : [];
-
-});
-  const dropdownRef = useRef(null);
-  const prevCount = useRef(0);
-  const lastSoundTime =
-  useRef(0);
+  const { lang } = useApp();
   const navigate = useNavigate();
-  
-  //  صوت
-  const playSound = () => {
-    const audio = new Audio("/notification.mp3");
-    audio.play().catch(() => {});
-  };
+  const isArabic = lang === "ar";
 
-  const branchesRef = useRef({});
-  const [branchesById, setBranchesById] = useState({});
+  const [notifications, setNotifications] = useState([]);
+  const [readIds, setReadIds] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [showNotifications, setShowNotifications] = useState(false);
+  const [deletingIds, setDeletingIds] = useState([]);
+  const [isClearingAll, setIsClearingAll] = useState(false);
+  const dropdownRef = useRef(null);
+  const previousIdsRef = useRef(new Set());
+  const hasLoadedRef = useRef(false);
+  const lastSoundTimeRef = useRef(0);
 
-  const productsRef = useRef({});
-  //  Real-time
   useEffect(() => {
-    let isMounted = true;
-    const stockQuery =
+    setReadIds(readStorage(user?.uid));
+  }, [user?.uid]);
 
-selectedBranch === "all" &&
-user?.role === "owner"
-
-  ? query(
-      collection(db, "stock")
-    )
-
-  : query(
-      collection(db, "stock"),
-
-      where(
-        "branchId",
-        "==",
-        selectedBranch
-      )
-    );
-
-const unsubscribe = onSnapshot(
-  stockQuery, (snapshot) => {
-      const processData = async () => {
-
-        const latestStock = {};
-snapshot.forEach(doc => {
-  const data = doc.data();
-
-  const key = JSON.stringify({
-  productId: data.productId,
-  branchId: data.branchId
-});
-  const existing = latestStock[key];
-
-  const currentTime =
-    data.createdAt?.seconds || 0;
-
-  const existingTime =
-    existing?.createdAt?.seconds || 0;
-
-  if (
-      !existing ||
-      currentTime > existingTime ||
-      data.after !== existing?.after //  أهم سطر
-    ) {
-    latestStock[key] = data;
-      }
-    });
-
-        if (Object.keys(productsRef.current).length === 0) {
-          const snap = await getDocs(collection(db, "products"));
-          snap.forEach(doc => {
-            productsRef.current[doc.id] = doc.data();
-          });
-        }
-
-        //  تحميل الفروع
-        if (Object.keys(branchesRef.current).length === 0) {
-          const snap = await getDocs(collection(db, "branches"));
-          const loadedBranches = {};
-          snap.forEach((doc) => {
-            const branch = doc.data();
-            branchesRef.current[doc.id] = branch;
-            loadedBranches[doc.id] = branch;
-          });
-          setBranchesById(loadedBranches);
-        }
-        const stockByProduct = {};
-
-        Object.values(latestStock).forEach(data => {
-          if (!stockByProduct[data.productId]) {
-            stockByProduct[data.productId] = [];
-          }
-          stockByProduct[data.productId].push(data);
-        });
-
-        let alerts = Object.entries(productsRef.current).map(([productId, p]) => {
-
-          //  دور على كل الفروع لهذا المنتج
-          const relatedStock = stockByProduct[productId] || [];
-
-          
-          if (relatedStock.length === 0) return [];
-          
-          //  لكل فرع
-          return relatedStock.map((data) => {
-            const branchId = data.branchId;
-            const qty = Number(data.after || data.quantity || 0);
-
-            const category = p.category?.trim().toLowerCase() || "";
-            const sub = p.subCategory?.trim().toLowerCase() || "";
-
-            let priority = null;
-
-            if (qty === 0) {
-              priority = "high";
-            } else if (
-              category.includes("french") ||
-              category.includes("oriental") ||
-              category.includes("musk")
-            ) {
-              if (qty < 20) priority = "high";
-              else if (qty < 35) priority = "medium";
-              else if (qty < 50) priority = "low";
-            } else if (sub.includes("bottle")) {
-              if (qty < 10) priority = "high";
-              else if (qty < 20) priority = "medium";
-              else if (qty < 30) priority = "low";
-            } else if (sub.includes("box")) {
-              if (qty < 5) priority = "high";
-              else if (qty < 8) priority = "medium";
-              else if (qty < 10) priority = "low";
-            } else if (sub.includes("sample")) {
-              if (qty < 5) priority = "high";
-              else if (qty < 8) priority = "medium";
-              else if (qty < 10) priority = "low";
-            }
-
-            return {
-              id: `${productId}_${branchId}`,
-              productId,
-              branchId,
-              name: p.name,
-              quantity: qty,
-              priority,
-              read: false,
-
-              createdAt:
-                data.createdAt || null
-            };
-          });
-        }).flat();
-        alerts = alerts.filter(Boolean);
-        if (selectedBranch && selectedBranch !== "all") {
-  alerts = alerts.filter(a => a.branchId === selectedBranch);
-}
-        
-
-        //  فلترة
-        
-        alerts = alerts.filter(p => p.priority !== null);
-        const priorityOrder = {
-          high: 1,
-          medium: 2,
-          low: 3
-        };
-
-        alerts.sort((a, b) => {
-          return priorityOrder[a.priority] - priorityOrder[b.priority];
-        });
-        //  اخفاء اللي اتعمله Clear
-        alerts = alerts.filter(n => !hiddenIds.includes(n.id));
-
-        //  صوت عند زيادة جديدة فقط
-        if (alerts.length > prevCount.current) {
-
-        const now = Date.now();
-
-        if (
-          now - lastSoundTime.current
-          > 3000
-        ) {
-
-          playSound();
-
-          lastSoundTime.current = now;
-
-        }
-
-      }
-
-        prevCount.current = alerts.length;
-        if (
-          Object.keys(productsRef.current).length === 0 ||
-          Object.keys(branchesRef.current).length === 0
-        ) {
-          return;
-        }
-        if (!isMounted) return;
-        setNotifications(
-
-        alerts.map(alert => ({
-          ...alert,
-
-          read:
-            readIds.includes(alert.id)
-        }))
-
-      );
-      };
-
-      processData();
-    });
-
-    return () => {
-  isMounted = false;
-  unsubscribe();
-};
-  }, [
-  selectedBranch,
-  hiddenIds,
-  readIds,
-  user?.role
-]);
-
-  // Transfer workflow notifications are user-scoped and written by Cloud Functions.
   useEffect(() => {
-    if (!user?.uid) return undefined;
+    if (!user?.uid) {
+      setNotifications([]);
+      setLoading(false);
+      previousIdsRef.current = new Set();
+      hasLoadedRef.current = false;
+      return undefined;
+    }
+
+    setLoading(true);
+    previousIdsRef.current = new Set();
+    hasLoadedRef.current = false;
 
     const notificationsQuery = query(
       collection(db, "notifications"),
@@ -284,305 +89,450 @@ snapshot.forEach(doc => {
     const unsubscribe = onSnapshot(
       notificationsQuery,
       (snapshot) => {
-        const items = snapshot.docs.map((document) => ({
-          id: `system_${document.id}`,
-          ...document.data(),
-          kind: "transfer",
-          priority: "high",
-        }));
+        const items = snapshot.docs
+          .map((document) => ({
+            id: `system_${document.id}`,
+            firestoreId: document.id,
+            ...document.data(),
+          }))
+          .filter((item) =>
+            item.kind === "transfer" || String(item.type || "").startsWith("TRANSFER_")
+          );
+
+        const currentIds = new Set(snapshot.docs.map((document) => document.id));
+        if (hasLoadedRef.current) {
+          const hasNewUnread = items.some(
+            (item) => !previousIdsRef.current.has(item.firestoreId) && item.read !== true
+          );
+          const now = Date.now();
+          if (hasNewUnread && now - lastSoundTimeRef.current > 3000) {
+            const audio = new Audio("/notification.mp3");
+            audio.play().catch(() => {});
+            lastSoundTimeRef.current = now;
+          }
+        }
+
+        previousIdsRef.current = currentIds;
+        hasLoadedRef.current = true;
         items.sort((a, b) => {
           const aTime = a.createdAt?.toDate ? a.createdAt.toDate().getTime() : 0;
           const bTime = b.createdAt?.toDate ? b.createdAt.toDate().getTime() : 0;
           return bTime - aTime;
         });
-        setSystemNotifications(items);
+        setNotifications(items);
+        setLoading(false);
       },
       (error) => {
         console.error("Failed to load transfer notifications:", error);
+        setLoading(false);
       }
     );
 
-    return unsubscribe;
-  }, [user?.uid, setSystemNotifications]);
+    return () => unsubscribe();
+  }, [user?.uid]);
 
-  const allNotifications = [
-    ...notifications,
-    ...systemNotifications.filter((notification) => !hiddenIds.includes(notification.id)),
-  ]
-    .map((notification) => ({
-      ...notification,
-      read: Boolean(notification.read) || readIds.includes(notification.id),
-    }))
-    .sort((a, b) => {
-      const aTime = a.createdAt?.toDate ? a.createdAt.toDate().getTime() : 0;
-      const bTime = b.createdAt?.toDate ? b.createdAt.toDate().getTime() : 0;
-      return bTime - aTime;
-    });
-
-  //  قفل لما تدوس برا
   useEffect(() => {
-    const handleClickOutside = (e) => {
-      if (dropdownRef.current && !dropdownRef.current.contains(e.target)) {
-        setShowNotif(false);
+    const handleClickOutside = (event) => {
+      if (dropdownRef.current && !dropdownRef.current.contains(event.target)) {
+        setShowNotifications(false);
       }
     };
-
     document.addEventListener("mousedown", handleClickOutside);
-
-return () =>
-  document.removeEventListener("mousedown", handleClickOutside);
+    document.addEventListener("touchstart", handleClickOutside);
+    return () => {
+      document.removeEventListener("mousedown", handleClickOutside);
+      document.removeEventListener("touchstart", handleClickOutside);
+    };
   }, []);
 
-  //  mark as read
-  const markAsRead = (id) => {
+  const allNotifications = useMemo(
+    () => notifications.map((notification) => ({
+      ...notification,
+      isRead: notification.read === true || readIds.includes(notification.id),
+    })),
+    [notifications, readIds]
+  );
 
-  setReadIds(prev => {
+  const unreadCount = allNotifications.filter((notification) => !notification.isRead).length;
 
-    const updated = [
-      ...new Set([...prev, id])
-    ];
+  const persistReadIds = (nextIds) => {
+    setReadIds(nextIds);
+    if (!user?.uid || typeof window === "undefined") return;
+    try {
+      localStorage.setItem(`readNotifications:${user.uid}`, JSON.stringify(nextIds));
+    } catch (error) {
+      console.warn("Could not persist notification read state:", error);
+    }
+  };
 
-    localStorage.setItem(
-      "readNotifications",
-      JSON.stringify(updated)
+  const markAsRead = (notificationId) => {
+    if (!notificationId) return;
+    persistReadIds([...new Set([...readIds, notificationId])]);
+  };
+
+  const markAllAsRead = () => {
+    persistReadIds([...new Set([...readIds, ...allNotifications.map((item) => item.id)])]);
+  };
+
+  const removeReadState = (firestoreIds) => {
+    if (!user?.uid || typeof window === "undefined") return;
+    const removedIds = new Set(firestoreIds.map((id) => `system_${id}`));
+    const next = readStorage(user.uid).filter((id) => !removedIds.has(id));
+    setReadIds(next);
+    try {
+      localStorage.setItem(`readNotifications:${user.uid}`, JSON.stringify(next));
+    } catch (error) {
+      console.warn("Could not update notification read state:", error);
+    }
+  };
+
+  const deleteNotification = async (notification) => {
+    const firestoreId = notification?.firestoreId;
+    if (!firestoreId || isClearingAll || deletingIds.includes(firestoreId)) return;
+
+    const confirmed = localizedConfirm(
+      isArabic ? "هل تريد حذف هذا الإشعار؟" : "Delete this notification?"
     );
+    if (!confirmed) return;
 
-    return updated;
+    setDeletingIds((current) => [...current, firestoreId]);
+    try {
+      await deleteDoc(doc(db, "notifications", firestoreId));
+      setNotifications((current) => current.filter((item) => item.firestoreId !== firestoreId));
+      removeReadState([firestoreId]);
+    } catch (error) {
+      console.error("Failed to delete notification:", error);
+      localizedAlert(
+        isArabic
+          ? "تعذر حذف الإشعار. تحقق من الاتصال والصلاحيات ثم حاول مرة أخرى."
+          : "Could not delete the notification. Check your connection and permissions, then try again."
+      );
+    } finally {
+      setDeletingIds((current) => current.filter((id) => id !== firestoreId));
+    }
+  };
 
-  });
+  const clearAllNotifications = async () => {
+    const firestoreIds = allNotifications
+      .map((notification) => notification.firestoreId)
+      .filter(Boolean);
+    if (!firestoreIds.length || isClearingAll || deletingIds.length > 0) return;
 
-  setNotifications(prev =>
-    prev.map(n =>
-      n.id === id
-        ? { ...n, read: true }
-        : n
-    )
-  );
+    const confirmed = localizedConfirm(
+      isArabic
+        ? "هل تريد حذف كل الإشعارات الحالية؟ لن يؤثر ذلك على طلبات التحويل أو سجلات العمليات."
+        : "Delete all current notifications? This will not affect transfer requests or transaction records."
+    );
+    if (!confirmed) return;
 
-  setSystemNotifications(prev =>
-    prev.map(n =>
-      n.id === id
-        ? { ...n, read: true }
-        : n
-    )
-  );
+    setIsClearingAll(true);
+    try {
+      // Firestore batches are limited to 500 writes; keep a safety margin.
+      for (let index = 0; index < firestoreIds.length; index += 450) {
+        const chunk = firestoreIds.slice(index, index + 450);
+        const batch = writeBatch(db);
+        chunk.forEach((id) => batch.delete(doc(db, "notifications", id)));
+        await batch.commit();
 
-};
+        const deletedIds = new Set(chunk);
+        setNotifications((current) =>
+          current.filter((item) => !deletedIds.has(item.firestoreId))
+        );
+        removeReadState(chunk);
+      }
+    } catch (error) {
+      console.error("Failed to clear notifications:", error);
+      localizedAlert(
+        isArabic
+          ? "تعذر مسح كل الإشعارات. تم حذف ما نجح فقط؛ حدّث القائمة وحاول مرة أخرى."
+          : "Could not clear all notifications. Successfully deleted items were removed; refresh the list and try again."
+      );
+    } finally {
+      setIsClearingAll(false);
+    }
+  };
 
-  //  Clear All (FIXED)
-  const clearAll = () => {
-  setHiddenIds(prev => [...new Set([...prev, ...allNotifications.map(n => n.id)])]);
-  setNotifications([]);
-  setSystemNotifications([]);
-};
+  const openNotification = (notification) => {
+    markAsRead(notification.id);
+    setShowNotifications(false);
+    const requestId = notification.relatedId || notification.requestId;
+    navigate(requestId
+      ? `/operations?transferRequest=${encodeURIComponent(requestId)}`
+      : "/operations"
+    );
+  };
 
   return (
-    <div style={{ position: "relative" }} ref={dropdownRef}>
-
-      {/*  Bell */}
+    <div
+      ref={dropdownRef}
+      dir={isArabic ? "rtl" : "ltr"}
+      style={{ position: "relative", display: "inline-flex", flex: "0 0 auto" }}
+    >
       <button
         type="button"
-        aria-label={lang === "ar" ? "الإشعارات" : "Notifications"}
-        aria-expanded={showNotif}
+        aria-label={isArabic ? "الإشعارات" : "Notifications"}
+        aria-expanded={showNotifications}
         aria-haspopup="menu"
-        onClick={(e) => {
-          e.stopPropagation();
-          setShowNotif((prev) => !prev);
-        }}
+        onClick={() => setShowNotifications((current) => !current)}
         style={{
-          width: 38,
-          height: 38,
-          borderRadius: "var(--aps-radius-full)",
+          position: "relative",
+          width: 40,
+          height: 40,
           display: "inline-flex",
           alignItems: "center",
           justifyContent: "center",
-          cursor: "pointer",
-          background: "var(--aps-surface)",
           border: "1px solid var(--aps-border)",
-          color: "var(--aps-text-secondary)",
-          transition: "background var(--aps-motion-normal), border-color var(--aps-motion-normal)",
-        }}
-        onMouseEnter={(e) => {
-          e.currentTarget.style.background = "var(--aps-surface-soft)";
-          e.currentTarget.style.borderColor = "var(--aps-brand-200)";
-        }}
-        onMouseLeave={(e) => {
-          e.currentTarget.style.background = "var(--aps-surface)";
-          e.currentTarget.style.borderColor = "var(--aps-border)";
+          borderRadius: 12,
+          background: showNotifications ? "var(--aps-primary-soft)" : "var(--aps-surface)",
+          color: showNotifications ? "var(--aps-primary)" : "var(--aps-text-secondary)",
+          cursor: "pointer",
+          transition: "background 160ms ease, border-color 160ms ease, color 160ms ease",
         }}
       >
         <Bell size={18} strokeWidth={1.9} aria-hidden="true" />
+        {unreadCount > 0 && (
+          <span
+            aria-label={isArabic ? `${unreadCount} إشعار غير مقروء` : `${unreadCount} unread notifications`}
+            style={{
+              position: "absolute",
+              top: -5,
+              insetInlineEnd: -5,
+              minWidth: 18,
+              height: 18,
+              padding: "0 4px",
+              display: "inline-flex",
+              alignItems: "center",
+              justifyContent: "center",
+              border: "2px solid var(--aps-surface)",
+              borderRadius: 999,
+              background: "var(--aps-danger)",
+              color: "#FFFFFF",
+              fontSize: 10,
+              lineHeight: 1,
+              fontWeight: 750,
+              fontVariantNumeric: "tabular-nums",
+            }}
+          >
+            {unreadCount > 99 ? "99+" : unreadCount}
+          </span>
+        )}
       </button>
 
-      {/*  Badge */}
-      {allNotifications.filter(n => !n.read && n.priority === "high").length > 0 && (
-        <span
+      {showNotifications && (
+        <section
+          role="menu"
+          aria-label={isArabic ? "الإشعارات" : "Notifications"}
           style={{
             position: "absolute",
-            top: "-3px",
-            insetInlineEnd: "-3px",
-            minWidth: "18px",
-            height: "18px",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            background: "var(--aps-danger)",
-            color: "var(--aps-surface)",
-            fontSize: "10px",
-            borderRadius: "50%",
-            padding: "2px 6px",
-            fontWeight: "600"
+            insetInlineEnd: 0,
+            top: "calc(100% + 10px)",
+            zIndex: 99999,
+            width: "min(380px, calc(100vw - 24px))",
+            maxHeight: "min(520px, calc(100vh - 110px))",
+            overflowY: "auto",
+            padding: 12,
+            border: "1px solid var(--aps-border)",
+            borderRadius: 16,
+            background: "var(--aps-surface)",
+            boxShadow: "var(--aps-shadow-lg)",
           }}
         >
-          {allNotifications.filter(n => !n.read && n.priority === "high").length}
-        </span>
-      )}
-
-      {/*  Dropdown */}
-      {showNotif && (
-        <div
-          role="menu"
-          style={{
-  position: "absolute",
-  insetInlineEnd: 0,
-  top: "calc(100% + 10px)",
-  background: "var(--aps-surface)",
-  borderRadius: "var(--aps-radius-lg)",
-  boxShadow: "var(--aps-shadow-lg)",
-  width: "min(360px, calc(100vw - 24px))",
-  maxHeight: "min(420px, calc(100vh - 100px))",
-  overflowY: "auto",
-  padding: "10px",
-  border: "1px solid var(--aps-border)",
-  zIndex: 99999,
-
-  //  animation
-
-  
-}}
-        >
-          {/*  Clear */}
-          {allNotifications.length > 0 && (
-            <div
-              style={{
-                display: "flex",
-                justifyContent: "flex-end",
-                marginBottom: "8px"
-              }}
-            >
-              <button
-  type="button"
-  onClick={clearAll}
-  style={{
-    width: "100%",
-    padding: "6px",
-    fontSize: "12px",
-    borderRadius: "6px",
-    border: "none",
-    background: "var(--aps-surface-soft)",
-    cursor: "pointer",
-    marginBottom: "8px"
-  }}
->
-  <Trash2 size={14} style={{ marginInlineEnd: 6 }} />
-  {lang === "ar" ? "مسح الكل" : "Clear all"}
-</button>
-            </div>
-          )}
-
-          {/*  Empty */}
-          {allNotifications.length === 0 && (
-            <div style={{ padding: "15px", textAlign: "center", color: "var(--aps-text-secondary)" }}>
-              <div style={{ display: "flex", justifyContent: "center", marginBottom: 8, color: "var(--aps-text-muted)" }}>
-                <BellOff size={22} strokeWidth={1.8} />
-              </div>
-              {lang === "ar" ? "لا توجد إشعارات" : "No notifications"}
-            </div>
-          )}
-
-          {/*  List */}
-          {allNotifications.map((n) => (
-            <div
-              key={n.id}
-              onClick={() => {
-
-              markAsRead(n.id);
-
-              setShowNotif(false);
-
-              navigate(
-                n.kind === "transfer"
-                  ? "/operations"
-                  : `/inventory?product=${n.productId}`
-              );
-
+          <header
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: 10,
+              padding: "2px 2px 11px",
+              borderBottom: "1px solid var(--aps-divider)",
             }}
-              style={{
-                padding: "10px",
-                borderBottom: "1px solid var(--aps-surface-soft)",
-                borderRadius: "8px",
-                marginBottom: "5px",
-                background:
-                  n.read
-                    ? "var(--aps-surface)"
-                    : n.priority === "high"
-                    ? "var(--aps-surface-soft)"
-                    : n.priority === "medium"
-                    ? "var(--aps-brand-100)"
-                    : "var(--aps-warning-soft)",
-                cursor: "pointer"
-              }}
-              onMouseEnter={(e) => {
-  e.currentTarget.style.opacity = "0.85";
-}}
-onMouseLeave={(e) => {
-  e.currentTarget.style.opacity = "1";
-}}
-            >
-              {n.kind === "transfer" ? (
-                <>
-                  <strong style={{ fontSize: "13px" }}>
-                    {lang === "ar" ? n.titleAr : n.titleEn}
-                  </strong>
-                  <div style={{ fontSize: "12px", color: "var(--aps-brand-800)", marginTop: 4 }}>
-                    {lang === "ar" ? n.messageAr : n.messageEn}
-                  </div>
-                </>
-              ) : (
-                <>
-                  <strong style={{ fontSize: "13px" }}>
-                    {n.name} ({branchesById[n.branchId]?.name || t("common.unknown")})
-                  </strong>
+          >
+            <div style={{ minWidth: 0 }}>
+              <strong style={{ display: "block", color: "var(--aps-text)", fontSize: 14 }}>
+                {isArabic ? "الإشعارات" : "Notifications"}
+              </strong>
+              <span style={{ display: "block", marginTop: 3, color: "var(--aps-text-muted)", fontSize: 11 }}>
+                {isArabic ? `${unreadCount} غير مقروء` : `${unreadCount} unread`}
+              </span>
+            </div>
+            <div style={{ display: "flex", alignItems: "center", gap: 6, flex: "0 0 auto" }}>
+              {unreadCount > 0 && (
+                <button
+                  type="button"
+                  onClick={markAllAsRead}
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: 5,
+                    padding: "7px 9px",
+                    border: "1px solid var(--aps-border)",
+                    borderRadius: 9,
+                    background: "var(--aps-surface-soft)",
+                    color: "var(--aps-text-secondary)",
+                    fontSize: 11,
+                    fontWeight: 650,
+                    cursor: "pointer",
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  <CheckCheck size={14} />
+                  {isArabic ? "تحديد كمقروء" : "Mark read"}
+                </button>
+              )}
+              {allNotifications.length > 0 && (
+                <button
+                  type="button"
+                  onClick={clearAllNotifications}
+                  disabled={isClearingAll || deletingIds.length > 0}
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: 5,
+                    padding: "7px 9px",
+                    border: "1px solid var(--aps-danger-border, var(--aps-border))",
+                    borderRadius: 9,
+                    background: "var(--aps-danger-soft, var(--aps-surface-soft))",
+                    color: "var(--aps-danger)",
+                    fontSize: 11,
+                    fontWeight: 700,
+                    cursor: isClearingAll || deletingIds.length > 0 ? "wait" : "pointer",
+                    opacity: isClearingAll || deletingIds.length > 0 ? 0.65 : 1,
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  {isClearingAll ? <LoaderCircle size={14} className="aps-spin" /> : <Trash2 size={14} />}
+                  {isArabic ? "مسح الكل" : "Clear all"}
+                </button>
+              )}
+            </div>
+          </header>
+
+          {loading ? (
+            <div style={{ padding: "28px 12px", textAlign: "center", color: "var(--aps-text-muted)", fontSize: 12 }}>
+              {isArabic ? "جاري تحميل الإشعارات..." : "Loading notifications..."}
+            </div>
+          ) : allNotifications.length === 0 ? (
+            <div style={{ padding: "32px 14px", textAlign: "center", color: "var(--aps-text-muted)" }}>
+              <BellOff size={24} style={{ marginBottom: 9, opacity: 0.65 }} />
+              <strong style={{ display: "block", color: "var(--aps-text-secondary)", fontSize: 13 }}>
+                {isArabic ? "لا توجد إشعارات حتى الآن" : "No notifications yet"}
+              </strong>
+              <span style={{ display: "block", marginTop: 5, fontSize: 11 }}>
+                {isArabic ? "ستظهر هنا آخر التحديثات والتنبيهات الخاصة بحسابك" : "Updates and alerts for your account will appear here"}
+              </span>
+            </div>
+          ) : (
+            <div style={{ display: "grid", gap: 8, paddingTop: 10 }}>
+              {allNotifications.map((notification) => {
+                const NotificationIcon = getNotificationIcon(notification.type);
+                const isApproved = notification.type === "TRANSFER_REQUEST_APPROVED";
+                const isRejected = notification.type === "TRANSFER_REQUEST_REJECTED";
+                const iconColor = isApproved ? "#067647" : isRejected ? "#B42318" : "#175CD3";
+                const iconBackground = isApproved ? "#ECFDF3" : isRejected ? "#FEF3F2" : "#EFF8FF";
+                const title = isArabic
+                  ? notification.titleAr || "إشعار تحويل بضاعة"
+                  : notification.titleEn || "Stock transfer notification";
+                const message = isArabic
+                  ? notification.messageAr || "تم تحديث حالة طلب تحويل البضاعة."
+                  : notification.messageEn || "A stock transfer request has been updated.";
+
+                return (
                   <div
+                    key={notification.id}
                     style={{
-                      fontSize: "12px",
-                      color:
-                        n.priority === "high"
-                          ? "var(--aps-danger)"
-                          : n.priority === "medium"
-                          ? "var(--aps-brand-700)"
-                          : "var(--aps-brand-700)",
+                      display: "grid",
+                      gridTemplateColumns: "minmax(0, 1fr) 34px",
+                      alignItems: "center",
+                      gap: 5,
+                      padding: 5,
+                      border: `1px solid ${notification.isRead ? "var(--aps-border)" : "var(--aps-primary-border)"}`,
+                      borderRadius: 12,
+                      background: notification.isRead ? "var(--aps-surface)" : "var(--aps-primary-soft)",
                     }}
                   >
-                    {n.quantity === 0
-                      ? t("common.outOfStock")
-                      : `${t("common.lowStock")} (${Number(n.quantity || 0).toLocaleString(lang === "ar" ? "ar-EG" : "en-US")})`}
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => openNotification(notification)}
+                    style={{
+                      display: "grid",
+                      gridTemplateColumns: "36px minmax(0, 1fr)",
+                      alignItems: "start",
+                      gap: 10,
+                      width: "100%",
+                      padding: 6,
+                      border: 0,
+                      borderRadius: 8,
+                      background: "transparent",
+                      color: "inherit",
+                      textAlign: "start",
+                      cursor: "pointer",
+                    }}
+                  >
+                    <span
+                      aria-hidden="true"
+                      style={{
+                        width: 36,
+                        height: 36,
+                        display: "grid",
+                        placeItems: "center",
+                        borderRadius: 11,
+                        background: iconBackground,
+                        color: iconColor,
+                      }}
+                    >
+                      <NotificationIcon size={17} strokeWidth={2} />
+                    </span>
+                    <span style={{ display: "block", minWidth: 0 }}>
+                      <span style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+                        <strong style={{ color: "var(--aps-text)", fontSize: 12, lineHeight: 1.5 }}>
+                          {title}
+                        </strong>
+                        {!notification.isRead && (
+                          <span
+                            aria-label={isArabic ? "جديد" : "New"}
+                            style={{ width: 7, height: 7, flex: "0 0 7px", borderRadius: "50%", background: "var(--aps-primary)" }}
+                          />
+                        )}
+                      </span>
+                      <span style={{ display: "block", marginTop: 4, color: "var(--aps-text-secondary)", fontSize: 11, lineHeight: 1.65, overflowWrap: "anywhere" }}>
+                        {message}
+                      </span>
+                      <span style={{ display: "flex", alignItems: "center", gap: 5, marginTop: 7, color: "var(--aps-text-muted)", fontSize: 10 }}>
+                        <Clock3 size={11} />
+                        {timeAgo(notification.createdAt, lang)}
+                      </span>
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => deleteNotification(notification)}
+                    disabled={isClearingAll || deletingIds.includes(notification.firestoreId)}
+                    aria-label={isArabic ? "حذف الإشعار" : "Delete notification"}
+                    title={isArabic ? "حذف الإشعار" : "Delete notification"}
+                    style={{
+                      width: 32,
+                      height: 32,
+                      display: "grid",
+                      placeItems: "center",
+                      border: "1px solid transparent",
+                      borderRadius: 9,
+                      background: "transparent",
+                      color: "var(--aps-text-muted)",
+                      cursor: isClearingAll || deletingIds.includes(notification.firestoreId) ? "wait" : "pointer",
+                      opacity: isClearingAll || deletingIds.includes(notification.firestoreId) ? 0.55 : 1,
+                    }}
+                  >
+                    {deletingIds.includes(notification.firestoreId)
+                      ? <LoaderCircle size={15} className="aps-spin" />
+                      : <Trash2 size={15} />}
+                  </button>
                   </div>
-                </>
-              )}
-
-              <div
-                style={{
-                  fontSize: "11px",
-                  color: "var(--aps-brand-600)",
-                  marginTop: "4px"
-                }}
-              >
-                {timeAgo(n.createdAt, lang)}
-              </div>
+                );
+              })}
             </div>
-          ))}
-        </div>
+          )}
+        </section>
       )}
     </div>
   );

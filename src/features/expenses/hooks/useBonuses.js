@@ -6,14 +6,17 @@ import {
 } from "firebase/firestore";
 
 import toast from "../../../utils/localizedToast";
+import { localizedConfirm, localizedPrompt } from "../../../utils/localizedDialogs";
 
 import { db } from "../../../firebaseDb";
 import { subscribeBranchScopedCollection } from "../../../constants/branches";
 import {
   createBonusService,
   updateBonusService,
+  cancelBonusService,
   createBranchDailyTargetService,
   updateBranchDailyTargetService,
+  cancelBranchDailyTargetService,
 } from "../services/expensesService";
 import {
   getTodayBusinessDate,
@@ -57,6 +60,8 @@ export default function useBonuses({ branchId, writeBranchId = branchId, role, u
   const [isUpdatingBonus, setIsUpdatingBonus] = useState(false);
   const [isAddingBranchDailyTarget, setIsAddingBranchDailyTarget] = useState(false);
   const [isUpdatingBranchDailyTarget, setIsUpdatingBranchDailyTarget] = useState(false);
+  const [deletingBonusId, setDeletingBonusId] = useState(null);
+  const [deletingBranchDailyTargetId, setDeletingBranchDailyTargetId] = useState(null);
 
   useEffect(() => {
     if (!writeBranchId || writeBranchId === "all" || writeBranchId === "__all_assigned__") {
@@ -154,8 +159,8 @@ export default function useBonuses({ branchId, writeBranchId = branchId, role, u
         setBranchDailyTargets([]);
         setBranchDailyTargetsError(error);
         setLoadingBranchDailyTargets(false);
-        console.error("Branch daily targets snapshot error:", error);
-        toast.error(t?.("common.error") || "Branch daily targets loading failed");
+        console.error("Branch daily bonus snapshot error:", error);
+        toast.error(t?.("common.error") || "Branch daily bonus loading failed");
       },
     });
 
@@ -237,7 +242,7 @@ export default function useBonuses({ branchId, writeBranchId = branchId, role, u
     if (!writeBranchId || writeBranchId === "all" || writeBranchId === "__all_assigned__") {
       return toast.error("اختر فرعًا محددًا أولًا");
     }
-    if (!branchDailyTargetAmount) return toast.error("أدخل مبلغ التارجت اليومي");
+    if (!branchDailyTargetAmount) return toast.error("أدخل مبلغ البونص اليومي للفرع");
     if (!Number.isFinite(Number(branchDailyTargetAmount)) || Number(branchDailyTargetAmount) <= 0) {
       return toast.error("أدخل مبلغًا صحيحًا");
     }
@@ -256,10 +261,10 @@ export default function useBonuses({ branchId, writeBranchId = branchId, role, u
       setBranchDailyTargetAmount("");
       setBranchDailyTargetNote("");
       setBranchDailyTargetBusinessDate(getTodayBusinessDate());
-      toast.success("تم تسجيل التارجت اليومي للفرع");
+      toast.success("تم تسجيل بونص الفرع اليومي");
     } catch (error) {
-      console.error("Create branch daily target error:", error);
-      toast.error(error || "حدث خطأ أثناء تسجيل التارجت اليومي");
+      console.error("Create branch daily bonus error:", error);
+      toast.error(error || "حدث خطأ أثناء تسجيل بونص الفرع اليومي");
     } finally {
       setIsAddingBranchDailyTarget(false);
     }
@@ -286,16 +291,54 @@ export default function useBonuses({ branchId, writeBranchId = branchId, role, u
       setEditBranchDailyTargetAmount("");
       setEditBranchDailyTargetNote("");
       setEditBranchDailyTargetBusinessDate("");
-      toast.success("تم تعديل التارجت اليومي للفرع");
+      toast.success("تم تعديل بونص الفرع اليومي");
     } catch (error) {
-      console.error("Update branch daily target error:", error);
-      toast.error(error || "حدث خطأ أثناء تعديل التارجت اليومي");
+      console.error("Update branch daily bonus error:", error);
+      toast.error(error || "حدث خطأ أثناء تعديل بونص الفرع اليومي");
     } finally {
       setIsUpdatingBranchDailyTarget(false);
     }
   };
 
   const employeeBonuses = useMemo(() => bonuses, [bonuses]);
+
+  const handleDeleteBonus = async (record) => {
+    if (!record?.id || deletingBonusId) return;
+    if (!localizedConfirm(t("expenses.confirmCancelBonus"))) return;
+    const reason = localizedPrompt(t("expenses.cancellationReasonPrompt"), "");
+    if (reason === null) return;
+
+    try {
+      setDeletingBonusId(record.id);
+      await cancelBonusService({ id: record.id, reason: reason.trim() });
+      toast.success(t("expenses.bonusCancelled"));
+    } catch (error) {
+      console.error("Cancel employee bonus error:", error);
+      toast.error(error || t("common.error"));
+    } finally {
+      setDeletingBonusId(null);
+    }
+  };
+
+  const handleDeleteBranchDailyTarget = async (record) => {
+    if (!record?.id || deletingBranchDailyTargetId) return;
+    if (!localizedConfirm(t("expenses.confirmCancelBranchDailyBonus"))) return;
+    const reason = localizedPrompt(t("expenses.cancellationReasonPrompt"), "");
+    if (reason === null) return;
+
+    try {
+      setDeletingBranchDailyTargetId(record.id);
+      await cancelBranchDailyTargetService({ id: record.id, reason: reason.trim() });
+      toast.success(t("expenses.branchDailyBonusCancelled"));
+    } catch (error) {
+      console.error("Cancel branch daily bonus error:", error);
+      toast.error(error || t("common.error"));
+    } finally {
+      setDeletingBranchDailyTargetId(null);
+    }
+  };
+
+
 
   const getFilteredBonuses = ({ selectedEmployee, fromDate, toDate }) => {
     return employeeBonuses.filter((bonus) => {
@@ -340,8 +383,10 @@ export default function useBonuses({ branchId, writeBranchId = branchId, role, u
     setEditBusinessDate,
     isAddingBonus,
     isUpdatingBonus,
+    deletingBonusId,
     handleAddBonus,
     handleUpdateBonus,
+    handleDeleteBonus,
     getFilteredBonuses,
     getFilteredBranchDailyTargets,
     branchDailyTargetAmount,
@@ -361,6 +406,8 @@ export default function useBonuses({ branchId, writeBranchId = branchId, role, u
     editBranchDailyTargetBusinessDate,
     setEditBranchDailyTargetBusinessDate,
     isUpdatingBranchDailyTarget,
+    deletingBranchDailyTargetId,
     handleUpdateBranchDailyTarget,
+    handleDeleteBranchDailyTarget,
   };
 }

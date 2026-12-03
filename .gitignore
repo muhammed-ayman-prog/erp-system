@@ -48,4 +48,11 @@ lerna-debug.log*
 # Local patch archives and dependency backups
 *.zip
 *.bak
+*.backup
 *.audit-backup
+
+# Local patch backups must never be committed
+_APS_PATCH_BACKUP_*/
+
+_APS_PATCH_BACKUPS/
+source/

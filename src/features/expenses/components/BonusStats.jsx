@@ -1,3 +1,4 @@
+
 import {
   Gift,
   Users,
@@ -7,49 +8,40 @@ import {
 import AppStatCard from "../../../components/ui/AppStatCard";
 import AppStatsGrid from "../../../components/ui/AppStatsGrid";
 import { useTranslate } from "../../../useTranslate";
+import { summarizeBonusRecords } from "../utils/bonusAnalytics.mjs";
 
 export default function BonusStats({
   employeeBonuses,
+  branchDailyBonuses = [],
   formatMoney,
 }) {
   const { t } = useTranslate();
 
-  const totalBonuses =
-    employeeBonuses.reduce(
-      (sum, bonus) =>
-        sum + (bonus.amount || 0),
-      0
-    );
-
-  const totalTransactions =
-    employeeBonuses.length;
-
-  const totalEmployees =
-    new Set(
-      employeeBonuses.map(
-        (bonus) => bonus.employeeName
-      )
-    ).size;
+  // Use one canonical calculation for employee and branch bonuses.
+  const bonusSummary = summarizeBonusRecords(
+    employeeBonuses,
+    branchDailyBonuses
+  );
 
   return (
     <AppStatsGrid>
       <AppStatCard
         title={t("expenses.totalBonuses")}
-        value={`${formatMoney(totalBonuses)} ${t("common.currency")}`}
+        value={`${formatMoney(bonusSummary.amount)} ${t("common.currency")}`}
         icon={<Gift size={28} />}
         color="success"
       />
 
       <AppStatCard
         title={t("expenses.totalEmployees")}
-        value={totalEmployees}
+        value={bonusSummary.employees}
         icon={<Users size={28} />}
         color="primary"
       />
 
       <AppStatCard
         title={t("expenses.totalTransactions")}
-        value={totalTransactions}
+        value={bonusSummary.count}
         icon={<FileText size={28} />}
         color="warning"
       />

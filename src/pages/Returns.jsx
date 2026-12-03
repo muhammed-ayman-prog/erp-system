@@ -1,4 +1,5 @@
 import { isInvoiceCancellationRecord } from "../utils/invoiceCancellation";
+import { isExchangeReturnRecord } from "../utils/exchangeRecords.js";
 import { PackageSearch, ClipboardList } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { collection } from "firebase/firestore";
@@ -95,7 +96,8 @@ useEffect(() => {
   const key = search.trim().toLowerCase();
 
   return data.filter(r =>
-  !isInvoiceCancellationRecord(r) && (
+  !isInvoiceCancellationRecord(r) &&
+  !isExchangeReturnRecord(r) && (
   (r.productName || "").toLowerCase().includes(key) ||
   (r.invoiceId || "").toLowerCase().includes(key) ||
   (r.branchName || "").toLowerCase().includes(key)

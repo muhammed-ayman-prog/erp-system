@@ -1,6 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { applyCanonicalPricing, resolveCanonicalItem } = require("../utils/salesPricing");
+const { applyCanonicalPricing, resolveCanonicalItem, isProductArchived } = require("../utils/salesPricing");
 
 function makeCatalog(products, pricing) {
   return {
@@ -83,4 +83,18 @@ test("missing product or pricing configuration fails closed", () => {
     qty: 1,
     price: 10,
   }, catalog), /unavailable/i);
+});
+
+
+test("legacy archived flags are consistently blocked by server-side POS pricing", () => {
+  for (const marker of [
+    { isArchived: true },
+    { archived: true },
+    { status: "archived" },
+  ]) {
+    assert.equal(isProductArchived(marker), true);
+    const catalog = makeCatalog({ product: { name: "Legacy Product", type: "oil", category: "French", ...marker } }, []);
+    assert.throws(() => resolveCanonicalItem({ id: "product", containerType: "oil", selectedMl: 10 }, catalog), /unavailable/i);
+  }
+  assert.equal(isProductArchived({ isArchived: false, archived: false, status: "active" }), false);
 });

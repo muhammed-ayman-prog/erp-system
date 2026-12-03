@@ -67,6 +67,9 @@ const TEXT = {
     refunds:
       "المرتجعات",
 
+    exchangeDifference:
+      "فرق الاستبدال",
+
     expenses:
       "المصروفات",
 
@@ -77,10 +80,13 @@ const TEXT = {
       "الحوافز",
 
     branchDailyTargets:
-      "التارجت اليومي للفرع",
+      "حافز الفرع اليومي",
 
     invoices:
       "الفواتير",
+
+    exchangeCount:
+      "عمليات الاستبدال",
 
     notes:
       "الملاحظات",
@@ -158,6 +164,9 @@ const TEXT = {
     refunds:
       "Refunds",
 
+    exchangeDifference:
+      "Exchange Difference",
+
     expenses:
       "Expenses",
 
@@ -168,10 +177,13 @@ const TEXT = {
       "Bonuses",
 
     branchDailyTargets:
-      "Branch Daily Targets",
+      "Daily Branch Incentive",
 
     invoices:
       "Invoices",
+
+    exchangeCount:
+      "Exchange operations",
 
     notes:
       "Notes",
@@ -887,6 +899,16 @@ export const exportClosingPDF = async (
 
             [
               formatMoney(
+                item.exchangeDifference || 0,
+                lang
+              ),
+              safeText(
+                t.exchangeDifference
+              )
+            ],
+
+            [
+              formatMoney(
                 item.expenses,
                 lang
               ),
@@ -932,6 +954,11 @@ export const exportClosingPDF = async (
               safeText(
                 t.invoices
               )
+            ],
+
+            [
+              String(item.exchangeCount || 0),
+              safeText(t.exchangeCount)
             ]
 
           ]
@@ -979,6 +1006,14 @@ export const exportClosingPDF = async (
             ],
 
             [
+              t.exchangeDifference,
+              formatMoney(
+                item.exchangeDifference || 0,
+                lang
+              )
+            ],
+
+            [
               t.expenses,
               formatMoney(
                 item.expenses,
@@ -1015,6 +1050,11 @@ export const exportClosingPDF = async (
               String(
                 item.invoices || 0
               )
+            ],
+
+            [
+              t.exchangeCount,
+              String(item.exchangeCount || 0)
             ]
 
           ]

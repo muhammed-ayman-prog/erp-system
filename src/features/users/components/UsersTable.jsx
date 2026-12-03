@@ -3,6 +3,7 @@ from "../../../components/ui/AppCard";
 
 import AppButton
 from "../../../components/ui/AppButton";
+import { KeyRound, Mail } from "lucide-react";
 
 export default function UsersTable({
   users,
@@ -12,7 +13,12 @@ export default function UsersTable({
   isRTL,
   isMobile,
   canEditUsers,
+  canResetPasswords,
+  canManageUserEmails,
+  currentUserId,
   setEditingUser,
+  setResettingUser,
+  setChangingEmailUser,
   toggleStatus,
 }) {
   return (
@@ -114,6 +120,11 @@ export default function UsersTable({
                     >
                       {u.email}
                     </div>
+                    {u.pendingEmail ? (
+                      <div style={{ fontSize: 11, color: "var(--aps-warning, #b7791f)", marginTop: 3 }}>
+                        {t("users.pendingEmail")}: {u.pendingEmail}
+                      </div>
+                    ) : null}
                   </td>
 
                   <td>
@@ -207,6 +218,30 @@ export default function UsersTable({
                         gap: "8px",
                       }}
                     >
+                      {canManageUserEmails && (
+                        <AppButton
+                          variant="outlinePrimary"
+                          leftIcon={<Mail size={15} />}
+                          style={{ width: isMobile ? "100%" : "auto" }}
+                          onClick={() => setChangingEmailUser(u)}
+                        >
+                          {t("users.changeEmail")}
+                        </AppButton>
+                      )}
+
+                      {canResetPasswords && u.id !== currentUserId && (
+                        <AppButton
+                          variant="outlinePrimary"
+                          leftIcon={<KeyRound size={15} />}
+                          style={{
+                            width: isMobile ? "100%" : "auto",
+                          }}
+                          onClick={() => setResettingUser(u)}
+                        >
+                          {t("users.resetPassword")}
+                        </AppButton>
+                      )}
+
                       {canEditUsers && (
                           <AppButton
                             style={{

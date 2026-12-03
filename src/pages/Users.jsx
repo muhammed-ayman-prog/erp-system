@@ -6,9 +6,12 @@ import {
   createUserService,
   updateUserService,
   toggleUserStatusService,
+  resetUserPasswordService,
+  requestUserEmailChangeService,
 } from "../features/users/services/users.service";
 import { usePermission }
 from "../hooks/usePermission";
+import { useAuth } from "../store/useAuth";
 
 
 import { useTranslate } from "../useTranslate";
@@ -34,6 +37,8 @@ import CreateUserModal
 from "../features/users/modals/CreateUserModal";
 import EditUserModal
 from "../features/users/modals/EditUserModal";
+import ResetUserPasswordModal from "../features/users/modals/ResetUserPasswordModal";
+import ChangeUserEmailModal from "../features/users/modals/ChangeUserEmailModal";
 import {
   getRoleLabels,
 } from "../features/users/utils/roleLabels";
@@ -46,6 +51,10 @@ export default function Users() {
   const [filterBranch, setFilterBranch] = useState("all");
   const [showModal, setShowModal] = useState(false);
   const [editingUser, setEditingUser] = useState(null);
+  const [resettingUser, setResettingUser] = useState(null);
+  const [changingEmailUser, setChangingEmailUser] = useState(null);
+  const currentUser = useAuth((state) => state.user);
+  const canResetPasswords = currentUser?.role === "owner";
   const { isMobile } =
   useResponsive();
   const canCreateUsers =
@@ -70,6 +79,8 @@ const canEditUsers =
       setShowModal(false);
 
       setEditingUser(null);
+      setResettingUser(null);
+      setChangingEmailUser(null);
 
     }
   };
@@ -163,6 +174,22 @@ if (
     alert(err);
   }
 };
+ const handleResetPassword = async (payload) => {
+  if (!canResetPasswords) {
+    throw new Error("Not authorized");
+  }
+  return await resetUserPasswordService(payload);
+};
+
+ const handleRequestUserEmailChange = async (payload) => {
+  if (!canResetPasswords) {
+    throw new Error("Not authorized");
+  }
+  const result = await requestUserEmailChangeService(payload);
+  fetchData();
+  return result;
+};
+
  const toggleStatus = async (u) => {
 if (!canEditUsers) return;
   try {
@@ -289,7 +316,12 @@ if (!canEditUsers) return;
   isRTL={isRTL}
   isMobile={isMobile}
   canEditUsers={canEditUsers}
+  canResetPasswords={canResetPasswords}
+  canManageUserEmails={canResetPasswords}
+  currentUserId={currentUser?.uid}
   setEditingUser={setEditingUser}
+  setResettingUser={setResettingUser}
+  setChangingEmailUser={setChangingEmailUser}
   toggleStatus={toggleStatus}
 />
 
@@ -316,6 +348,21 @@ if (!canEditUsers) return;
   branches={branches}
   isRTL={isRTL}
   handleUpdateUser={handleUpdateUser}
+/>
+
+<ResetUserPasswordModal
+  user={resettingUser}
+  onClose={() => setResettingUser(null)}
+  t={t}
+  isMobile={isMobile}
+  handleResetPassword={handleResetPassword}
+/>
+
+<ChangeUserEmailModal
+  user={changingEmailUser}
+  onClose={() => setChangingEmailUser(null)}
+  t={t}
+  handleRequestEmailChange={handleRequestUserEmailChange}
 />
   </div>
   );

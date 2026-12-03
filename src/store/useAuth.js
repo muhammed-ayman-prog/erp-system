@@ -2,11 +2,11 @@ import { create } from "zustand";
 import { normalizeRole } from "../utils/permissions";
 
 let authUnsub = null;
+let userProfileUnsub = null;
 let authInitPromise = null;
 
 export const useAuth = create((set) => ({
   user: null,
-
   loading: true,
 
   setUser: (user) =>
@@ -23,15 +23,15 @@ export const useAuth = create((set) => ({
             ...data,
             role: normalizeRole(data?.role ?? state.user.role),
           }
-        : state.user,
+        : null,
     })),
 
   initAuth: () => {
     if (authUnsub) return Promise.resolve();
     if (authInitPromise) return authInitPromise;
 
-    // Keep Firebase Auth out of the static application entry. The loading
-    // screen can render while the authentication SDK is fetched separately.
+    // Keep Firebase Auth out of the static application entry. Firestore profile
+    // subscription is created only after Auth confirms a signed-in user.
     authInitPromise = (async () => {
       try {
         const [{ onAuthStateChanged, signOut }, { auth }] = await Promise.all([
@@ -42,82 +42,86 @@ export const useAuth = create((set) => ({
         if (authUnsub) return;
 
         authUnsub = onAuthStateChanged(auth, async (firebaseUser) => {
+          if (userProfileUnsub) {
+            userProfileUnsub();
+            userProfileUnsub = null;
+          }
+
           if (!firebaseUser) {
-            set({
-              user: null,
-              loading: false,
-            });
+            set({ user: null, loading: false });
             return;
           }
 
-          // Keep protected routes behind the auth/profile bootstrap while Firestore
-          // is loaded on demand, including immediately after a successful sign-in.
           set({ loading: true });
 
           try {
-            // Firestore is loaded only after Auth confirms a signed-in user.
-            const [{ db }, { doc, getDoc }] = await Promise.all([
+            const [{ db }, { doc, onSnapshot }] = await Promise.all([
               import("../firebaseDb"),
               import("firebase/firestore"),
             ]);
 
+            const tokenResult = await firebaseUser.getIdTokenResult();
+            const authTime = Number(tokenResult.claims?.auth_time || 0);
             const userRef = doc(db, "users", firebaseUser.uid);
-            const snap = await getDoc(userRef);
+            userProfileUnsub = onSnapshot(
+              userRef,
+              async (snap) => {
+                if (!snap.exists()) {
+                  console.warn("Ignored unknown auth user");
+                  await signOut(auth);
+                  set({ user: null, loading: false });
+                  return;
+                }
 
-            if (!snap.exists()) {
-              console.warn("⚠️ Ignored unknown auth user");
-              await signOut(auth);
-              set({
-                user: null,
-                loading: false,
-              });
-              return;
-            }
+                const data = snap.data();
+                if (data.status === "disabled") {
+                  await signOut(auth);
+                  set({ user: null, loading: false });
+                  return;
+                }
 
-            const data = snap.data();
+                const invalidatedAt = Number(data.passwordSessionInvalidatedAt || 0);
+                if (invalidatedAt > 0 && (!authTime || authTime < invalidatedAt)) {
+                  // This ID token predates the most recent password reset.
+                  // It must not remain active after an admin changes credentials.
+                  await signOut(auth);
+                  set({ user: null, loading: false });
+                  return;
+                }
 
-            if (data.status === "disabled") {
-              await signOut(auth);
-              set({
-                user: null,
-                loading: false,
-              });
-              return;
-            }
-
-            set({
-              user: {
-                uid: firebaseUser.uid,
-                email: data.email || "",
-                name: data.name || "",
-                role: normalizeRole(data.role),
-                // New system
-                branchIds: data.branchIds || [],
-                // Temporary compatibility
-                branchId: data.branchIds?.[0] || "",
-                employeeAssignments: Array.isArray(data.employeeAssignments)
-                  ? data.employeeAssignments
-                  : [],
-                employeeIds: Array.isArray(data.employeeIds) ? data.employeeIds : [],
-                status: data.status || "active",
+                set({
+                  user: {
+                    uid: firebaseUser.uid,
+                    email: data.email || firebaseUser.email || "",
+                    name: data.name || "",
+                    role: normalizeRole(data.role),
+                    branchIds: data.branchIds || [],
+                    branchId: data.branchIds?.[0] || "",
+                    employeeAssignments: Array.isArray(data.employeeAssignments)
+                      ? data.employeeAssignments
+                      : [],
+                    employeeIds: Array.isArray(data.employeeIds) ? data.employeeIds : [],
+                    status: data.status || "active",
+                    passwordChangeRequired: data.passwordChangeRequired === true,
+                    pendingEmail: typeof data.pendingEmail === "string" ? data.pendingEmail : "",
+                  },
+                  loading: false,
+                });
               },
-              loading: false,
-            });
+              (error) => {
+                console.error("Auth profile subscription error:", error);
+                set({ user: null, loading: false });
+              }
+            );
           } catch (error) {
-            console.error("Auth Error:", error);
-            set({
-              user: null,
-              loading: false,
-            });
+            console.error("Auth profile initialization error:", error);
+            set({ user: null, loading: false });
           }
         });
       } catch (error) {
         console.error("Auth initialization error:", error);
         authInitPromise = null;
-        set({
-          user: null,
-          loading: false,
-        });
+        set({ user: null, loading: false });
       }
     })();
 
@@ -126,17 +130,13 @@ export const useAuth = create((set) => ({
 
   logout: async () => {
     try {
-      // This import is normally already cached after initAuth, but keeping it
-      // dynamic also avoids pulling Firebase Auth into the static entry.
       const [{ signOut }, { auth }] = await Promise.all([
         import("firebase/auth"),
         import("../firebaseAuth"),
       ]);
 
       await signOut(auth);
-      set({
-        user: null,
-      });
+      set({ user: null });
     } catch (error) {
       console.error("Logout Error:", error);
     }

@@ -36,8 +36,12 @@ export default function ExpenseTabs({
   activeTab,
   onChange,
   resetFilters,
+  allowedTabs,
 }) {
   const { t } = useTranslate();
+  const visibleTabs = Array.isArray(allowedTabs)
+    ? tabs.filter((tab) => allowedTabs.includes(tab.key))
+    : tabs;
 
   return (
     <div
@@ -49,7 +53,7 @@ export default function ExpenseTabs({
         marginBottom: spacing.lg,
       }}
     >
-      {tabs.map((tab) => {
+      {visibleTabs.map((tab) => {
         const Icon = tab.icon;
 
         const active =

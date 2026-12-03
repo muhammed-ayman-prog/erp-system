@@ -93,6 +93,7 @@ const AR_HEADERS = {
   visa: "فيزا",
   instapay: "إنستاباي",
   status: "الحالة",
+  cancellationDetails: "تفاصيل الإلغاء",
   action: "الإجراء",
   module: "القسم",
   by: "بواسطة",
@@ -151,6 +152,7 @@ const EN_HEADERS = {
   wasteOperationId: "Waste Operation ID",
   invoiceDocId: "Invoice Document ID",
   referenceId: "Reference ID",
+  cancellationDetails: "Cancellation Details",
 };
 
 const MONEY_FIELDS = new Set([
@@ -261,7 +263,7 @@ const AR_EXPORT_ENUMS = {
     active: "نشط", inactive: "غير نشط", closed: "مقفولة", reopened: "أعيد فتحها",
     matched: "مطابق", over: "زيادة", shortage: "عجز", success: "ناجح", error: "فشل", failed: "فشل",
   },
-  paymentMethod: { cash: "نقدي", visa: "فيزا", instapay: "إنستاباي", mixed: "دفع مقسّم" },
+  paymentMethod: { cash: "نقدي", visa: "فيزا", instapay: "إنستاباي", mixed: "دفع مقسّم", exchange: "استبدال" },
   refundPaymentMethod: { cash: "نقدي", visa: "فيزا", instapay: "إنستاباي", mixed: "دفع مقسّم" },
   unit: { ml: "مل", milliliter: "مل", milliliters: "مل", pcs: "قطعة", piece: "قطعة", pieces: "قطعة" },
   direction: { in: "وارد", out: "صادر", incoming: "وارد", outgoing: "صادر" },

@@ -6,7 +6,8 @@ const MESSAGE_PAIRS = [
   ["اختر تاريخ العملية", "Select the transaction date."],
   ["اختر تاريخ عملية صحيحًا، ولا يمكن اختيار تاريخ مستقبلي", "Select a valid transaction date. Future dates are not allowed."],
   ["أدخل مبلغًا صحيحًا", "Enter a valid amount."],
-  ["أدخل مبلغ التارجت اليومي", "Enter the daily branch target amount."],
+  ["أدخل مبلغ التارجت اليومي", "Enter the daily branch bonus amount."],
+  ["أدخل مبلغ البونص اليومي للفرع", "Enter the daily branch bonus amount."],
   ["اكتب التصنيف", "Enter the category."],
   ["اختر الموظف", "Select an employee."],
   ["اختر الموظف وأدخل المبلغ", "Select an employee and enter the amount."],
@@ -28,19 +29,23 @@ const MESSAGE_PAIRS = [
   ["تم تصدير التقرير", "Report exported successfully."],
   ["لا توجد تغييرات", "There are no changes to save."],
 
-  // Expenses, bonuses, branch daily targets, and employee loans
+  // Expenses, employee bonuses, branch shift bonus, and employee loans
   ["تم إضافة المصروف", "Expense added successfully."],
   ["تم تعديل المصروف", "Expense updated successfully."],
   ["تم إضافة الحافز", "Bonus added successfully."],
   ["تم تعديل الحافز", "Bonus updated successfully."],
   ["تم إضافة السلفة", "Loan added successfully."],
   ["تم تعديل السلفة", "Loan updated successfully."],
-  ["تم تسجيل التارجت اليومي للفرع", "Branch daily target saved successfully."],
-  ["تم تعديل التارجت اليومي للفرع", "Branch daily target updated successfully."],
+  ["تم تسجيل التارجت اليومي للفرع", "Branch daily bonus saved successfully."],
+  ["تم تسجيل بونص الفرع اليومي", "Branch daily bonus saved successfully."],
+  ["تم تعديل التارجت اليومي للفرع", "Branch daily bonus updated successfully."],
+  ["تم تعديل بونص الفرع اليومي", "Branch daily bonus updated successfully."],
   ["حدث خطأ أثناء إضافة السلفة", "An error occurred while adding the loan."],
   ["حدث خطأ أثناء إضافة الحافز", "An error occurred while adding the bonus."],
-  ["حدث خطأ أثناء تسجيل التارجت اليومي", "An error occurred while saving the branch daily target."],
-  ["حدث خطأ أثناء تعديل التارجت اليومي", "An error occurred while updating the branch daily target."],
+  ["حدث خطأ أثناء تسجيل التارجت اليومي", "An error occurred while saving the branch daily bonus."],
+  ["حدث خطأ أثناء تسجيل بونص الفرع اليومي", "An error occurred while saving the branch daily bonus."],
+  ["حدث خطأ أثناء تعديل التارجت اليومي", "An error occurred while updating the branch daily bonus."],
+  ["حدث خطأ أثناء تعديل بونص الفرع اليومي", "An error occurred while updating the branch daily bonus."],
   ["حصل خطأ أثناء تعديل الحافز", "An error occurred while updating the bonus."],
 
   // Sales and product selection
@@ -64,7 +69,8 @@ const MESSAGE_PAIRS = [
   ["حدث خطأ أثناء تحميل الفاتورة", "Failed to load original invoice."],
   ["تعذر تحميل القروض", "Loan loading failed."],
   ["تعذر تحميل الحوافز", "Bonus loading failed."],
-  ["تعذر تحميل التارجت اليومي للفرع", "Branch daily targets loading failed."],
+  ["تعذر تحميل التارجت اليومي للفرع", "Branch daily bonus loading failed."],
+  ["تعذر تحميل بونص الفرع اليومي", "Branch daily bonus loading failed."],
 
   // Branches and users
   ["لازم تدخل كود الفرع", "Enter the branch code."],
@@ -312,7 +318,7 @@ export function localizeNotificationMessage(value, language = "ar") {
     return ERROR_CODE_MESSAGES[code][lang];
   }
 
-  if (lang === "ar" && /^(Loan|Bonus|Branch daily targets) loading failed$/i.test(normalized)) {
+  if (lang === "ar" && /^(Loan|Bonus|Branch daily bonus|Branch daily targets) loading failed$/i.test(normalized)) {
     return "تعذر تحميل البيانات. تحقق من الاتصال والصلاحيات ثم حاول مرة أخرى.";
   }
 

@@ -6,8 +6,11 @@ const normalizeMuskType = (value) =>
     .replace(/[^\p{L}\p{N}]+/gu, "_")
     .replace(/^_+|_+$/g, "");
 
-export const isArchivedProduct = (product) =>
-  product?.isArchived === true || product?.archived === true;
+export const isArchivedProduct = (product) => Boolean(
+  product?.isArchived === true ||
+  product?.archived === true ||
+  String(product?.status || "").trim().toLowerCase() === "archived"
+);
 
 /**
  * Pricing rows for musk are shared by all products of the same musk type and

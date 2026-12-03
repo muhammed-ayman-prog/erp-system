@@ -197,7 +197,7 @@ export default function CustomerProfile() {
         })));
         setReturns(rows
           .filter((row) => !isInvoiceCancellationRecord(row))
-          .filter((row) => !row.type || row.type === "refund")
+          .filter((row) => !row.type || row.type === "refund" || row.type === "exchange")
           .sort((a, b) => recordSortTime(b, ["refundDate", "createdAt"]) - recordSortTime(a, ["refundDate", "createdAt"])));
         setReturnsLoading(false);
       } catch (error) {

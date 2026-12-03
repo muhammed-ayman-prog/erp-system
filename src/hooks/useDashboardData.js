@@ -1,5 +1,6 @@
 import { isInvoiceCancellationRecord, isCancelledInvoice } from "../utils/invoiceCancellation";
 import { getRecordBusinessDate } from "../utils/businessDay";
+import { getReturnAmount } from "../utils/returnAmount.js";
 import {
   useLayoutEffect,
   useState
@@ -124,7 +125,7 @@ const effectiveBranch = getEffectiveBranchId(user, selectedBranch);
           .filter((item) => !isInvoiceCancellationRecord(item))
           .map((item) => ({
             type: item.returnType === "partial" ? "partialReturn" : "return",
-            amount: item.totalRefund || 0,
+            amount: getReturnAmount(item),
             branch:
               item.branchName &&
               item.branchName !== "Unknown" &&

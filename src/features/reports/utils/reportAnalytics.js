@@ -1,5 +1,13 @@
-import { isInvoiceCancellationRecord } from "../../../utils/invoiceCancellation";
-import { getBusinessDateKey, normalizeBusinessDateKey, getBusinessHourIndex } from "../../../utils/businessDay";
+import { isActiveFinancialRecord } from "../../expenses/utils/recordStatus.mjs";
+import { getReturnAmount } from "../../../utils/returnAmount.js";
+
+import { isInvoiceCancellationRecord } from "../../../utils/invoiceCancellation.js";
+import { isExchangeReplacementSale, isExchangeReturnRecord, getExchangeSettlementAmounts, EXCHANGE_PAYMENT_METHODS } from "../../../utils/exchangeRecords.js";
+import { buildPaymentMethodsSummary as buildPaymentMethodsByTender } from "./paymentMethodSummary.js";
+import { getBusinessDateKey, normalizeBusinessDateKey, getBusinessHourIndex } from "../../../utils/businessDay.js";
+import { calculateAverageInvoice } from "./invoiceMetrics.js";
+import { isArchivedProduct } from "../../../utils/pricingVisibility.js";
+import { combineBonusRecords, summarizeBonusRecords } from "../../expenses/utils/bonusAnalytics.mjs";
 
 
 // Kept as a compatibility export for existing report pages; its semantics are now
@@ -61,6 +69,7 @@ function addMetric(map, key, details) {
       returnAmount: 0,
       invoiceCount: 0,
       returnCount: 0,
+      exchangeNetSales: 0,
     });
   }
   return map.get(key);
@@ -75,15 +84,136 @@ function invoiceAmount(sale) {
 }
 
 function returnAmount(refund) {
-  if (refund?.price !== undefined && refund?.price !== null && refund?.price !== "") {
-    const price = Math.max(0, Number(refund.price) || 0);
-    const isOil = String(refund.container || refund.containerType || "").toLowerCase() === "oil";
-    const quantity = Math.max(0, Number(refund.quantity) || 0);
-    // Match the established invoice financial totals: oil refund price is the
-    // refunded amount, while other products use unit price × returned quantity.
-    return price * (isOil ? 1 : quantity);
+  return getReturnAmount(refund);
+}
+
+function buildExchangeRows(sales, returns, exchanges = []) {
+  const rows = new Map();
+  const canonicalIds = new Set();
+  const getRow = (exchangeId, record = {}) => {
+    if (!exchangeId) return null;
+    if (!rows.has(exchangeId)) {
+      rows.set(exchangeId, {
+        id: exchangeId,
+        exchangeId,
+        rootInvoiceId: record.exchangeRootInvoiceId || record.rootInvoiceId || "",
+        sourceInvoiceId: record.exchangeParentInvoiceId || record.sourceInvoiceId || record.invoiceDocId || "",
+        sourceInvoiceNumber: record.sourceInvoiceNumber || record.invoiceId || "",
+        replacementInvoiceId: record.replacementInvoiceId || record.id || record.replacementInvoiceDocId || "",
+        replacementInvoiceNumber: record.replacementInvoiceNumber || record.invoiceNumber || "",
+        branchId: record.branchId || "",
+        branchName: record.branchName || "—",
+        employeeId: record.employeeId || "",
+        employeeName: record.employeeName || record.performedByName || "—",
+        businessDate: record.businessDate || "",
+        createdAt: record.createdAt || record.refundDate || null,
+        returnCredit: 0,
+        replacementValue: 0,
+        cashIn: 0,
+        cashOut: 0,
+        settlementMethod: "cash",
+        cashInByMethod: { cash: 0, visa: 0, instapay: 0 },
+        cashOutByMethod: { cash: 0, visa: 0, instapay: 0 },
+        returnItemCount: 0,
+      });
+    }
+    return rows.get(exchangeId);
+  };
+
+  // The exchange document is the canonical atomic financial record. Prefer it
+  // over its linked sales/returns rows so filtering or a delayed linked snapshot
+  // cannot turn a 600/450 exchange into a -450 result.
+  (exchanges || []).forEach((exchange) => {
+    const exchangeId = String(exchange.exchangeId || exchange.id || "").trim();
+    if (!exchangeId) return;
+    const row = getRow(exchangeId, exchange);
+    canonicalIds.add(exchangeId);
+    row.rootInvoiceId = exchange.rootInvoiceId || row.rootInvoiceId;
+    row.sourceInvoiceId = exchange.sourceInvoiceId || row.sourceInvoiceId;
+    row.sourceInvoiceNumber = exchange.sourceInvoiceNumber || row.sourceInvoiceNumber;
+    row.replacementInvoiceId = exchange.replacementInvoiceId || row.replacementInvoiceId;
+    row.replacementInvoiceNumber = exchange.replacementInvoiceNumber || row.replacementInvoiceNumber;
+    row.branchId = exchange.branchId || row.branchId;
+    row.branchName = exchange.branchName || row.branchName;
+    row.employeeId = exchange.employeeId || row.employeeId;
+    row.employeeName = exchange.employeeName || exchange.performedByName || row.employeeName;
+    row.businessDate = exchange.businessDate || row.businessDate;
+    row.createdAt = exchange.createdAt || row.createdAt;
+    row.returnCredit = Math.max(0, Number(exchange.returnAmount ?? exchange.returnCredit ?? 0) || 0);
+    row.replacementValue = Math.max(0, Number(exchange.replacementAmount ?? exchange.replacementValue ?? 0) || 0);
+    row.returnItemCount = Array.isArray(exchange.returnedItems) ? exchange.returnedItems.length : 0;
+    const settlement = getExchangeSettlementAmounts(exchange);
+    row.settlementMethod = settlement.method;
+    row.cashIn = settlement.cashIn;
+    row.cashOut = settlement.cashOut;
+    row.cashInByMethod = { ...settlement.cashInByMethod };
+    row.cashOutByMethod = { ...settlement.cashOutByMethod };
+  });
+
+  // Backward compatibility: derive legacy exchanges only when the canonical
+  // exchange document is not present for that exchange ID.
+  (sales || []).filter(isExchangeReplacementSale).forEach((sale) => {
+    const exchangeId = String(sale.exchangeId || "").trim();
+    if (!exchangeId || canonicalIds.has(exchangeId)) return;
+    const row = getRow(exchangeId, sale);
+    row.replacementInvoiceId = sale.id || row.replacementInvoiceId;
+    row.replacementInvoiceNumber = sale.invoiceNumber || row.replacementInvoiceNumber;
+    row.replacementValue += invoiceAmount(sale);
+    row.businessDate = sale.businessDate || row.businessDate;
+    row.createdAt = sale.createdAt || row.createdAt;
+    row.employeeId = sale.employeeId || row.employeeId;
+    row.employeeName = sale.employeeName || row.employeeName;
+    const settlement = getExchangeSettlementAmounts(sale);
+    row.settlementMethod = settlement.method;
+    row.cashIn += settlement.cashIn;
+    row.cashOut += settlement.cashOut;
+    for (const method of EXCHANGE_PAYMENT_METHODS) {
+      row.cashInByMethod[method] += settlement.cashInByMethod[method];
+      row.cashOutByMethod[method] += settlement.cashOutByMethod[method];
+    }
+  });
+
+  (returns || []).filter(isExchangeReturnRecord).forEach((refund) => {
+    const exchangeId = String(refund.exchangeId || refund.returnId || "").trim();
+    if (!exchangeId || canonicalIds.has(exchangeId)) return;
+    const row = getRow(exchangeId, refund);
+    row.returnCredit += returnAmount(refund);
+    row.returnItemCount += 1;
+    row.sourceInvoiceId = refund.invoiceDocId || row.sourceInvoiceId;
+    row.sourceInvoiceNumber = refund.invoiceId || row.sourceInvoiceNumber;
+    row.branchId = refund.branchId || row.branchId;
+    row.branchName = refund.branchName || row.branchName;
+    row.employeeId = refund.employeeId || row.employeeId;
+    row.employeeName = refund.employeeName || row.employeeName;
+    row.businessDate = row.businessDate || refund.businessDate || "";
+    row.createdAt = row.createdAt || refund.refundDate || refund.createdAt || null;
+  });
+
+  return [...rows.values()].map((row) => ({
+    ...row,
+    netAmount: row.replacementValue - row.returnCredit,
+    cashNet: row.cashIn - row.cashOut,
+  }));
+}
+
+function addExchangeMetric(branchMap, employeeMap, exchange) {
+  const amount = Number(exchange.netAmount || 0);
+  if (exchange.branchId) {
+    const branch = addMetric(branchMap, exchange.branchId, {
+      branchId: exchange.branchId,
+      branchName: exchange.branchName || "—",
+    });
+    branch.exchangeNetSales += amount;
   }
-  return Math.max(0, Number(refund?.refundedAmount ?? 0) || 0);
+  if (exchange.employeeId) {
+    const employee = addMetric(employeeMap, String(exchange.employeeId), {
+      employeeId: String(exchange.employeeId),
+      employeeName: exchange.employeeName || "—",
+      branchId: exchange.branchId,
+      branchName: exchange.branchName || "—",
+    });
+    employee.exchangeNetSales += amount;
+  }
 }
 
 function targetForPeriod(docs, branchId, range, employeeId = "") {
@@ -170,7 +300,7 @@ function aggregateUsage(stock, productsById, range, kind, salesById) {
     const movementType = String(movement?.movementType || movement?.movementSource || movement?.source || "").toUpperCase();
     const direction = String(movement?.direction || "OUT").toUpperCase();
     const isOutboundSale = movementType === "SALE" && direction !== "IN";
-    const isInboundReversal = ["REFUND", "INVOICE_CANCEL"].includes(movementType) && direction === "IN";
+    const isInboundReversal = ["REFUND", "INVOICE_CANCEL", "EXCHANGE_RETURN"].includes(movementType) && direction === "IN";
     if (!isOutboundSale && !isInboundReversal) return;
     const product = productsById.get(movement.productId) || {};
     if (productKind(movement, product) !== kind) return;
@@ -207,26 +337,36 @@ function monthIntersects(range, monthKey) {
   return monthKey >= range.from.slice(0, 7) && monthKey <= range.to.slice(0, 7);
 }
 
+export function buildPaymentMethodsSummary(sales = [], returns = [], exchanges = []) {
+  return buildPaymentMethodsByTender(sales, returns, exchanges, returnAmount);
+}
+
 export function buildReportsModel(data, range) {
   const branches = data.branches || [];
   const productsById = new Map((data.products || []).map((product) => [product.id, product]));
   const previousRange = getPreviousRange(range);
-  const currentSales = (data.sales || []).filter((sale) => !isCancelled(sale) && dateInRange(sale, range, ["businessDate", "saleDate", "createdAt"]));
-  const previousSales = (data.sales || []).filter((sale) => !isCancelled(sale) && dateInRange(sale, previousRange, ["businessDate", "saleDate", "createdAt"]));
-  const currentReturns = (data.returns || [])
-    .filter((row) => !isInvoiceCancellationRecord(row))
+  const allSales = data.sales || [];
+  const allReturns = data.returns || [];
+  const allExchanges = data.exchanges || [];
+  const currentSales = allSales.filter((sale) => !isCancelled(sale) && !isExchangeReplacementSale(sale) && dateInRange(sale, range, ["businessDate", "saleDate", "createdAt"]));
+  const previousSales = allSales.filter((sale) => !isCancelled(sale) && !isExchangeReplacementSale(sale) && dateInRange(sale, previousRange, ["businessDate", "saleDate", "createdAt"]));
+  const currentReturns = allReturns
+    .filter((row) => !isInvoiceCancellationRecord(row) && !isExchangeReturnRecord(row))
     .filter((row) => !row.status || row.status !== "sold")
     .filter((row) => dateInRange(row, range, ["refundDate", "createdAt"]));
-  const previousReturns = (data.returns || [])
-    .filter((row) => !isInvoiceCancellationRecord(row))
+  const previousReturns = allReturns
+    .filter((row) => !isInvoiceCancellationRecord(row) && !isExchangeReturnRecord(row))
     .filter((row) => !row.status || row.status !== "sold")
     .filter((row) => dateInRange(row, previousRange, ["refundDate", "createdAt"]));
+  const allExchangeRows = buildExchangeRows(allSales, allReturns, allExchanges);
+  const currentExchangeRows = allExchangeRows.filter((row) => dateInRange(row, range, ["businessDate", "createdAt"]));
+  const previousExchangeRows = allExchangeRows.filter((row) => dateInRange(row, previousRange, ["businessDate", "createdAt"]));
 
   const branchCurrent = new Map();
   const branchPrevious = new Map();
   const employeeCurrent = new Map();
   const employeePrevious = new Map();
-  const salesById = new Map((data.sales || []).map((sale) => [sale.id, sale]));
+  const salesById = new Map(allSales.map((sale) => [sale.id, sale]));
 
   currentSales.forEach((sale) => {
     addBranchSales(branchCurrent, sale, invoiceAmount(sale));
@@ -280,11 +420,17 @@ export function buildReportsModel(data, range) {
     }
   });
 
+  currentExchangeRows.forEach((exchange) => addExchangeMetric(branchCurrent, employeeCurrent, exchange));
+  previousExchangeRows.forEach((exchange) => addExchangeMetric(branchPrevious, employeePrevious, exchange));
+
   const targetMonths = (data.monthlyTargets || []).filter((doc) => monthIntersects(range, String(doc.month || "")));
   const employeeTargetMonths = (data.monthlyEmployeeTargets || []).filter((doc) => monthIntersects(range, String(doc.month || "")));
-  const expenseRows = (data.expenses || []).filter((row) => dateInRange(row, range, ["businessDate", "createdAt"]));
-  const loanRows = (data.loans || []).filter((row) => dateInRange(row, range, ["businessDate", "createdAt"]));
-  const bonusRows = (data.bonuses || []).filter((row) => dateInRange(row, range, ["businessDate", "createdAt"]));
+  const expenseRows = (data.expenses || []).filter((row) => isActiveFinancialRecord(row) && dateInRange(row, range, ["businessDate", "createdAt"]));
+  const loanRows = (data.loans || []).filter((row) => isActiveFinancialRecord(row) && dateInRange(row, range, ["businessDate", "createdAt"]));
+  const bonusRows = (data.bonuses || []).filter((row) => isActiveFinancialRecord(row) && dateInRange(row, range, ["businessDate", "createdAt"]));
+  const branchDailyBonusRows = (data.branchDailyTargets || []).filter((row) => isActiveFinancialRecord(row) && dateInRange(row, range, ["businessDate", "createdAt"]));
+  const bonusSummary = summarizeBonusRecords(bonusRows, branchDailyBonusRows);
+  const combinedBonusRows = combineBonusRecords(bonusRows, branchDailyBonusRows);
   const purchaseRows = (data.purchases || []).filter((row) => row.undone !== true && dateInRange(row, range, ["businessDate", "createdAt"]));
   const adjustmentRows = (data.adjustments || []).filter((row) => dateInRange(row, range, ["businessDate", "createdAt"]));
   const closingRows = (data.dailyClosings || []).filter((row) => dateInRange(row, range, ["businessDate", "date", "createdAt"]));
@@ -297,9 +443,10 @@ export function buildReportsModel(data, range) {
     const previous = branchPrevious.get(branch.id) || {};
     const grossSales = Number(current.grossSales || 0);
     const returnsAmount = Number(current.returnAmount || 0);
-    const netSales = grossSales - returnsAmount;
+    const exchangeNetSales = Number(current.exchangeNetSales || 0);
+    const netSales = grossSales - returnsAmount + exchangeNetSales;
     const invoices = Number(current.invoiceCount || 0);
-    const previousNet = Number(previous.grossSales || 0) - Number(previous.returnAmount || 0);
+    const previousNet = Number(previous.grossSales || 0) - Number(previous.returnAmount || 0) + Number(previous.exchangeNetSales || 0);
     const targetAmount = targetForPeriod(targetMonths.map((doc) => ({ ...doc, amount: doc.branchTarget?.amount })), branch.id, range);
     const expenses = expenseRows.filter((row) => row.branchId === branch.id).reduce((sum, row) => sum + (Number(row.amount) || 0), 0);
     return {
@@ -308,22 +455,21 @@ export function buildReportsModel(data, range) {
       name: branch.name || current.branchName || "—",
       grossSales,
       returnAmount: returnsAmount,
+      exchangeNetSales,
       netSales,
       expenseAmount: expenses,
       invoiceCount: invoices,
-      averageInvoice: invoices ? netSales / invoices : 0,
+      averageInvoice: calculateAverageInvoice(grossSales, invoices),
       targetAmount,
       achievement: targetAmount > 0 ? (netSales / targetAmount) * 100 : null,
       previousNetSales: previousNet,
       growth: growth(netSales, previousNet),
       previousInvoiceCount: Number(previous.invoiceCount || 0),
       invoiceGrowth: growth(invoices, Number(previous.invoiceCount || 0)),
-      previousAverageInvoice: Number(previous.invoiceCount || 0)
-        ? previousNet / Number(previous.invoiceCount || 0)
-        : 0,
+      previousAverageInvoice: calculateAverageInvoice(previous.grossSales, previous.invoiceCount),
       averageInvoiceGrowth: growth(
-        invoices ? netSales / invoices : 0,
-        Number(previous.invoiceCount || 0) ? previousNet / Number(previous.invoiceCount || 0) : 0
+        calculateAverageInvoice(grossSales, invoices),
+        calculateAverageInvoice(previous.grossSales, previous.invoiceCount)
       ),
     };
   }).sort((a, b) => (b.achievement ?? -1) - (a.achievement ?? -1) || b.netSales - a.netSales);
@@ -340,7 +486,8 @@ export function buildReportsModel(data, range) {
     const targetAmount = targetDocs.reduce((sum, target) => sum + targetForPeriod([target], target.branchId, range, employeeId), 0);
     const grossSales = Number(current.grossSales || 0);
     const returnsAmount = Number(current.returnAmount || 0);
-    const netSales = grossSales - returnsAmount;
+    const exchangeNetSales = Number(current.exchangeNetSales || 0);
+    const netSales = grossSales - returnsAmount + exchangeNetSales;
     const invoiceCount = Number(current.invoiceCount || 0);
     const targetNames = targetDocs.map((target) => target.employeeName).filter(Boolean);
     return {
@@ -350,23 +497,20 @@ export function buildReportsModel(data, range) {
       branchName: current.branchName || targetDocs[0]?.branchName || previous.branchName || "—",
       grossSales,
       returnAmount: returnsAmount,
+      exchangeNetSales,
       netSales,
       invoiceCount,
-      averageInvoice: invoiceCount ? netSales / invoiceCount : 0,
+      averageInvoice: calculateAverageInvoice(grossSales, invoiceCount),
       targetAmount,
       achievement: targetAmount > 0 ? (netSales / targetAmount) * 100 : null,
-      previousNetSales: Number(previous.grossSales || 0) - Number(previous.returnAmount || 0),
-      growth: growth(netSales, Number(previous.grossSales || 0) - Number(previous.returnAmount || 0)),
+      previousNetSales: Number(previous.grossSales || 0) - Number(previous.returnAmount || 0) + Number(previous.exchangeNetSales || 0),
+      growth: growth(netSales, Number(previous.grossSales || 0) - Number(previous.returnAmount || 0) + Number(previous.exchangeNetSales || 0)),
       previousInvoiceCount: Number(previous.invoiceCount || 0),
       invoiceGrowth: growth(invoiceCount, Number(previous.invoiceCount || 0)),
-      previousAverageInvoice: Number(previous.invoiceCount || 0)
-        ? (Number(previous.grossSales || 0) - Number(previous.returnAmount || 0)) / Number(previous.invoiceCount || 0)
-        : 0,
+      previousAverageInvoice: calculateAverageInvoice(previous.grossSales, previous.invoiceCount),
       averageInvoiceGrowth: growth(
-        invoiceCount ? netSales / invoiceCount : 0,
-        Number(previous.invoiceCount || 0)
-          ? (Number(previous.grossSales || 0) - Number(previous.returnAmount || 0)) / Number(previous.invoiceCount || 0)
-          : 0
+        calculateAverageInvoice(grossSales, invoiceCount),
+        calculateAverageInvoice(previous.grossSales, previous.invoiceCount)
       ),
       branches: [...new Set([
         ...(current.branches || new Set()),
@@ -378,15 +522,29 @@ export function buildReportsModel(data, range) {
 
   const totalGrossSales = currentSales.reduce((sum, sale) => sum + invoiceAmount(sale), 0);
   const totalReturns = currentReturns.reduce((sum, refund) => sum + returnAmount(refund), 0);
+  const exchangeReturnCredit = currentExchangeRows.reduce((sum, row) => sum + row.returnCredit, 0);
+  const exchangeReplacementValue = currentExchangeRows.reduce((sum, row) => sum + row.replacementValue, 0);
+  const exchangeNetSales = currentExchangeRows.reduce((sum, row) => sum + row.netAmount, 0);
+  const exchangeCashIn = currentExchangeRows.reduce((sum, row) => sum + row.cashIn, 0);
+  const exchangeCashOut = currentExchangeRows.reduce((sum, row) => sum + row.cashOut, 0);
+  const exchangeCashInByMethod = { cash: 0, visa: 0, instapay: 0 };
+  const exchangeCashOutByMethod = { cash: 0, visa: 0, instapay: 0 };
+  currentExchangeRows.forEach((exchange) => {
+    for (const method of EXCHANGE_PAYMENT_METHODS) {
+      exchangeCashInByMethod[method] += Number(exchange.cashInByMethod?.[method] || 0);
+      exchangeCashOutByMethod[method] += Number(exchange.cashOutByMethod?.[method] || 0);
+    }
+  });
+  const paymentSummary = buildPaymentMethodsSummary(currentSales, currentReturns, currentExchangeRows);
   const totalExpenses = expenseRows.reduce((sum, row) => sum + (Number(row.amount) || 0), 0);
   const totalInvoices = currentSales.length;
-  const netSales = totalGrossSales - totalReturns;
+  const netSales = totalGrossSales - totalReturns + exchangeNetSales;
 
   const dailyMap = new Map();
   currentSales.forEach((sale) => {
     const date = recordDateKey(sale, ["businessDate", "saleDate", "createdAt"]);
     if (!date) return;
-    const row = dailyMap.get(date) || { date, grossSales: 0, returns: 0, netSales: 0, invoices: 0 };
+    const row = dailyMap.get(date) || { date, grossSales: 0, returns: 0, exchangeNetSales: 0, netSales: 0, invoices: 0 };
     row.grossSales += invoiceAmount(sale);
     row.invoices += 1;
     dailyMap.set(date, row);
@@ -394,11 +552,18 @@ export function buildReportsModel(data, range) {
   currentReturns.forEach((refund) => {
     const date = recordDateKey(refund, ["refundDate", "businessDate", "createdAt"]);
     if (!date) return;
-    const row = dailyMap.get(date) || { date, grossSales: 0, returns: 0, netSales: 0, invoices: 0 };
+    const row = dailyMap.get(date) || { date, grossSales: 0, returns: 0, exchangeNetSales: 0, netSales: 0, invoices: 0 };
     row.returns += returnAmount(refund);
     dailyMap.set(date, row);
   });
-  const dailyRows = [...dailyMap.values()].map((row) => ({ ...row, netSales: row.grossSales - row.returns }))
+  currentExchangeRows.forEach((exchange) => {
+    const date = recordDateKey(exchange, ["businessDate", "createdAt"]);
+    if (!date) return;
+    const row = dailyMap.get(date) || { date, grossSales: 0, returns: 0, exchangeNetSales: 0, netSales: 0, invoices: 0 };
+    row.exchangeNetSales += exchange.netAmount;
+    dailyMap.set(date, row);
+  });
+  const dailyRows = [...dailyMap.values()].map((row) => ({ ...row, netSales: row.grossSales - row.returns + row.exchangeNetSales }))
     .sort((a, b) => a.date.localeCompare(b.date));
 
   const hourlyMap = new Map();
@@ -466,7 +631,7 @@ export function buildReportsModel(data, range) {
   const oilUsageByProduct = new Map();
   oilUsage.forEach((row) => oilUsageByProduct.set(row.productId, (oilUsageByProduct.get(row.productId) || 0) + row.quantity));
   const oilProductMap = new Map((data.products || [])
-    .filter((product) => String(product.type || product.productType || "").toLowerCase() === "oil" && product.archived !== true)
+    .filter((product) => String(product.type || product.productType || "").toLowerCase() === "oil" && !isArchivedProduct(product))
     .map((product) => [product.id, product]));
   oilUsage.forEach((row) => {
     if (!oilProductMap.has(row.productId)) {
@@ -550,17 +715,31 @@ export function buildReportsModel(data, range) {
   return {
     range,
     previousRange,
+    paymentSummary,
     summary: {
       grossSales: totalGrossSales,
+      totalSales: Math.round((totalGrossSales + exchangeNetSales + Number.EPSILON) * 100) / 100,
       returns: totalReturns,
+      exchangeCount: currentExchangeRows.length,
+      exchangeReturnCredit,
+      exchangeReplacementValue,
+      exchangeNetSales,
+      exchangeCashIn,
+      exchangeCashOut,
+      exchangeCashInByMethod,
+      exchangeCashOutByMethod,
+      paymentSummary,
       netSales,
       expenses: totalExpenses,
       invoices: totalInvoices,
-      averageInvoice: totalInvoices ? netSales / totalInvoices : 0,
+      averageInvoice: calculateAverageInvoice(totalGrossSales, totalInvoices),
       expenseCount: expenseRows.length,
       refundCount: currentReturns.length,
       loans: loanRows.reduce((sum, row) => sum + (Number(row.amount) || 0), 0),
-      bonuses: bonusRows.reduce((sum, row) => sum + (Number(row.amount) || 0), 0),
+      bonuses: bonusSummary.amount,
+      employeeBonuses: bonusSummary.employeeAmount,
+      branchDailyBonuses: bonusSummary.branchDailyAmount,
+      bonusTransactions: bonusSummary.count,
       purchaseQuantity,
       adjustmentQuantity,
       oilUsageTotal,
@@ -583,9 +762,12 @@ export function buildReportsModel(data, range) {
     records: {
       sales: currentSales,
       returns: currentReturns,
+      exchanges: currentExchangeRows,
       expenses: expenseRows,
       loans: loanRows,
-      bonuses: bonusRows,
+      bonuses: combinedBonusRows,
+      employeeBonuses: bonusRows,
+      branchDailyBonuses: branchDailyBonusRows,
       purchases: purchaseRows,
       purchaseDetails: currentPurchaseDetails,
       stock: currentMovements,

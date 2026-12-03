@@ -1,6 +1,12 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { assertBranchAccess, validatePositiveAmount, validateText } = require("../utils/authorization");
+const {
+  assertBranchAccess,
+  validatePositiveAmount,
+  validateText,
+  assertPasswordChangeAllowed,
+  assertPasswordResetSessionFresh,
+} = require("../utils/authorization");
 
 test("Owner can access any concrete branch", () => {
   assert.doesNotThrow(() => assertBranchAccess({ role: "owner", branchIds: [] }, "branch-1"));
@@ -29,4 +35,41 @@ test("text validation trims and bounds user input", () => {
 
 test("legacy singular branchId remains a valid assigned-branch source", () => {
   assert.doesNotThrow(() => assertBranchAccess({ role: "branch_manager", branchId: "branch-legacy", branchIds: [] }, "branch-legacy"));
+});
+
+
+test("users with a required password change are blocked from normal callable operations", () => {
+  assert.throws(
+    () => assertPasswordChangeAllowed({ passwordChangeRequired: true }),
+    /must change your temporary password/i
+  );
+  assert.doesNotThrow(() => assertPasswordChangeAllowed({ passwordChangeRequired: false }));
+  assert.throws(
+    () => assertPasswordChangeAllowed({ passwordResetInProgress: true }, { allowPasswordChangeRequired: true }),
+    /password reset is still being processed/i
+  );
+  assert.doesNotThrow(() => assertPasswordChangeAllowed(
+    { passwordChangeRequired: true },
+    { allowPasswordChangeRequired: true }
+  ));
+});
+
+
+test("sessions authenticated before a password reset are rejected by protected callables", () => {
+  const caller = { passwordSessionInvalidatedAt: 2000 };
+  assert.throws(
+    () => assertPasswordResetSessionFresh({ auth: { token: { auth_time: 1999 } } }, caller),
+    /password was reset/i
+  );
+  assert.doesNotThrow(() => assertPasswordResetSessionFresh(
+    { auth: { token: { auth_time: 2001 } } },
+    caller
+  ));
+  assert.throws(
+    () => assertPasswordResetSessionFresh(
+      { auth: { token: { auth_time: 1999 } } },
+      caller
+    ),
+    /password was reset/i
+  );
 });

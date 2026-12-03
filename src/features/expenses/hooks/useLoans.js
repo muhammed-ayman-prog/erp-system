@@ -6,12 +6,14 @@ import {
 } from "firebase/firestore";
 
 import toast from "../../../utils/localizedToast";
+import { localizedConfirm, localizedPrompt } from "../../../utils/localizedDialogs";
 
 import { db } from "../../../firebaseDb";
 import { subscribeBranchScopedCollection } from "../../../constants/branches";
 import {
   createLoanService,
   updateLoanService,
+  cancelLoanService,
 } from "../services/expensesService";
 import {
   getTodayBusinessDate,
@@ -39,6 +41,7 @@ export default function useLoans({ branchId, writeBranchId = branchId, role, use
 
   const [isAddingLoan, setIsAddingLoan] = useState(false);
   const [isUpdatingLoan, setIsUpdatingLoan] = useState(false);
+  const [deletingLoanId, setDeletingLoanId] = useState(null);
 
   useEffect(() => {
     if (!writeBranchId || writeBranchId === "all" || writeBranchId === "__all_assigned__") {
@@ -173,6 +176,26 @@ export default function useLoans({ branchId, writeBranchId = branchId, role, use
 
   const employeeLoans = useMemo(() => loans, [loans]);
 
+  const handleDeleteLoan = async (record) => {
+    if (!record?.id || deletingLoanId) return;
+    if (!localizedConfirm(t("expenses.confirmCancelLoan"))) return;
+    const reason = localizedPrompt(t("expenses.cancellationReasonPrompt"), "");
+    if (reason === null) return;
+
+    try {
+      setDeletingLoanId(record.id);
+      await cancelLoanService({ id: record.id, reason: reason.trim() });
+      toast.success(t("expenses.loanCancelled"));
+    } catch (error) {
+      console.error("Cancel loan error:", error);
+      toast.error(error || t("common.error"));
+    } finally {
+      setDeletingLoanId(null);
+    }
+  };
+
+
+
   const getFilteredLoans = ({ selectedEmployee, fromDate, toDate }) => {
     return employeeLoans.filter((loan) => {
       const employeeOk =
@@ -210,8 +233,10 @@ export default function useLoans({ branchId, writeBranchId = branchId, role, use
     setEditBusinessDate,
     isAddingLoan,
     isUpdatingLoan,
+    deletingLoanId,
     handleAddLoan,
     handleUpdateLoan,
+    handleDeleteLoan,
     getFilteredLoans,
   };
 }

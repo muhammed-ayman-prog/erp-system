@@ -4,9 +4,9 @@ import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { useEffect, useState } from "react";
 import {
   signInWithEmailAndPassword,
-  sendPasswordResetEmail,
   setPersistence,
   browserSessionPersistence,
+  sendPasswordResetEmail,
 } from "firebase/auth";
 import { useNavigate } from "react-router-dom";
 import {
@@ -65,7 +65,6 @@ const LOGIN_COPY = {
     hidePassword: "Hide password",
     rememberEmail: "Remember email",
     forgotPassword: "Forgot password?",
-    sendingReset: "Sending link...",
     signIn: "Sign in to workspace",
     signingIn: "Signing you in...",
     securityNote: "Secure access · Your account is protected",
@@ -79,8 +78,10 @@ const LOGIN_COPY = {
     networkError: "Connection problem. Check your internet and try again.",
     invalidEmail: "Please enter a valid email address.",
     loginError: "We couldn't sign you in. Please try again.",
-    resetSent: "If an account is registered with this email, password reset instructions will be sent.",
-    resetError: "We couldn't send the reset email. Please try again.",
+    resetSent: "If an account exists for this address, a password reset link has been sent. Check your inbox and spam folder.",
+    resetInternal: "This is an internal APS address and cannot receive email. Contact your system administrator to reset the password.",
+    resetFailed: "We couldn't send a reset email. Please try again later.",
+    resetSending: "Sending reset link...",
   },
   ar: {
     headerMeta: "منصة إدارة الأعمال",
@@ -104,7 +105,6 @@ const LOGIN_COPY = {
     hidePassword: "إخفاء كلمة المرور",
     rememberEmail: "تذكر البريد الإلكتروني",
     forgotPassword: "نسيت كلمة المرور؟",
-    sendingReset: "جارٍ إرسال الرابط...",
     signIn: "تسجيل الدخول إلى النظام",
     signingIn: "جارٍ تسجيل الدخول...",
     securityNote: "دخول آمن · حسابك محمي",
@@ -118,8 +118,10 @@ const LOGIN_COPY = {
     networkError: "مشكلة في الاتصال. تحقق من الإنترنت وحاول مرة أخرى.",
     invalidEmail: "يرجى إدخال بريد إلكتروني صحيح.",
     loginError: "تعذر تسجيل الدخول. حاول مرة أخرى.",
-    resetSent: "إذا كان هناك حساب مسجل بهذا البريد، فسيتم إرسال تعليمات إعادة تعيين كلمة المرور إليه.",
-    resetError: "تعذر إرسال رسالة إعادة التعيين. حاول مرة أخرى.",
+    resetSent: "إذا كان هناك حساب مرتبط بهذا البريد، فسيتم إرسال رابط إعادة تعيين كلمة المرور. تحقق من صندوق الوارد والبريد غير المرغوب فيه.",
+    resetInternal: "هذا بريد داخلي تابع لـ APS ولا يستقبل الرسائل. تواصل مع مسؤول النظام لإعادة تعيين كلمة المرور.",
+    resetFailed: "تعذر إرسال رسالة إعادة تعيين كلمة المرور. حاول مرة أخرى لاحقًا.",
+    resetSending: "جارٍ إرسال رابط الاستعادة...",
   },
 };
 
@@ -153,7 +155,7 @@ export default function Login() {
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
-  const [resetting, setResetting] = useState(false);
+  const [resetLoading, setResetLoading] = useState(false);
   const [notice, setNotice] = useState(null);
 
   useEffect(() => {
@@ -180,7 +182,7 @@ export default function Login() {
 
   const handleLogin = async (event) => {
     event.preventDefault();
-    if (loading || resetting) return;
+    if (loading) return;
 
     const normalizedEmail = email.trim();
     if (!normalizedEmail || !password) {
@@ -217,7 +219,9 @@ export default function Login() {
   };
 
   const handleResetPassword = async () => {
-    const normalizedEmail = email.trim();
+    if (loading || resetLoading) return;
+
+    const normalizedEmail = email.trim().toLowerCase();
     if (!normalizedEmail) {
       showNotice(copy.emailRequired);
       return;
@@ -226,28 +230,32 @@ export default function Login() {
       showNotice(copy.invalidEmail);
       return;
     }
-    if (resetting || loading) return;
+    if (normalizedEmail.endsWith("@aps.com")) {
+      showNotice(copy.resetInternal);
+      return;
+    }
 
+    setResetLoading(true);
     try {
-      setResetting(true);
       await sendPasswordResetEmail(auth, normalizedEmail);
       showNotice(copy.resetSent, "success");
     } catch (error) {
-      console.error("Password reset error:", error);
+      console.error("Password reset email request failed:", error);
       if (error?.code === "auth/user-not-found") {
-        // Keep the same response for existing and non-existing accounts.
+        // Keep the response generic so the login page does not disclose
+        // whether an email address is registered in Firebase Authentication.
         showNotice(copy.resetSent, "success");
       } else if (error?.code === "auth/invalid-email") {
         showNotice(copy.invalidEmail);
-      } else if (error?.code === "auth/network-request-failed") {
-        showNotice(copy.networkError);
       } else if (error?.code === "auth/too-many-requests") {
         showNotice(copy.tooManyAttempts);
+      } else if (error?.code === "auth/network-request-failed") {
+        showNotice(copy.networkError);
       } else {
-        showNotice(copy.resetError);
+        showNotice(copy.resetFailed);
       }
     } finally {
-      setResetting(false);
+      setResetLoading(false);
     }
   };
 
@@ -538,7 +546,7 @@ export default function Login() {
             <h2 className="aps-form-title">{copy.formTitle}</h2>
             <p className="aps-form-subtitle">{copy.formSubtitle}</p>
 
-            <AsyncActionForm onSubmit={handleLogin} aria-busy={loading || resetting} noValidate>
+            <AsyncActionForm onSubmit={handleLogin} aria-busy={loading} noValidate>
               <div className="aps-field">
                 <label className="aps-field-label" htmlFor="login-email">{copy.emailLabel}</label>
                 <div className="aps-input-wrap">
@@ -601,13 +609,13 @@ export default function Login() {
                   className="aps-text-button"
                   type="button"
                   onClick={handleResetPassword}
-                  disabled={resetting || loading}
+                  disabled={loading || resetLoading}
                 >
-                  {resetting ? copy.sendingReset : copy.forgotPassword}
+                  {resetLoading ? copy.resetSending : copy.forgotPassword}
                 </AsyncActionButton>
               </div>
 
-              <button className="aps-submit" type="submit" disabled={loading || resetting}>
+              <button className="aps-submit" type="submit" disabled={loading}>
                 {loading ? (
                   <><span className="aps-spinner" /> <span>{copy.signingIn}</span></>
                 ) : (

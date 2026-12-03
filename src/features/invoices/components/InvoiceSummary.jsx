@@ -15,14 +15,17 @@ export default function InvoiceSummary(props) {
     lang,
     isFullyRefunded,
     netTotal,
+    currentInvoiceValue,
+    hasExchangeContext,
     getKey,
   } = props;
 
-  const refunded =
-    selectedInvoice.refundedQty || 0;
-
-  const refundedMl =
-    selectedInvoice.refundedMl || 0;
+  const refunded = Number(selectedInvoice.refundedQty || 0);
+  const refundedMl = Number(selectedInvoice.refundedMl || 0);
+  const exchanged = Math.min(refunded, Number(selectedInvoice.exchangedQty || 0));
+  const exchangedMl = Math.min(refundedMl, Number(selectedInvoice.exchangedMl || 0));
+  const hasExchange = exchanged > 0 || exchangedMl > 0;
+  const hasCashRefund = refunded - exchanged > 0 || refundedMl - exchangedMl > 0;
 
   const totalProducts =
     selectedInvoice.items
@@ -45,7 +48,7 @@ export default function InvoiceSummary(props) {
       )
       .reduce(
         (sum, i) =>
-          sum + i.oilQty * i.qty,
+          sum + Number(i.selectedMl ?? (i.oilQty || 0) * (i.qty || 0)),
         0
       ) || 0;
 
@@ -58,49 +61,48 @@ export default function InvoiceSummary(props) {
     );
 
   const saleTypeVariant =
-    selectedInvoice.saleType ===
-    "RETURN_RESALE"
-      ? "warning"
-      : selectedInvoice.saleType ===
-        "MIXED"
-      ? "purple"
-      : "success";
+    selectedInvoice.saleType === "EXCHANGE_REPLACEMENT"
+      ? "info"
+      : selectedInvoice.saleType === "RETURN_RESALE"
+        ? "warning"
+        : selectedInvoice.saleType === "MIXED"
+          ? "purple"
+          : "success";
 
   const saleTypeText =
-    selectedInvoice.saleType ===
-    "RETURN_RESALE"
-      ? t("invoices.returnResale")
-      : selectedInvoice.saleType ===
-        "MIXED"
-      ? t("invoices.mixed")
-      : t("invoices.sale");
+    selectedInvoice.saleType === "EXCHANGE_REPLACEMENT"
+      ? t("invoices.exchangeReplacement")
+      : selectedInvoice.saleType === "RETURN_RESALE"
+        ? t("invoices.returnResale")
+        : selectedInvoice.saleType === "MIXED"
+          ? t("invoices.mixed")
+          : t("invoices.sale");
 
   let statusVariant = "success";
   let statusText = t(
     "invoices.completed"
   );
 
-  if (
-    selectedInvoice.status ===
-    "cancelled"
-  ) {
+  if (["cancelled", "canceled"].includes(String(selectedInvoice.status || "").toLowerCase())) {
     statusVariant = "gray";
     statusText = t(
       "invoices.cancelled"
     );
+  } else if (hasExchange && hasCashRefund) {
+    statusVariant = "warning";
+    statusText = t("invoices.returnedAndExchanged");
+  } else if (fullyRefunded && hasExchange) {
+    statusVariant = "info";
+    statusText = t("invoices.exchanged");
   } else if (fullyRefunded) {
     statusVariant = "danger";
-    statusText = t(
-      "invoices.refunded"
-    );
-  } else if (
-    refunded > 0 ||
-    refundedMl > 0
-  ) {
+    statusText = t("invoices.refunded");
+  } else if (hasExchange) {
+    statusVariant = "info";
+    statusText = t("invoices.partiallyExchanged");
+  } else if (hasCashRefund) {
     statusVariant = "warning";
-    statusText = t(
-      "invoices.partialRefunded"
-    );
+    statusText = t("invoices.partialRefunded");
   }
 
   return (
@@ -144,6 +146,8 @@ export default function InvoiceSummary(props) {
       <InvoiceTotalCard
         selectedInvoice={selectedInvoice}
         netTotal={netTotal}
+        currentInvoiceValue={currentInvoiceValue}
+        hasExchangeContext={hasExchangeContext}
         lang={lang}
       />
 

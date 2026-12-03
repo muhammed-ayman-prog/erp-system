@@ -4,6 +4,7 @@ export const logLabels = {
   UPDATE_USER: "Update User",
   DELETE_USER: "Delete User",
   TOGGLE_USER_STATUS: "Toggle User Status",
+  RESET_USER_PASSWORD: "Reset User Password",
 
   // Sales
   CREATE_INVOICE: "Create Invoice",
@@ -37,14 +38,24 @@ export const logLabels = {
   // Expenses
   CREATE_EXPENSE: "Create Expense",
   ADD_EXPENSE: "Add Expense",
+  DELETE_EXPENSE: "Cancel Expense",
+  CANCEL_EXPENSE: "Cancel Expense",
 
   // Loans
   CREATE_LOAN: "Create Loan",
   ADD_LOAN: "Add Loan",
+  DELETE_LOAN: "Cancel Loan",
+  CANCEL_LOAN: "Cancel Loan",
 
   // Bonuses
   CREATE_BONUS: "Create Bonus",
   ADD_BONUS: "Add Bonus",
+  DELETE_BONUS: "Cancel Employee Incentive",
+  CANCEL_BONUS: "Cancel Employee Incentive",
+  ADD_BRANCH_DAILY_TARGET: "Add Branch Daily Bonus",
+  UPDATE_BRANCH_DAILY_TARGET: "Update Branch Daily Bonus",
+  DELETE_BRANCH_DAILY_TARGET: "Cancel Daily Branch Incentive",
+  CANCEL_BRANCH_DAILY_BONUS: "Cancel Daily Branch Incentive",
 
   // Pricing
   PRICE_UPDATE: "Price Update",

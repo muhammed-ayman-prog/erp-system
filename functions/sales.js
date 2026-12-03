@@ -3,7 +3,7 @@ const admin = require("firebase-admin");
 const { FieldValue, Timestamp } = require("firebase-admin/firestore");
 const { randomUUID } = require("crypto");
 const { withLog } = require("./utils/withLog");
-const { getCurrentUser } = require("./utils/getCurrentUser");
+const { requireRoles, assertBranchAccess } = require("./utils/authorization");
 const { loadSaleCatalog, applyCanonicalPricing } = require("./utils/salesPricing");
 const { toPublicSaleItem, toPrivateSaleFinancials, toPublicReturnRecord, toPrivateReturnedItemCost } = require("./utils/financialData");
 const {
@@ -16,6 +16,15 @@ const {
   canApplyInvoiceDiscount,
   calculateRefundLineBreakdown,
 } = require("./utils/saleDiscounts");
+const {
+  calculateExchangeSettlement,
+  getRemainingExchangeableQuantity,
+  claimUniqueExchangeSourceLine,
+  validateExchangeRequestId,
+  createExchangeRequestHash,
+  EXCHANGE_SCHEMA_VERSION,
+  EXCHANGE_PAYMENT_METHODS,
+} = require("./utils/exchange");
 
 const db = () => admin.firestore();
 const MANAGEMENT_ROLES = ["owner", "supervisor", "branch_manager", "assistant_manager"];
@@ -39,37 +48,6 @@ function requiredString(value, label, max = 200) {
     throw new HttpsError("invalid-argument", `Invalid ${label}`);
   }
   return value.trim();
-}
-
-function normalizeBranchIds(user) {
-  const ids = Array.isArray(user?.branchIds)
-    ? user.branchIds.filter((id) => typeof id === "string" && id.trim())
-    : [];
-  if (typeof user?.branchId === "string" && user.branchId.trim()) {
-    ids.push(user.branchId.trim());
-  }
-  return [...new Set(ids)];
-}
-
-async function requireCaller(request, allowedRoles) {
-  const uid = request.auth?.uid;
-  if (!uid) throw new HttpsError("unauthenticated", "Login first");
-
-  const caller = await getCurrentUser(uid);
-  if (!caller || caller.status !== "active") {
-    throw new HttpsError("permission-denied", "Active user account required");
-  }
-  if (!allowedRoles.includes(caller.role)) {
-    throw new HttpsError("permission-denied", "You are not authorized to perform this action");
-  }
-  return { uid, caller };
-}
-
-function assertBranchAccess(caller, branchId) {
-  if (caller.role === "owner") return;
-  if (!normalizeBranchIds(caller).includes(branchId)) {
-    throw new HttpsError("permission-denied", "You are not authorized for this branch");
-  }
 }
 
 function validateConcreteBranch(branchId) {
@@ -439,7 +417,7 @@ exports.createSale = onCall(
   withLog(
     { action: "CREATE_INVOICE", module: "Sales", severity: "success" },
     async (request) => {
-      const { uid, caller } = await requireCaller(request, SALES_ROLES);
+      const { uid, caller } = await requireRoles(request, SALES_ROLES);
       const payload = request.data || {};
       const branchId = payload.branchToUse;
       validateConcreteBranch(branchId);
@@ -501,7 +479,7 @@ exports.createSale = onCall(
         item.margin = returnedPrice > 0 ? Number(((item.profit / returnedPrice) * 100).toFixed(2)) : 0;
       }
       cart = applyCanonicalPricing(cart, catalog);
-      const cleanedCart = cart.map((item) => ({ ...item }));
+      const cleanedCart = cart.map((item) => ({ ...item, saleLineId: item.saleLineId || randomUUID() }));
 
       const cartSubtotal = roundMoney(cart.reduce((sum, item) => {
         const isOil = String(item.containerType || "").toLowerCase().trim() === "oil";
@@ -604,8 +582,6 @@ exports.createSale = onCall(
           throw new HttpsError("failed-precondition", "Archived branches cannot process sales");
         }
         if (!counterSnap.exists) throw new HttpsError("failed-precondition", "Invoice counter not found for this branch");
-        await assertBusinessDatesOpenInTransaction(transaction, db(), branchId, [businessDate]);
-
         const customerDoc = customerQuerySnap.empty ? null : customerQuerySnap.docs[0];
         const customerRef = customerDoc ? customerDoc.ref : customersRef.doc();
 
@@ -658,6 +634,8 @@ exports.createSale = onCall(
           }
           inventoryEntries.push({ ...requirement, before: current, after: current - requirement.quantity });
         }
+
+        await assertBusinessDatesOpenInTransaction(transaction, db(), branchId, [businessDate]);
 
         const newNumber = asNumber(counterSnap.data()?.lastNumber) + 1;
         const branchCode = String(branchData.code || "BRCH");
@@ -853,7 +831,7 @@ exports.cancelInvoice = onCall(
   withLog(
     { action: "CANCEL_INVOICE", module: "Sales", severity: "warning" },
     async (request) => {
-      const { uid, caller } = await requireCaller(request, MANAGEMENT_ROLES);
+      const { uid, caller } = await requireRoles(request, MANAGEMENT_ROLES);
       const invoiceId = requiredString(request.data?.invoiceId, "invoice ID", 150);
       if (invoiceId.includes("/")) throw new HttpsError("invalid-argument", "Invalid invoice ID");
       const reason = typeof request.data?.reason === "string" ? request.data.reason.trim().slice(0, 500) : "";
@@ -868,17 +846,9 @@ exports.cancelInvoice = onCall(
         validateConcreteBranch(branchId);
         assertBranchAccess(caller, branchId);
         if (invoice.status === "cancelled") throw new HttpsError("failed-precondition", "INVOICE_ALREADY_CANCELLED");
-        await assertBusinessDatesOpenInTransaction(
-          transaction,
-          db(),
-          branchId,
-          getBusinessDatesForMutation({
-            mutationType: "cancelInvoice",
-            sourceRecord: invoice,
-            operationBusinessDate: cancellationBusinessDate,
-          })
-        );
-
+        if (invoice.isExchangeReplacement === true) {
+          throw new HttpsError("failed-precondition", "Exchange replacement invoices cannot be cancelled independently");
+        }
         const returnsSnap = await transaction.get(
           db().collection("returns").where("invoiceDocId", "==", invoiceId)
         );
@@ -976,6 +946,17 @@ exports.cancelInvoice = onCall(
           returnDoc.exists = snap.exists;
         }
 
+        await assertBusinessDatesOpenInTransaction(
+          transaction,
+          db(),
+          branchId,
+          getBusinessDatesForMutation({
+            mutationType: "cancelInvoice",
+            sourceRecord: invoice,
+            operationBusinessDate: cancellationBusinessDate,
+          })
+        );
+
         const customerData = customerSnap?.exists ? customerSnap.data() || {} : null;
         const now = FieldValue.serverTimestamp();
         const cancellationReturnId = randomUUID();
@@ -989,7 +970,9 @@ exports.cancelInvoice = onCall(
             productType: "adjustment",
             category: "cancellation",
             quantity: 1,
+            amount: payment.amount,
             price: payment.amount,
+            priceBasis: "line_total",
             grossPrice: payment.amount,
             type: "refund",
             status: "cancelled",
@@ -1181,7 +1164,7 @@ exports.partialRefund = onCall(
   withLog(
     { action: "PARTIAL_REFUND", module: "Sales", severity: "warning" },
     async (request) => {
-      const { uid, caller } = await requireCaller(request, MANAGEMENT_ROLES);
+      const { uid, caller } = await requireRoles(request, MANAGEMENT_ROLES);
       const invoiceId = requiredString(request.data?.invoiceId, "invoice ID", 150);
       if (invoiceId.includes("/")) throw new HttpsError("invalid-argument", "Invalid invoice ID");
       const refundBusinessDate = getBusinessDateKey(new Date());
@@ -1210,16 +1193,6 @@ exports.partialRefund = onCall(
         validateConcreteBranch(branchId);
         assertBranchAccess(caller, branchId);
         if (invoice.status === "cancelled") throw new HttpsError("failed-precondition", "Invoice is cancelled");
-        await assertBusinessDatesOpenInTransaction(
-          transaction,
-          db(),
-          branchId,
-          getBusinessDatesForMutation({
-            mutationType: "partialRefund",
-            sourceRecord: invoice,
-            operationBusinessDate: refundBusinessDate,
-          })
-        );
         const publicInvoiceItems = Array.isArray(invoice.items) ? invoice.items : [];
         if (!publicInvoiceItems.length) throw new HttpsError("failed-precondition", "Invoice items are missing");
         const saleFinancialRef = db().collection("saleFinancials").doc(invoiceId);
@@ -1334,6 +1307,16 @@ exports.partialRefund = onCall(
           inventoryEntries.push({ ...item, before, after: before + item.quantity });
         }
         const customerSnap = customerRef ? await transaction.get(customerRef) : null;
+        await assertBusinessDatesOpenInTransaction(
+          transaction,
+          db(),
+          branchId,
+          getBusinessDatesForMutation({
+            mutationType: "partialRefund",
+            sourceRecord: invoice,
+            operationBusinessDate: refundBusinessDate,
+          })
+        );
 
         // Allocate net refund after both discount layers; the final line absorbs
         // any rounding remainder so the saved return rows equal the refund total.
@@ -1453,6 +1436,8 @@ exports.partialRefund = onCall(
             data: {
               invoiceId: invoice.invoiceNumber || "",
               invoiceDocId: invoiceId,
+              sourceLineId: item.saleLineId || null,
+              sourceItemIndex: invoiceItems.indexOf(item),
               productId: item.productId || item.id,
               productName: item.name || "",
               productType: item.type || "unknown",
@@ -1460,7 +1445,9 @@ exports.partialRefund = onCall(
               size: item.size || "",
               unit: String(item.size || "").toLowerCase().includes("ml") ? "ml" : "",
               quantity: line.refundQty,
+              amount: line.amount,
               price: line.amount,
+              priceBasis: "line_total",
               grossPrice: line.grossAmount,
               discountShare: roundMoney(line.grossAmount - line.amount),
               pricePerMl: asNumber(item.pricePerMl),
@@ -1591,6 +1578,1042 @@ exports.partialRefund = onCall(
           refundedItems: result.refundedItems,
         },
       };
+    }
+  )
+);
+
+
+/**
+ * Atomic merchandise exchange. The returned side follows partialRefund's
+ * inventory/returned_items policy; the replacement side follows createSale's
+ * canonical catalog pricing and stock policy. Only the cash difference is a
+ * cash movement. All monetary inputs are recomputed on the server.
+ */
+exports.exchangeInvoice = onCall(
+  withLog(
+    { action: "EXCHANGE_INVOICE", module: "Sales", severity: "warning" },
+    async (request) => {
+      const { uid, caller } = await requireRoles(request, MANAGEMENT_ROLES);
+      const payload = request.data || {};
+      const sourceInvoiceId = requiredString(payload.invoiceId || payload.sourceInvoiceId, "invoice ID", 150);
+      if (sourceInvoiceId.includes("/")) throw new HttpsError("invalid-argument", "Invalid invoice ID");
+
+      let requestId;
+      try {
+        requestId = validateExchangeRequestId(payload.requestId);
+      } catch (error) {
+        throw new HttpsError("invalid-argument", error.message || "A valid exchange request ID is required");
+      }
+
+      const requestedItems = payload.items;
+      if (!Array.isArray(requestedItems) || requestedItems.length === 0 || requestedItems.length > 100) {
+        throw new HttpsError("invalid-argument", "Select at least one item to exchange");
+      }
+      const requested = new Map();
+      for (const line of requestedItems) {
+        const lineId = typeof line?.lineId === "string" && line.lineId.trim()
+          ? line.lineId.trim()
+          : "";
+        const itemIndex = Number.isInteger(line?.itemIndex) && line.itemIndex >= 0
+          ? line.itemIndex
+          : null;
+        const key = lineId || (itemIndex !== null
+          ? `index:${itemIndex}`
+          : requiredString(line?.key, "exchange item key", 500));
+        const quantity = asNumber(line?.returnQty ?? line?.exchangeQty, NaN);
+        if (!Number.isFinite(quantity) || quantity <= 0 || requested.has(key)) {
+          throw new HttpsError("invalid-argument", "Invalid or duplicate exchange quantity");
+        }
+        requested.set(key, { quantity, lineId, itemIndex });
+      }
+
+      const replacementInput = payload.cart;
+      if (!Array.isArray(replacementInput) || replacementInput.length === 0 || replacementInput.length > MAX_CART_ITEMS) {
+        throw new HttpsError("invalid-argument", "Replacement products are required");
+      }
+
+      const settlementMethod = String(payload.settlementMethod || "cash").trim().toLowerCase();
+      if (!EXCHANGE_PAYMENT_METHODS.has(settlementMethod)) {
+        throw new HttpsError("invalid-argument", "Exchange settlement method must be cash, visa, or instapay");
+      }
+
+      const requestHashInput = {
+        sourceInvoiceId,
+        items: Array.from(requested.entries()).map(([key, line]) => ({ key, ...line })),
+        cart: replacementInput,
+        employeeId: payload.employeeId || null,
+        invoiceDiscount: payload.invoiceDiscount ?? payload.discount ?? 0,
+      };
+      const requestHash = createExchangeRequestHash({ ...requestHashInput, settlementMethod });
+      const safeUid = Buffer.from(String(uid), "utf8").toString("base64url");
+      const requestRef = db().collection("exchangeRequests").doc(`${safeUid}_${requestId}`);
+      const existingRequestSnap = await requestRef.get();
+      if (existingRequestSnap.exists) {
+        const existingRequest = existingRequestSnap.data() || {};
+        // Requests created before tender selection was introduced did not include
+        // settlementMethod in their fingerprint. Preserve safe cash retries.
+        const legacyCashRequestHash = settlementMethod === "cash"
+          ? createExchangeRequestHash(requestHashInput)
+          : null;
+        const hashMatches = existingRequest.requestHash === requestHash ||
+          (legacyCashRequestHash && existingRequest.requestHash === legacyCashRequestHash);
+        if (existingRequest.sourceInvoiceId !== sourceInvoiceId || !hashMatches || !existingRequest.response) {
+          throw new HttpsError("already-exists", "This exchange request ID has already been used");
+        }
+        return { ...existingRequest.response, replayed: true };
+      }
+      const sourceRef = db().collection("sales").doc(sourceInvoiceId);
+      const sourcePreflightSnap = await sourceRef.get();
+      if (!sourcePreflightSnap.exists) throw new HttpsError("not-found", "Invoice not found");
+      const sourcePreflight = sourcePreflightSnap.data() || {};
+      const branchId = sourcePreflight.branchId;
+      validateConcreteBranch(branchId);
+      assertBranchAccess(caller, branchId);
+      if (["cancelled", "canceled"].includes(String(sourcePreflight.status || "").toLowerCase())) {
+        throw new HttpsError("failed-precondition", "Cancelled invoices cannot be exchanged");
+      }
+
+      const branchPreflightSnap = await db().collection("branches").doc(branchId).get();
+      if (!branchPreflightSnap.exists) throw new HttpsError("not-found", "Branch not found");
+      const branchPreflightData = branchPreflightSnap.data() || {};
+      if (
+        branchPreflightData.archived === true ||
+        branchPreflightData.isArchived === true ||
+        ["disabled", "inactive", "archived"].includes(String(branchPreflightData.status || "").toLowerCase())
+      ) {
+        throw new HttpsError("failed-precondition", "Archived branches cannot process exchanges");
+      }
+
+      const employeeId = requiredString(payload.employeeId || sourcePreflight.employeeId, "employee ID", 150);
+      const employeePreflight = (Array.isArray(branchPreflightData.employees) ? branchPreflightData.employees : [])
+        .find((entry) => String(entry?.id || "") === employeeId);
+      if (!employeePreflight || typeof employeePreflight.name !== "string" || !employeePreflight.name.trim()) {
+        throw new HttpsError("failed-precondition", "Selected salesperson is not registered in this branch");
+      }
+      const employeeName = employeePreflight.name.trim();
+
+      const rawReplacementCart = cleanSaleCart(replacementInput, employeeId, employeeName, caller);
+      const returnedReplacementIds = new Set();
+      for (const item of rawReplacementCart.filter((entry) => entry.isReturned)) {
+        const returnedItemId = String(item.returnedItemId || "").trim();
+        if (!returnedItemId || returnedItemId.includes("/") || returnedItemId.length > 1500 || returnedReplacementIds.has(returnedItemId)) {
+          throw new HttpsError("invalid-argument", "Returned replacement item is missing or duplicated");
+        }
+        returnedReplacementIds.add(returnedItemId);
+      }
+      const catalog = await loadSaleCatalog(db(), rawReplacementCart);
+      // Keep resale of an available returned blended item consistent with POS.
+      // Its price and private cost snapshot come from its immutable return record,
+      // never from client-provided cart values.
+      for (const item of rawReplacementCart.filter((entry) => entry.isReturned)) {
+        const returnedSnap = await db().collection("returned_items").doc(item.returnedItemId).get();
+        if (!returnedSnap.exists) throw new HttpsError("not-found", "Returned replacement item not found");
+        const returnedData = returnedSnap.data() || {};
+        if (returnedData.status !== "available" || returnedData.branchId !== branchId) {
+          throw new HttpsError("failed-precondition", "Returned replacement item is no longer available in this branch");
+        }
+        const returnedCostSnap = await db().collection("returnedItemCosts").doc(item.returnedItemId).get();
+        const returnedCostData = returnedCostSnap.exists ? returnedCostSnap.data() || {} : {};
+        const returnedPrice = asNumber(returnedData.price, NaN);
+        if (!Number.isFinite(returnedPrice) || returnedPrice <= 0) {
+          throw new HttpsError("failed-precondition", "Returned replacement item has no valid resale price");
+        }
+        item.price = returnedPrice;
+        item.unitPrice = returnedPrice;
+        item.name = String(returnedData.name || item.name || "");
+        item.oilComponents = Array.isArray(returnedCostData.oilComponents)
+          ? returnedCostData.oilComponents
+          : (Array.isArray(returnedData.oilComponents) ? returnedData.oilComponents : item.oilComponents);
+        item.unitCost = Math.max(0, asNumber(returnedCostData.unitCost));
+        item.oilCost = Math.max(0, asNumber(returnedCostData.oilCost));
+        item.containerCost = Math.max(0, asNumber(returnedCostData.containerCost));
+        item.oilCostPerML = Math.max(0, asNumber(returnedCostData.oilCostPerML));
+        item.profit = roundMoney(returnedPrice - item.unitCost);
+        item.margin = returnedPrice > 0 ? Number(((item.profit / returnedPrice) * 100).toFixed(2)) : 0;
+      }
+      const pricedCart = applyCanonicalPricing(rawReplacementCart, catalog);
+      const cleanedCart = pricedCart.map((item) => ({ ...item, saleLineId: randomUUID() }));
+
+      const replacementSubtotal = roundMoney(cleanedCart.reduce((sum, item) => {
+        const isOil = String(item.containerType || "").toLowerCase().trim() === "oil";
+        return sum + (isOil
+          ? asNumber(item.pricePerMl) * asNumber(item.selectedMl ?? item.oilQty)
+          : asNumber(item.price) * asNumber(item.qty));
+      }, 0));
+
+      let replacementItemDiscountTotal;
+      try {
+        replacementItemDiscountTotal = calculateItemDiscountTotal(cleanedCart);
+      } catch (error) {
+        throw new HttpsError("invalid-argument", error.message || "Invalid per-piece discount");
+      }
+      const rawInvoiceDiscount = payload.invoiceDiscount ?? payload.discount ?? 0;
+      const replacementInvoiceDiscount = asNumber(rawInvoiceDiscount, NaN);
+      if (!Number.isFinite(replacementInvoiceDiscount) || replacementInvoiceDiscount < 0) {
+        throw new HttpsError("invalid-argument", "Invalid replacement invoice discount");
+      }
+      assertDiscountPermission(caller, replacementInvoiceDiscount);
+      let replacementTotal;
+      try {
+        replacementTotal = calculateInvoiceTotal(
+          replacementSubtotal,
+          replacementItemDiscountTotal,
+          replacementInvoiceDiscount
+        );
+      } catch (error) {
+        throw new HttpsError("invalid-argument", error.message || "Invalid replacement invoice discount");
+      }
+      const replacementTotals = {
+        subtotal: roundMoney(replacementSubtotal),
+        itemDiscountTotal: roundMoney(replacementItemDiscountTotal),
+        invoiceDiscount: roundMoney(replacementInvoiceDiscount),
+        discount: roundMoney(replacementItemDiscountTotal + replacementInvoiceDiscount),
+        total: roundMoney(replacementTotal),
+      };
+
+      const replacementCost = roundMoney(cleanedCart.reduce(
+        (sum, item) => sum + asNumber(item.unitCost) * asNumber(item.qty),
+        0
+      ));
+      for (const item of cleanedCart) {
+        const itemDiscount = Math.max(0, asNumber(item.unitDiscount));
+        const netUnitPrice = Math.max(0, asNumber(item.price) - itemDiscount);
+        item.profit = roundMoney(asNumber(item.profit) - itemDiscount);
+        item.margin = netUnitPrice > 0
+          ? Number(((item.profit / netUnitPrice) * 100).toFixed(2))
+          : 0;
+      }
+      const replacementProfit = roundMoney(
+        cleanedCart.reduce((sum, item) => sum + asNumber(item.profit) * asNumber(item.qty), 0)
+          - replacementTotals.invoiceDiscount
+      );
+      const replacementMargin = replacementTotals.total > 0
+        ? Number(((replacementProfit / replacementTotals.total) * 100).toFixed(2))
+        : 0;
+      const replacementQty = cleanedCart.reduce((sum, item) => sum + (
+        String(item.containerType || "").toLowerCase().trim() === "oil"
+          ? asNumber(item.selectedMl ?? item.oilQty)
+          : asNumber(item.qty)
+      ), 0);
+
+      const replacementMovements = prepareStockMovements(cleanedCart);
+      const replacementRequirements = buildSaleInventoryRequirements(cleanedCart, branchId);
+      const exchangeId = randomUUID();
+      const replacementInvoiceRef = db().collection("sales").doc();
+      const replacementFinancialRef = db().collection("saleFinancials").doc(replacementInvoiceRef.id);
+      const exchangeRef = db().collection("exchanges").doc(exchangeId);
+      const counterRef = db().collection("counters").doc(branchId);
+      const operationBusinessDate = getBusinessDateKey(new Date());
+
+      const result = await db().runTransaction(async (transaction) => {
+        const requestSnap = await transaction.get(requestRef);
+        if (requestSnap.exists) {
+          const existing = requestSnap.data() || {};
+          if (existing.sourceInvoiceId !== sourceInvoiceId || existing.requestHash !== requestHash || !existing.response) {
+            throw new HttpsError("already-exists", "This exchange request ID has already been used");
+          }
+          return { ...existing.response, replayed: true };
+        }
+
+        const [sourceSnap, branchSnap, counterSnap] = await Promise.all([
+          transaction.get(sourceRef),
+          transaction.get(db().collection("branches").doc(branchId)),
+          transaction.get(counterRef),
+        ]);
+        if (!sourceSnap.exists) throw new HttpsError("not-found", "Invoice not found");
+        const invoice = sourceSnap.data() || {};
+        if (invoice.branchId !== branchId) throw new HttpsError("failed-precondition", "Invoice branch changed; reload and try again");
+        if (["cancelled", "canceled"].includes(String(invoice.status || "").toLowerCase())) {
+          throw new HttpsError("failed-precondition", "Cancelled invoices cannot be exchanged");
+        }
+        assertBranchAccess(caller, branchId);
+        if (!branchSnap.exists) throw new HttpsError("not-found", "Branch not found");
+        const branchData = branchSnap.data() || {};
+        if (
+          branchData.archived === true ||
+          branchData.isArchived === true ||
+          ["disabled", "inactive", "archived"].includes(String(branchData.status || "").toLowerCase())
+        ) {
+          throw new HttpsError("failed-precondition", "Archived branches cannot process exchanges");
+        }
+        if (!counterSnap.exists) throw new HttpsError("failed-precondition", "Invoice counter not found for this branch");
+        const currentEmployee = (Array.isArray(branchData.employees) ? branchData.employees : [])
+          .find((entry) => String(entry?.id || "") === employeeId);
+        if (!currentEmployee || String(currentEmployee.name || "").trim() !== employeeName) {
+          throw new HttpsError("failed-precondition", "Selected salesperson changed; reload and try again");
+        }
+        const sourceFinancialRef = db().collection("saleFinancials").doc(sourceInvoiceId);
+        const sourceFinancialSnap = await transaction.get(sourceFinancialRef);
+        const privateItems = sourceFinancialSnap.exists && Array.isArray(sourceFinancialSnap.data()?.items)
+          ? sourceFinancialSnap.data().items
+          : [];
+        const publicItems = Array.isArray(invoice.items) ? invoice.items : [];
+        if (!publicItems.length) throw new HttpsError("failed-precondition", "Invoice items are missing");
+        const invoiceItems = publicItems.map((item, index) => {
+          const financial = privateItems[index] || {};
+          return {
+            ...item,
+            oilCostPerML: asNumber(financial.oilCostPerML, asNumber(item.oilCostPerML)),
+            oilCost: asNumber(financial.oilCost, asNumber(item.oilCost)),
+            containerCost: asNumber(financial.containerCost, asNumber(item.containerCost)),
+            overheadCost: asNumber(financial.overheadCost, asNumber(item.overheadCost)),
+            unitCost: asNumber(financial.unitCost, asNumber(item.unitCost)),
+            profit: asNumber(financial.profit, asNumber(item.profit)),
+            margin: asNumber(financial.margin, asNumber(item.margin)),
+            oilComponents: Array.isArray(financial.oilComponents) && financial.oilComponents.length
+              ? financial.oilComponents
+              : (Array.isArray(item.oilComponents) ? item.oilComponents : []),
+          };
+        });
+
+        const returnsQuery = db().collection("returns")
+          .where("invoiceDocId", "==", sourceInvoiceId)
+          .where("branchId", "==", branchId);
+        const returnsSnap = await transaction.get(returnsQuery);
+        const previousReturns = returnsSnap.docs.map((doc) => ({ id: doc.id, ...doc.data() }));
+
+        // Revalidate returned-item resale inside the exchange transaction.
+        // The preflight read above determines canonical price/cost, but this
+        // transactional read prevents the same returned item being sold twice
+        // by concurrent POS/exchange requests and keeps the parent return status
+        // synchronized with its sibling returned items.
+        const returnedReplacementDocs = new Map();
+        const replacementReturnRecords = new Map();
+        for (const item of cleanedCart.filter((entry) => entry.isReturned)) {
+          const returnedRef = db().collection("returned_items").doc(item.returnedItemId);
+          const returnedSnap = await transaction.get(returnedRef);
+          if (!returnedSnap.exists) {
+            throw new HttpsError("not-found", "Returned replacement item not found");
+          }
+          const returnedData = returnedSnap.data() || {};
+          if (returnedData.status !== "available") {
+            throw new HttpsError("failed-precondition", "Returned replacement item is no longer available");
+          }
+          if (returnedData.branchId !== branchId) {
+            throw new HttpsError("permission-denied", "Returned replacement item belongs to another branch");
+          }
+          returnedReplacementDocs.set(item.returnedItemId, { ref: returnedRef, data: returnedData });
+
+          // Prefer the parent return ID stored on the returned-item document;
+          // retain the cart value as a compatibility fallback for legacy rows.
+          const returnRecordId = String(returnedData.returnId || item.returnId || "").trim();
+          if (returnRecordId && !replacementReturnRecords.has(returnRecordId)) {
+            if (returnRecordId.includes("/") || returnRecordId.length > 1500) {
+              throw new HttpsError("failed-precondition", "Returned replacement item has an invalid return reference");
+            }
+            const returnRef = db().collection("returns").doc(returnRecordId);
+            const returnSnap = await transaction.get(returnRef);
+            if (!returnSnap.exists) {
+              throw new HttpsError("not-found", "Original returned-item record not found");
+            }
+            replacementReturnRecords.set(returnRecordId, { ref: returnRef, data: returnSnap.data() || {} });
+          }
+        }
+        for (const record of replacementReturnRecords.values()) {
+          const siblingIds = Array.isArray(record.data.returnedItemIds) ? record.data.returnedItemIds : [];
+          for (const siblingIdValue of siblingIds) {
+            const siblingId = String(siblingIdValue || "").trim();
+            if (!siblingId || returnedReplacementDocs.has(siblingId)) continue;
+            if (siblingId.includes("/")) {
+              throw new HttpsError("failed-precondition", "A returned item linked to this return has an invalid reference");
+            }
+            const siblingRef = db().collection("returned_items").doc(siblingId);
+            const siblingSnap = await transaction.get(siblingRef);
+            if (!siblingSnap.exists) {
+              throw new HttpsError("failed-precondition", "A returned item linked to this return is missing");
+            }
+            returnedReplacementDocs.set(siblingId, { ref: siblingRef, data: siblingSnap.data() || {} });
+          }
+        }
+
+        const lines = [];
+        // Different client selectors (saleLineId vs legacy itemIndex) can point
+        // to the same source row. Resolve first, then enforce uniqueness by the
+        // canonical invoice array index so a row cannot be exchanged twice in
+        // one request using two different selector formats.
+        const selectedSourceItemIndexes = new Set();
+        for (const [requestedKey, requestLine] of requested.entries()) {
+          const matchingItems = requestLine.lineId
+            ? invoiceItems.filter((item) => String(item.saleLineId || "") === requestLine.lineId)
+            : requestLine.itemIndex !== null
+              ? invoiceItems.filter((item, index) => index === requestLine.itemIndex)
+              : invoiceItems.filter((item) => getItemKey(item) === requestedKey);
+          if (matchingItems.length !== 1) {
+            throw new HttpsError(
+              "failed-precondition",
+              matchingItems.length > 1
+                ? "This invoice contains identical product lines that cannot be distinguished safely. Refresh the invoice and select a specific line."
+                : "Selected exchange item does not belong to this invoice"
+            );
+          }
+          const originalItem = matchingItems[0];
+          const itemKey = getItemKey(originalItem);
+          const isOil = String(originalItem.containerType || "").toLowerCase().trim() === "oil";
+          if (!isOil && !Number.isInteger(requestLine.quantity)) {
+            throw new HttpsError("invalid-argument", "Product exchange quantity must be a whole number");
+          }
+          const sourceItemIndex = invoiceItems.indexOf(originalItem);
+          try {
+            claimUniqueExchangeSourceLine(sourceItemIndex, selectedSourceItemIndexes);
+          } catch (error) {
+            throw new HttpsError("invalid-argument", error.message || "Duplicate exchange line");
+          }
+          const alreadyReturned = previousReturns.filter((record) => {
+            if (originalItem.saleLineId && record.sourceLineId) {
+              return String(record.sourceLineId) === String(originalItem.saleLineId);
+            }
+            if (record.sourceItemIndex !== undefined && record.sourceItemIndex !== null) {
+              return Number(record.sourceItemIndex) === sourceItemIndex;
+            }
+            return !record.sourceLineId && getItemKey(record) === itemKey;
+          }).reduce((sum, record) => sum + asNumber(record.quantity), 0);
+          const soldQuantity = isOil
+            ? asNumber(originalItem.selectedMl ?? (asNumber(originalItem.oilQty) * asNumber(originalItem.qty)))
+            : asNumber(originalItem.qty);
+          const availableQuantity = getRemainingExchangeableQuantity({
+            soldQuantity,
+            returnedQuantity: alreadyReturned,
+          });
+          if (requestLine.quantity > availableQuantity + 0.000001) {
+            throw new HttpsError("failed-precondition", `Maximum exchangeable quantity exceeded. Available ${availableQuantity}`);
+          }
+          lines.push({
+            key: itemKey,
+            sourceLineId: originalItem.saleLineId || null,
+            sourceItemIndex,
+            returnQty: requestLine.quantity,
+            originalItem,
+            isOil,
+          });
+        }
+
+        const invoiceGrossTotal = getInvoiceGrossTotal(invoice);
+        const invoiceItemDiscountTotal = getInvoiceItemDiscountTotal(invoice, invoiceItems);
+        const invoiceDiscount = getInvoiceDiscount(invoice, invoiceGrossTotal, invoiceItemDiscountTotal);
+        const storedInvoiceTotal = [invoice.total, invoice.finalTotal, invoice.netTotal]
+          .map((value) => value === undefined ? NaN : Number(value))
+          .find((value) => Number.isFinite(value) && value >= 0);
+        const calculatedNetTotal = Math.max(0, invoiceGrossTotal - invoiceItemDiscountTotal - invoiceDiscount);
+        const invoiceNetTotal = roundMoney(
+          storedInvoiceTotal !== undefined && !(invoiceDiscount > 0 && storedInvoiceTotal >= invoiceGrossTotal)
+            ? storedInvoiceTotal
+            : calculatedNetTotal
+        );
+        const previousReturnedAmount = roundMoney(invoice.refundedAmount ?? invoice.returnedTotal ?? 0);
+        const grossReturnAmountNow = roundMoney(lines.reduce(
+          (sum, line) => sum + getRefundGrossAmount(line.returnQty, line.originalItem),
+          0
+        ));
+        const returnedQtyNow = lines.reduce((sum, line) => sum + (line.isOil ? 0 : line.returnQty), 0);
+        const returnedMlNow = lines.reduce((sum, line) => sum + (line.isOil ? line.returnQty : 0), 0);
+        const totalProducts = invoiceItems.filter((item) => String(item.containerType || "").toLowerCase() !== "oil")
+          .reduce((sum, item) => sum + asNumber(item.qty), 0);
+        const totalMl = invoiceItems.filter((item) => String(item.containerType || "").toLowerCase() === "oil")
+          .reduce((sum, item) => sum + asNumber(item.selectedMl ?? (asNumber(item.oilQty) * asNumber(item.qty))), 0);
+        const fullReturnAfterThisOperation =
+          (totalProducts === 0 || asNumber(invoice.refundedQty) + returnedQtyNow >= totalProducts) &&
+          (totalMl === 0 || asNumber(invoice.refundedMl) + returnedMlNow >= totalMl);
+        const remainingNetAmount = Math.max(0, invoiceNetTotal - previousReturnedAmount);
+        const returnBreakdown = calculateRefundLineBreakdown(
+          lines.map((line) => ({
+            refundQty: line.returnQty,
+            originalItem: line.originalItem,
+            grossAmount: getRefundGrossAmount(line.returnQty, line.originalItem),
+          })),
+          {
+            invoiceSubtotal: invoiceGrossTotal,
+            itemDiscountTotal: invoiceItemDiscountTotal,
+            invoiceDiscount,
+          }
+        );
+        const returnAmountNow = roundMoney(Math.min(
+          remainingNetAmount,
+          fullReturnAfterThisOperation ? remainingNetAmount : returnBreakdown.proportionalRefundAmount
+        ));
+        if (returnAmountNow < 0 || !Number.isFinite(returnAmountNow)) {
+          throw new HttpsError("failed-precondition", "Unable to calculate the returned item's net value");
+        }
+        const updatedReturnedTotal = roundMoney(previousReturnedAmount + returnAmountNow);
+        const updatedSourceNetTotal = roundMoney(Math.max(0, invoiceNetTotal - updatedReturnedTotal));
+
+        // Build inventory deltas from both legs. A product returned and replaced
+        // by the same SKU is read and updated once, with both movements preserved.
+        const returnInventory = new Map();
+        for (const line of lines) {
+          const item = line.originalItem;
+          const type = String(item.containerType || "").toLowerCase().trim();
+          const isReady = READY_TYPES.has(type);
+          if (!line.isOil && !isReady) continue; // Blended merchandise goes to returned_items, never back to raw inputs/container stock.
+          const productId = line.isOil ? (item.oilId || item.id) : (item.productId || item.id);
+          if (!productId || String(productId).includes("/") || String(productId).length > 1200) {
+            throw new HttpsError("failed-precondition", "Exchange item inventory ID is missing or invalid");
+          }
+          const key = String(productId);
+          const current = returnInventory.get(key) || {
+            productId: key,
+            quantity: 0,
+            productName: item.name || "المنتج",
+            unit: line.isOil ? "ML" : "PCS",
+            productType: line.isOil ? "RAW_OIL" : "READY_PRODUCT",
+            ref: db().collection("inventory").doc(`${branchId}_${key}`),
+          };
+          current.quantity += line.returnQty;
+          returnInventory.set(key, current);
+        }
+
+        const combinedInventory = new Map();
+        for (const [key, entry] of returnInventory.entries()) {
+          combinedInventory.set(key, {
+            ...entry,
+            returnQuantity: entry.quantity,
+            saleQuantity: 0,
+          });
+        }
+        for (const [key, requirement] of replacementRequirements.entries()) {
+          const existing = combinedInventory.get(key) || {
+            productId: key,
+            ref: requirement.ref,
+            productName: requirement.name || "المنتج",
+            unit: requirement.kind === "oil" ? "ML" : "PCS",
+            productType: requirement.kind === "oil" ? "RAW_OIL" : requirement.kind === "product" ? "READY_PRODUCT" : "CONTAINER",
+            returnQuantity: 0,
+            saleQuantity: 0,
+          };
+          existing.saleQuantity += requirement.quantity;
+          combinedInventory.set(key, existing);
+        }
+
+        const rootInvoiceId = String(invoice.exchangeRootInvoiceId || sourceInvoiceId);
+        const rootRef = db().collection("sales").doc(rootInvoiceId);
+        const rootSnap = rootInvoiceId === sourceInvoiceId ? sourceSnap : await transaction.get(rootRef);
+        if (!rootSnap.exists) throw new HttpsError("failed-precondition", "Original exchange invoice could not be found");
+        const rootInvoice = rootSnap.data() || {};
+        const rootCustomerId = rootInvoice.customerId ? String(rootInvoice.customerId) : null;
+        const sourceCustomerId = invoice.customerId ? String(invoice.customerId) : null;
+        if (rootInvoice.branchId !== branchId || rootCustomerId !== sourceCustomerId) {
+          throw new HttpsError("failed-precondition", "Exchange history does not match this invoice's customer and branch");
+        }
+        if (["cancelled", "canceled"].includes(String(rootInvoice.status || "").toLowerCase())) {
+          throw new HttpsError("failed-precondition", "The original exchange invoice is cancelled");
+        }
+        const exchangeSequence = Math.max(0, Math.floor(asNumber(rootInvoice.exchangeCount))) + 1;
+
+        const customerRef = invoice.customerId ? db().collection("customers").doc(invoice.customerId) : null;
+        const customerSnap = customerRef ? await transaction.get(customerRef) : null;
+        const counterLastNumber = asNumber(counterSnap.data()?.lastNumber);
+        if (!Number.isFinite(counterLastNumber) || counterLastNumber < 0) {
+          throw new HttpsError("failed-precondition", "Invoice counter is invalid");
+        }
+
+        const inventoryEntries = [];
+        for (const entry of combinedInventory.values()) {
+          const inventorySnap = await transaction.get(entry.ref);
+          if (!inventorySnap.exists) {
+            throw new HttpsError("failed-precondition", `Inventory record missing for ${entry.productName || entry.productId}`);
+          }
+          const before = asNumber(inventorySnap.data()?.quantity, NaN);
+          if (!Number.isFinite(before) || before < 0) throw new HttpsError("failed-precondition", "Invalid inventory quantity");
+          const afterReturn = before + entry.returnQuantity;
+          const after = afterReturn - entry.saleQuantity;
+          if (after < -0.000001) {
+            throw new HttpsError("failed-precondition", `Insufficient stock for ${entry.productName || entry.productId}. Available ${Math.max(0, before + entry.returnQuantity)}, required ${entry.saleQuantity}`);
+          }
+          inventoryEntries.push({ ...entry, before, afterReturn, after: Math.max(0, after) });
+        }
+
+        await assertBusinessDatesOpenInTransaction(
+          transaction,
+          db(),
+          branchId,
+          getBusinessDatesForMutation({
+            mutationType: "exchange",
+            sourceRecord: invoice,
+            operationBusinessDate,
+          })
+        );
+
+        const settlement = calculateExchangeSettlement({
+          returnAmount: returnAmountNow,
+          replacementAmount: replacementTotals.total,
+          method: settlementMethod,
+        });
+        const newNumber = counterLastNumber + 1;
+        const branchCode = String(branchData.code || "BRCH");
+        const branchName = String(branchData.name || "Unknown");
+        const replacementInvoiceNumber = `${branchCode}-${String(newNumber).padStart(4, "0")}`;
+        const now = FieldValue.serverTimestamp();
+        const originalSaleDate = invoice.saleDate || invoice.createdAt || null;
+
+        const allocatedReturnLines = [];
+        let allocatedAmount = 0;
+        returnBreakdown.lines.forEach((line, index) => {
+          const amount = index === returnBreakdown.lines.length - 1
+            ? roundMoney(returnAmountNow - allocatedAmount)
+            : roundMoney(returnBreakdown.proportionalRefundAmount > 0
+              ? returnAmountNow * (line.amount / returnBreakdown.proportionalRefundAmount)
+              : 0);
+          allocatedAmount = roundMoney(allocatedAmount + amount);
+          allocatedReturnLines.push({ ...lines[index], ...line, amount });
+        });
+
+        const returnWrites = [];
+        const returnFinancialWrites = [];
+        const returnedItemCostWrites = [];
+        for (const line of allocatedReturnLines) {
+          const item = line.originalItem;
+          const type = String(item.containerType || "").toLowerCase().trim();
+          const isOil = type === "oil";
+          const isReady = READY_TYPES.has(type);
+          const returnRef = db().collection("returns").doc();
+          const returnedRefs = [];
+          const originalOilComponents = Array.isArray(item.oilComponents) && item.oilComponents.length
+            ? item.oilComponents.map((component) => ({
+                oilId: component.oilId || component.id || null,
+                oilName: component.oilName || "",
+                oilCategory: component.oilCategory || "",
+                quantityML: asNumber(component.quantityML ?? component.oilQty),
+                costPerML: asNumber(component.costPerML),
+                cost: asNumber(component.cost),
+              }))
+            : asNumber(item.oilQty) > 0
+              ? [{
+                  oilId: item.oilId || item.id || null,
+                  oilName: item.oilName || item.name || "",
+                  oilCategory: item.oilCategory || "",
+                  quantityML: asNumber(item.oilQty),
+                  costPerML: asNumber(item.oilCostPerML),
+                  cost: asNumber(item.oilCost),
+                }]
+              : [];
+
+          if (!isOil && !isReady) {
+            if (!Number.isInteger(line.returnQty) || line.returnQty > 100) {
+              throw new HttpsError("invalid-argument", "Too many blended items in one exchange operation");
+            }
+            for (let index = 0; index < line.returnQty; index += 1) {
+              const returnedRef = db().collection("returned_items").doc();
+              returnedRefs.push(returnedRef.id);
+              returnWrites.push({
+                ref: returnedRef,
+                data: {
+                  productId: item.productId || item.id,
+                  name: item.name || "",
+                  oilComponents: toPublicReturnRecord({ oilComponents: originalOilComponents }).oilComponents,
+                  quantity: 1,
+                  branchId,
+                  price: asNumber(item.price),
+                  containerId: item.containerId || null,
+                  invoiceId: invoice.invoiceNumber || "",
+                  invoiceDocId: sourceInvoiceId,
+                  containerName: item.containerName || item.sizeLabel || `${item.containerType || ""} ${item.size || ""}`.trim(),
+                  containerType: item.containerType || "",
+                  size: item.size || "",
+                  status: "available",
+                  returnId: returnRef.id,
+                  exchangeId,
+                  exchangeRootInvoiceId: rootInvoiceId,
+                  createdAt: now,
+                },
+              });
+              returnedItemCostWrites.push({
+                ref: db().collection("returnedItemCosts").doc(returnedRef.id),
+                data: {
+                  branchId,
+                  ...toPrivateReturnedItemCost({
+                    unitCost: item.unitCost,
+                    oilCost: item.oilCost,
+                    oilCostPerML: item.oilCostPerML,
+                    containerCost: item.containerCost,
+                    oilComponents: originalOilComponents,
+                  }),
+                },
+              });
+            }
+          }
+
+          returnWrites.push({
+            ref: returnRef,
+            data: {
+              invoiceId: invoice.invoiceNumber || sourceInvoiceId,
+              invoiceDocId: sourceInvoiceId,
+              sourceLineId: line.sourceLineId,
+              sourceItemIndex: line.sourceItemIndex,
+              productId: item.productId || item.id,
+              productName: item.name || "",
+              productType: item.type || "unknown",
+              category: item.category || "",
+              size: item.size || "",
+              unit: String(item.size || "").toLowerCase().includes("ml") ? "ml" : "",
+              quantity: line.returnQty,
+              amount: line.amount,
+              price: line.amount,
+              priceBasis: "line_total",
+              grossPrice: line.grossAmount,
+              discountShare: roundMoney(line.grossAmount - line.amount),
+              type: "exchange",
+              isExchange: true,
+              exchangeId,
+              exchangeRootInvoiceId: rootInvoiceId,
+              exchangeSequence,
+              replacementInvoiceDocId: replacementInvoiceRef.id,
+              replacementInvoiceNumber,
+              status: "returned",
+              branchId,
+              branchName: invoice.branchName || branchName,
+              businessDate: operationBusinessDate,
+              employeeId: invoice.employeeId || null,
+              employeeName: invoice.employeeName || "",
+              performedBy: uid,
+              performedByName: caller.name || caller.displayName || caller.email || "",
+              refundPaymentMethod: "exchange",
+              refundDate: now,
+              originalSaleDate,
+              originalOilQty: asNumber(item.oilQty),
+              oilComponents: toPublicReturnRecord({ oilComponents: originalOilComponents }).oilComponents,
+              originalQty: asNumber(item.qty, 1),
+              container: String(item.containerType || "").toUpperCase(),
+              containerName: item.containerName || item.sizeLabel || [item.containerType, item.size].filter(Boolean).join(" • "),
+              returnedItemIds: returnedRefs,
+              returnId: exchangeId,
+              createdAt: now,
+            },
+          });
+          returnFinancialWrites.push({
+            ref: db().collection("returnFinancials").doc(returnRef.id),
+            data: {
+              returnId: returnRef.id,
+              branchId,
+              invoiceDocId: sourceInvoiceId,
+              exchangeId,
+              oilComponents: originalOilComponents,
+              createdAt: now,
+            },
+          });
+        }
+
+        const returnStockRows = inventoryEntries
+          .filter((entry) => entry.returnQuantity > 0)
+          .map((entry) => ({
+            ref: db().collection("stock").doc(),
+            data: {
+              productId: entry.productId,
+              productName: entry.productName || "",
+              quantity: entry.returnQuantity,
+              before: entry.before,
+              after: entry.afterReturn,
+              type: "exchange",
+              direction: "IN",
+              movementType: "EXCHANGE_RETURN",
+              movementSource: "EXCHANGE",
+              source: "EXCHANGE",
+              productType: entry.productType,
+              unit: entry.unit,
+              branchId,
+              branchName,
+              invoiceDocId: sourceInvoiceId,
+              invoiceNumber: invoice.invoiceNumber || sourceInvoiceId,
+              returnId: exchangeId,
+              exchangeId,
+              employeeId: uid,
+              employeeName: caller.name || caller.displayName || caller.email || "",
+              businessDate: operationBusinessDate,
+              createdAt: now,
+            },
+          }));
+
+        const saleStockRows = [];
+        const saleStockFinancialRows = [];
+        const runningInventory = new Map(inventoryEntries.map((entry) => [
+          entry.productId,
+          entry.afterReturn,
+        ]));
+        for (const movement of replacementMovements) {
+          const movementProductId = String(movement.productId || "");
+          const before = runningInventory.has(movementProductId)
+            ? runningInventory.get(movementProductId)
+            : undefined;
+          const after = Number.isFinite(before) ? before - movement.quantity : undefined;
+          if (Number.isFinite(after)) runningInventory.set(movementProductId, after);
+          const publicMovement = {
+            productId: movementProductId,
+            productName: movement.productName || "",
+            quantity: movement.quantity,
+            ...(Number.isFinite(before) ? { before, after } : {}),
+            type: "sale",
+            direction: "OUT",
+            movementType: "SALE",
+            movementSource: "EXCHANGE",
+            source: "EXCHANGE",
+            productType: movement.productType,
+            unit: movement.unit,
+            price: movement.price,
+            total: movement.total,
+            branchId,
+            branchName,
+            invoiceDocId: replacementInvoiceRef.id,
+            invoiceNumber: replacementInvoiceNumber,
+            employeeId,
+            employeeName,
+            businessDate: operationBusinessDate,
+            exchangeId,
+            createdAt: now,
+          };
+          saleStockRows.push({ ref: movement.ref, data: publicMovement });
+          saleStockFinancialRows.push({
+            ref: db().collection("stockFinancials").doc(movement.ref.id),
+            data: {
+              stockLogId: movement.ref.id,
+              branchId,
+              invoiceDocId: replacementInvoiceRef.id,
+              invoiceNumber: replacementInvoiceNumber,
+              unitCost: movement.unitCost,
+              totalCost: movement.totalCost,
+              exchangeId,
+              createdAt: now,
+              version: 1,
+            },
+          });
+        }
+
+        const writeEstimate =
+          inventoryEntries.length + returnStockRows.length + (saleStockRows.length * 2) +
+          returnWrites.length + returnFinancialWrites.length + returnedItemCostWrites.length +
+          returnedReplacementDocs.size + replacementReturnRecords.size + 10 +
+          (rootInvoiceId === sourceInvoiceId ? 0 : 1);
+        if (writeEstimate > 450) {
+          throw new HttpsError("invalid-argument", "This exchange contains too many records. Split it into smaller operations.");
+        }
+
+        const replacementInvoice = {
+          customerId: invoice.customerId || null,
+          invoiceNumber: replacementInvoiceNumber,
+          saleType: "EXCHANGE_REPLACEMENT",
+          isExchangeReplacement: true,
+          exchangeId,
+          exchangeRootInvoiceId: rootInvoiceId,
+          exchangeParentInvoiceId: sourceInvoiceId,
+          exchangeSequence,
+          exchangeCreditAmount: returnAmountNow,
+          exchangeSettlement: settlement,
+          newItemsCount: cleanedCart.length,
+          returnedItemsCount: 0,
+          newTotal: replacementTotals.total,
+          returnedTotal: 0,
+          items: cleanedCart.map((item) => ({
+            ...toPublicSaleItem(item),
+            unitDiscount: roundMoney(asNumber(item.unitDiscount)),
+          })),
+          subtotal: replacementTotals.subtotal,
+          itemDiscountTotal: replacementTotals.itemDiscountTotal,
+          invoiceDiscount: replacementTotals.invoiceDiscount,
+          discount: replacementTotals.discount,
+          total: replacementTotals.total,
+          paymentMethod: "exchange",
+          payments: [],
+          customerName: invoice.customerName || "",
+          customerPhone: invoice.customerPhone || "",
+          branchId,
+          branchName,
+          createdAt: now,
+          saleDate: now,
+          businessDate: operationBusinessDate,
+          status: "completed",
+          totalQty: replacementQty,
+          refundedQty: 0,
+          refundedMl: 0,
+          refundedAmount: 0,
+          employeeId,
+          employeeName,
+          enteredBy: caller.name || caller.displayName || caller.email || "Unknown User",
+          enteredById: uid,
+        };
+
+        const sourceUpdate = {
+          hasExchange: true,
+          exchangedQty: asNumber(invoice.exchangedQty) + returnedQtyNow,
+          exchangedMl: asNumber(invoice.exchangedMl) + returnedMlNow,
+          exchangedAmount: roundMoney(asNumber(invoice.exchangedAmount) + returnAmountNow),
+          refundedQty: asNumber(invoice.refundedQty) + returnedQtyNow,
+          refundedMl: asNumber(invoice.refundedMl) + returnedMlNow,
+          refundedAmount: updatedReturnedTotal,
+          refundedGrossAmount: roundMoney(asNumber(invoice.refundedGrossAmount) + grossReturnAmountNow),
+          refundedDiscountAmount: roundMoney(asNumber(invoice.refundedDiscountAmount) + (grossReturnAmountNow - returnAmountNow)),
+          returnedTotal: updatedReturnedTotal,
+          newTotal: updatedSourceNetTotal,
+          lastExchangeId: exchangeId,
+          lastExchangeDate: now,
+          lastExchangeBy: uid,
+          lastExchangeByName: caller.name || caller.displayName || caller.email || "",
+        };
+        const rootUpdate = {
+          hasExchange: true,
+          exchangeCount: exchangeSequence,
+          lastExchangeId: exchangeId,
+          lastExchangeDate: now,
+          lastExchangeBy: uid,
+          lastExchangeByName: caller.name || caller.displayName || caller.email || "",
+        };
+
+        // All reads are complete. Commit every return, replacement, inventory,
+        // cash-settlement, customer, invoice, and idempotency write atomically.
+        for (const entry of inventoryEntries) {
+          transaction.update(entry.ref, { quantity: entry.after, updatedAt: now });
+        }
+        for (const row of returnStockRows) transaction.set(row.ref, row.data);
+        for (const row of saleStockRows) transaction.set(row.ref, row.data);
+        for (const row of saleStockFinancialRows) transaction.set(row.ref, row.data);
+        for (const row of returnWrites) transaction.set(row.ref, row.data);
+        for (const row of returnFinancialWrites) transaction.set(row.ref, row.data);
+        for (const row of returnedItemCostWrites) transaction.set(row.ref, row.data);
+        for (const item of cleanedCart.filter((entry) => entry.isReturned)) {
+          const returnedEntry = returnedReplacementDocs.get(item.returnedItemId);
+          if (!returnedEntry) throw new HttpsError("failed-precondition", "Returned replacement item could not be validated");
+          transaction.update(returnedEntry.ref, {
+            status: "sold",
+            soldAt: now,
+            soldInvoiceId: replacementInvoiceRef.id,
+          });
+        }
+        for (const record of replacementReturnRecords.values()) {
+          const siblingIds = Array.isArray(record.data.returnedItemIds) ? record.data.returnedItemIds : [];
+          const allSold = siblingIds.length > 0 && siblingIds.every((id) => {
+            if (returnedReplacementIds.has(id)) return true;
+            return returnedReplacementDocs.get(id)?.data?.status === "sold";
+          });
+          transaction.update(record.ref, { status: allSold ? "sold" : "returned" });
+        }
+        transaction.update(counterRef, { lastNumber: newNumber });
+        transaction.set(replacementInvoiceRef, replacementInvoice);
+        transaction.set(replacementFinancialRef, {
+          invoiceId: replacementInvoiceRef.id,
+          branchId,
+          exchangeId,
+          createdAt: now,
+          ...toPrivateSaleFinancials(cleanedCart, {
+            totalCost: replacementCost,
+            totalProfit: replacementProfit,
+            overallMargin: replacementMargin,
+          }),
+        });
+        transaction.set(exchangeRef, {
+          schemaVersion: EXCHANGE_SCHEMA_VERSION,
+          exchangeId,
+          sequenceNumber: exchangeSequence,
+          rootInvoiceId,
+          rootInvoiceNumber: rootInvoice.invoiceNumber || rootInvoiceId,
+          sourceInvoiceId,
+          sourceInvoiceNumber: invoice.invoiceNumber || sourceInvoiceId,
+          replacementInvoiceId: replacementInvoiceRef.id,
+          replacementInvoiceNumber,
+          customerId: invoice.customerId || null,
+          customerName: invoice.customerName || "",
+          customerPhone: invoice.customerPhone || "",
+          branchId,
+          branchName,
+          businessDate: operationBusinessDate,
+          returnedItems: allocatedReturnLines.map((line) => ({
+            sourceLineId: line.sourceLineId,
+            sourceItemIndex: line.sourceItemIndex,
+            productId: line.originalItem.productId || line.originalItem.id || "",
+            productName: line.originalItem.name || "",
+            containerType: line.originalItem.containerType || "",
+            size: line.originalItem.size || "",
+            quantity: line.returnQty,
+            grossAmount: line.grossAmount,
+            itemDiscountShare: line.itemDiscountShare,
+            invoiceDiscountShare: line.invoiceDiscountShare,
+            amount: line.amount,
+          })),
+          replacementItems: cleanedCart.map((item) => ({
+            saleLineId: item.saleLineId,
+            productId: item.id,
+            productName: item.name,
+            containerType: item.containerType,
+            size: item.size,
+            quantity: item.qty,
+            unitDiscount: item.unitDiscount,
+          })),
+          returnAmount: returnAmountNow,
+          replacementAmount: replacementTotals.total,
+          settlement,
+          performedBy: uid,
+          performedByName: caller.name || caller.displayName || caller.email || "",
+          employeeId,
+          employeeName,
+          createdAt: now,
+        });
+        const sourceAndRootUpdate = rootInvoiceId === sourceInvoiceId
+          ? { ...sourceUpdate, ...rootUpdate }
+          : sourceUpdate;
+        transaction.update(sourceRef, sourceAndRootUpdate);
+        if (rootInvoiceId !== sourceInvoiceId) transaction.update(rootRef, rootUpdate);
+
+        if (customerRef && customerSnap?.exists) {
+          const customer = customerSnap.data() || {};
+          transaction.update(customerRef, {
+            totalSpent: Math.max(0, roundMoney(
+              asNumber(customer.totalSpent) + replacementTotals.total - returnAmountNow
+            )),
+            totalExchanged: roundMoney(asNumber(customer.totalExchanged) + returnAmountNow),
+            lastPurchase: now,
+            lastExchange: now,
+          });
+        }
+
+        const response = {
+          success: true,
+          branchId,
+          branchName,
+          targetId: exchangeId,
+          targetName: `Exchange #${exchangeSequence}`,
+          exchange: {
+            exchangeId,
+            sequenceNumber: exchangeSequence,
+            rootInvoiceId,
+            sourceInvoiceId,
+            replacementInvoiceId: replacementInvoiceRef.id,
+            replacementInvoiceNumber,
+            returnAmount: returnAmountNow,
+            replacementAmount: replacementTotals.total,
+            settlement,
+            returnedQty: asNumber(invoice.refundedQty) + returnedQtyNow,
+            returnedMl: asNumber(invoice.refundedMl) + returnedMlNow,
+          },
+          invoiceId: replacementInvoiceRef.id,
+          invoiceNumber: replacementInvoiceNumber,
+          before: { returnedAmount: previousReturnedAmount },
+          after: {
+            returnedAmount: updatedReturnedTotal,
+            replacementAmount: replacementTotals.total,
+            cashDirection: settlement.cashDirection,
+            cashAmount: settlement.cashAmount,
+          },
+          logDetails: {
+            sourceInvoiceId,
+            sourceInvoiceNumber: invoice.invoiceNumber || sourceInvoiceId,
+            replacementInvoiceId: replacementInvoiceRef.id,
+            replacementInvoiceNumber,
+            exchangeSequence,
+            returnAmount: returnAmountNow,
+            replacementAmount: replacementTotals.total,
+            settlement,
+            returnedItemsCount: allocatedReturnLines.length,
+            replacementItemsCount: cleanedCart.length,
+          },
+        };
+        transaction.set(requestRef, {
+          requestId,
+          requestedBy: uid,
+          sourceInvoiceId,
+          requestHash,
+          exchangeId,
+          response,
+          completedAt: now,
+        });
+        return response;
+      });
+
+      return result;
     }
   )
 );

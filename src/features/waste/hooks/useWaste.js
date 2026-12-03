@@ -19,6 +19,7 @@ import {
   getTodayBusinessDate,
   isValidBusinessDate,
 } from "../../expenses/utils/businessDate";
+import { isArchivedProduct } from "../../../utils/pricingVisibility";
 import {
   INITIAL_WASTE_ITEM,
   WASTE_TYPES,
@@ -389,6 +390,7 @@ const resetForm = useCallback(() => {
         const filteredProducts =
           products.filter(
             (product) => {
+              if (isArchivedProduct(product)) return false;
               const productCategory =
                 product.category;
 
@@ -400,9 +402,7 @@ const resetForm = useCallback(() => {
                 const customCategoryKey = category.slice("custom:".length);
                 return (
                   String(product.type || "").toLowerCase() === "product" &&
-                  String(product.customCategoryKey || "") === customCategoryKey &&
-                  product.isArchived !== true &&
-                  product.archived !== true
+                  String(product.customCategoryKey || "") === customCategoryKey
                 );
               }
 

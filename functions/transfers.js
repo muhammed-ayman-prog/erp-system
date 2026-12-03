@@ -2,7 +2,7 @@ const { onCall, HttpsError } = require("firebase-functions/v2/https");
 const admin = require("firebase-admin");
 const { FieldValue } = require("firebase-admin/firestore");
 const { withLog } = require("./utils/withLog");
-const { getCurrentUser } = require("./utils/getCurrentUser");
+const { requireRoles } = require("./utils/authorization");
 const { getBusinessDateKey } = require("./utils/businessDate");
 
 const db = () => admin.firestore();
@@ -44,21 +44,6 @@ function normalizeRole(role) {
     ? role.trim().toLowerCase().replace(/[\s-]+/g, "_")
     : "";
   return normalized === "manager" ? "branch_manager" : normalized;
-}
-
-function requireAuth(request) {
-  if (!request.auth?.uid) {
-    throw new HttpsError("unauthenticated", "Login first");
-  }
-  return request.auth.uid;
-}
-
-async function requireActiveUser(uid) {
-  const user = await getCurrentUser(uid);
-  if (!user || user.status !== "active") {
-    throw new HttpsError("permission-denied", "Active user required");
-  }
-  return { ...user, role: normalizeRole(user.role) };
 }
 
 function validateTransferInput(data = {}) {
@@ -207,13 +192,24 @@ async function createNotifications(transaction, recipients, notification) {
 async function getRequestNotificationRecipients(requester, fromBranch) {
   const snapshot = await db().collection("users").get();
   return snapshot.docs
-    .map((doc) => ({ uid: doc.id, ...doc.data() }))
+    .map((doc) => ({ ...doc.data(), uid: doc.id }))
     .filter((user) => {
       if (user.status !== "active" || user.uid === requester.uid) return false;
-      if (user.role === "owner") return true;
+
+      const recipientRole = normalizeRole(user.role);
+      if (recipientRole === "owner") return true;
+
+      // A branch manager's request is routed only to supervisors assigned to
+      // the source branch, while every active owner can review it.
+      const assignedBranchIds = [
+        ...(Array.isArray(user.branchIds) ? user.branchIds : []),
+        ...(typeof user.branchId === "string" ? [user.branchId] : []),
+      ]
+        .filter((branchId) => typeof branchId === "string")
+        .map((branchId) => branchId.trim());
       return normalizeRole(requester.role) === "branch_manager"
-        && normalizeRole(user.role) === "supervisor"
-        && ((Array.isArray(user.branchIds) && user.branchIds.includes(fromBranch)) || user.branchId === fromBranch);
+        && recipientRole === "supervisor"
+        && assignedBranchIds.includes(fromBranch);
     })
     .map((user) => user.uid);
 }
@@ -221,11 +217,7 @@ async function getRequestNotificationRecipients(requester, fromBranch) {
 exports.getTransferBranches = onCall(
   { region: "us-central1", cors: true },
   async (request) => {
-    const uid = requireAuth(request);
-    const user = await requireActiveUser(uid);
-    if (!["owner", "supervisor", "branch_manager"].includes(user.role)) {
-      throw new HttpsError("permission-denied", "You cannot access transfer branches");
-    }
+    await requireRoles(request, ["owner", "supervisor", "branch_manager"]);
 
     const snapshot = await db().collection("branches").get();
     return snapshot.docs
@@ -247,11 +239,7 @@ exports.createTransferRequest = onCall(
     module: "Inventory",
     severity: "info",
   }, async (request) => {
-    const uid = requireAuth(request);
-    const user = await requireActiveUser(uid);
-    if (!["branch_manager", "supervisor"].includes(user.role)) {
-      throw new HttpsError("permission-denied", "Only branch managers and supervisors can request transfers");
-    }
+    const { uid, caller: user } = await requireRoles(request, ["branch_manager", "supervisor"]);
 
     const input = validateTransferInput(request.data);
     assertCanRequestFromBranch(user, input.fromBranch);
@@ -283,10 +271,13 @@ exports.createTransferRequest = onCall(
         kind: "transfer",
         type: "TRANSFER_REQUEST_CREATED",
         titleEn: "New stock transfer request",
-        titleAr: "طلب تحويل مخزون جديد",
-        messageEn: `${user.name || "A user"} requested ${input.qty} × ${productName} from ${context.fromBranch.name || input.fromBranch} to ${context.toBranch.name || input.toBranch} for ${input.transferDate}.`,
-        messageAr: `${user.name || "مستخدم"} طلب تحويل كمية ${input.qty} من ${productName} من ${context.fromBranch.name || input.fromBranch} إلى ${context.toBranch.name || input.toBranch} بتاريخ ${input.transferDate}.`,
+        titleAr: "طلب تحويل بضاعة جديد",
+        messageEn: `${context.fromBranch.name || input.fromBranch} submitted a request to transfer ${input.qty} × ${productName} to ${context.toBranch.name || input.toBranch}. Requested by ${user.name || "the branch manager"} for ${input.transferDate}.`,
+        messageAr: `فرع ${context.fromBranch.name || input.fromBranch} أرسل طلب تحويل ${input.qty} من ${productName} إلى فرع ${context.toBranch.name || input.toBranch}. مقدم الطلب: ${user.name || "مدير الفرع"}، بتاريخ ${input.transferDate}.`,
         relatedId: requestRef.id,
+        requestId: requestRef.id,
+        fromBranch: input.fromBranch,
+        toBranch: input.toBranch,
       });
     });
 
@@ -304,11 +295,7 @@ exports.createTransferRequest = onCall(
 );
 
 async function decideTransferRequest(request, decision) {
-  const uid = requireAuth(request);
-  const user = await requireActiveUser(uid);
-  if (!["owner", "supervisor"].includes(user.role)) {
-    throw new HttpsError("permission-denied", "You cannot review transfer requests");
-  }
+  const { uid, caller: user } = await requireRoles(request, ["owner", "supervisor"]);
 
   const requestId = request.data?.requestId;
   if (typeof requestId !== "string" || !requestId.trim()) {
@@ -402,15 +389,18 @@ async function decideTransferRequest(request, decision) {
     await createNotifications(transaction, [transferRequest.requestedBy], {
       kind: "transfer",
       type: notificationType,
-      titleEn: decision === "approved" ? "Transfer request approved" : "Transfer request rejected",
-      titleAr: decision === "approved" ? "تمت الموافقة على طلب التحويل" : "تم رفض طلب التحويل",
+      titleEn: decision === "approved" ? "Transfer approved and completed" : "Transfer request rejected",
+      titleAr: decision === "approved" ? "تمت الموافقة على طلب التحويل وتنفيذه" : "تم رفض طلب التحويل",
       messageEn: decision === "approved"
-        ? `Your request for ${transferRequest.qty} × ${productName} from ${fromBranchName} to ${toBranchName} was approved.`
+        ? `Your request for ${transferRequest.qty} × ${productName} from ${fromBranchName} to ${toBranchName} was approved and the stock transfer was completed successfully.`
         : `Your request for ${transferRequest.qty} × ${productName} from ${fromBranchName} to ${toBranchName} was rejected.`,
       messageAr: decision === "approved"
-        ? `تمت الموافقة على طلبك لتحويل كمية ${transferRequest.qty} من ${productName} من ${fromBranchName} إلى ${toBranchName}.`
+        ? `تمت الموافقة على طلبك لتحويل كمية ${transferRequest.qty} من ${productName} من ${fromBranchName} إلى ${toBranchName}، وتم تنفيذ تحويل البضاعة بنجاح.`
         : `تم رفض طلبك لتحويل كمية ${transferRequest.qty} من ${productName} من ${fromBranchName} إلى ${toBranchName}.`,
       relatedId: requestId,
+      requestId,
+      fromBranch: transferRequest.fromBranch,
+      toBranch: transferRequest.toBranch,
     });
 
     audit = {
@@ -465,11 +455,7 @@ exports.executeOwnerTransfer = onCall(
     module: "Inventory",
     severity: "success",
   }, async (request) => {
-    const uid = requireAuth(request);
-    const user = await requireActiveUser(uid);
-    if (user.role !== "owner") {
-      throw new HttpsError("permission-denied", "Only the owner can execute an immediate transfer");
-    }
+    const { caller: user } = await requireRoles(request, ["owner"]);
 
     const input = validateTransferInput(request.data);
     const transferRef = db().collection("transfers").doc();

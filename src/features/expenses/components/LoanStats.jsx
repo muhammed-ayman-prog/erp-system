@@ -7,6 +7,7 @@ import {
 import AppStatCard from "../../../components/ui/AppStatCard";
 import AppStatsGrid from "../../../components/ui/AppStatsGrid";
 import { useTranslate } from "../../../useTranslate";
+import { isActiveFinancialRecord } from "../utils/recordStatus.mjs";
 
 export default function LoanStats({
   employeeLoans,
@@ -14,20 +15,15 @@ export default function LoanStats({
 }) {
   const { t } = useTranslate();
 
-  const totalLoans = employeeLoans.reduce(
-    (sum, loan) => sum + (loan.amount || 0),
+  const activeLoans = employeeLoans.filter(isActiveFinancialRecord);
+  const totalLoans = activeLoans.reduce(
+    (sum, loan) => sum + (Number(loan.amount) || 0),
     0
   );
 
-  const totalTransactions =
-    employeeLoans.length;
+  const totalTransactions = activeLoans.length;
 
-  const totalEmployees =
-    new Set(
-      employeeLoans.map(
-        (loan) => loan.employeeName
-      )
-    ).size;
+  const totalEmployees = new Set(activeLoans.map((loan) => loan.employeeName).filter(Boolean)).size;
 
   return (
     <AppStatsGrid>

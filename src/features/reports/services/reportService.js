@@ -1,3 +1,4 @@
+import { isActiveFinancialRecord } from "../../expenses/utils/recordStatus.mjs";
 import {
   collection,
   getDocs,
@@ -14,6 +15,7 @@ const MONTHLY_FIELDS = {
   purchases: ["businessDate", "createdAt"],
   expenses: ["businessDate", "createdAt"],
   bonuses: ["businessDate", "createdAt"],
+  branchDailyTargets: ["businessDate", "createdAt"],
   loans: ["businessDate", "createdAt"],
   dailyClosings: ["businessDate", "createdAt"],
   adjustments: ["businessDate", "createdAt"],
@@ -118,7 +120,7 @@ export async function loadReportData(user, month) {
 
   const previous = previousMonth(month);
   const sourceNames = [
-    "sales", "returns", "stock", "purchases", "expenses", "bonuses", "loans",
+    "sales", "returns", "stock", "purchases", "expenses", "bonuses", "branchDailyTargets", "loans",
     "dailyClosings", "adjustments", "logs", "transfers", "transferRequests",
   ];
   const results = await Promise.all(sourceNames.map(async (name) => {
@@ -138,8 +140,20 @@ export async function loadReportData(user, month) {
     getDocs(query(collection(db, "monthlyEmployeeTargets"), where("month", "==", month))).then(docsToRows),
   ]);
 
+  const monthlySources = Object.fromEntries(results);
+  const bonusRows = (monthlySources.bonuses?.rows || []).filter(isActiveFinancialRecord);
+  const branchDailyBonusRows = (monthlySources.branchDailyTargets?.rows || []).filter(isActiveFinancialRecord);
+  monthlySources.expenses.rows = (monthlySources.expenses?.rows || []).filter(isActiveFinancialRecord);
+  monthlySources.loans.rows = (monthlySources.loans?.rows || []).filter(isActiveFinancialRecord);
+  const employeeBonusTotal = bonusRows.reduce((sum, row) => sum + (Number(row.amount) > 0 ? Number(row.amount) : 0), 0);
+  const branchDailyBonusTotal = branchDailyBonusRows.reduce((sum, row) => sum + (Number(row.amount) > 0 ? Number(row.amount) : 0), 0);
   return {
-    ...Object.fromEntries(results),
+    ...monthlySources,
+    bonusRows,
+    branchDailyBonusRows,
+    employeeBonusTotal,
+    branchDailyBonusTotal,
+    bonusTotal: employeeBonusTotal + branchDailyBonusTotal,
     inventory: inventoryResult.status === "fulfilled"
       ? { rows: inventoryResult.value, error: null }
       : { rows: [], error: inventoryResult.reason },

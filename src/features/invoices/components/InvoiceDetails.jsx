@@ -6,6 +6,8 @@ import InvoiceActivityTimeline from "./InvoiceActivityTimeline/InvoiceActivityTi
 import InvoiceActionsDropdown from "./InvoiceActionsDropdown";
 import InvoiceHeader from "./InvoiceHeader";
 import InvoiceSummary from "./InvoiceSummary";
+import { getInvoiceAvailableReturnLines } from "../utils/exchangePreview";
+import { getCurrentInvoiceChainValue } from "../utils/invoiceChainValue";
 
 export default function InvoiceDetails(props) {
   const {
@@ -26,6 +28,11 @@ export default function InvoiceDetails(props) {
 
     setRefundItems,
     setShowRefundPopup,
+    setShowExchangePopup,
+    canExchange,
+    exchangeHistory,
+    linkedInvoices,
+    previousReturns,
     setAction,
     setShowConfirm,
 
@@ -36,7 +43,6 @@ export default function InvoiceDetails(props) {
 
     netTotal,
 
-    previousReturns,
     groupedReturns,
 
     branchName,
@@ -44,6 +50,35 @@ export default function InvoiceDetails(props) {
 
     getKey,
   } = props;
+
+  const availableLines = getInvoiceAvailableReturnLines(
+    selectedInvoice,
+    previousReturns || [],
+    getKey
+  );
+  const hasAvailableItems = availableLines.some((line) => line.availableQuantity > 0);
+  const hasReturnActivity =
+    (previousReturns || []).length > 0 ||
+    (groupedReturns || []).length > 0 ||
+    (exchangeHistory || []).length > 0 ||
+    selectedInvoice?.hasRefund === true ||
+    selectedInvoice?.hasExchange === true ||
+    Number(selectedInvoice?.refundedQty || 0) > 0 ||
+    Number(selectedInvoice?.refundedMl || 0) > 0 ||
+    Number(selectedInvoice?.refundedAmount || 0) > 0 ||
+    Number(selectedInvoice?.exchangedQty || 0) > 0 ||
+    Number(selectedInvoice?.exchangedMl || 0) > 0 ||
+    Number(selectedInvoice?.exchangedAmount || 0) > 0;
+  const isExchangeReplacement = selectedInvoice?.saleType === "EXCHANGE_REPLACEMENT" || selectedInvoice?.isExchangeReplacement === true;
+  const canCancelInvoice = !hasReturnActivity && !isExchangeReplacement;
+  const canRefundInvoice = hasAvailableItems;
+  const canExchangeInvoice = Boolean(canExchange) && hasAvailableItems;
+  const hasExchangeContext =
+    isExchangeReplacement ||
+    (exchangeHistory || []).some((exchange) => String(exchange?.sourceInvoiceId || "") === String(selectedInvoice?.id || ""));
+  const currentInvoiceValue = hasExchangeContext
+    ? getCurrentInvoiceChainValue(selectedInvoice, exchangeHistory || [], linkedInvoices || {})
+    : netTotal;
 
   return (
     <>
@@ -111,6 +146,10 @@ export default function InvoiceDetails(props) {
               setShowRefundPopup={
                 setShowRefundPopup
               }
+              setShowExchangePopup={setShowExchangePopup}
+              canRefund={canRefundInvoice}
+              canExchange={canExchangeInvoice}
+              canCancel={canCancelInvoice}
               setAction={setAction}
               setShowConfirm={
                 setShowConfirm
@@ -140,16 +179,17 @@ export default function InvoiceDetails(props) {
               isFullyRefunded
             }
             netTotal={netTotal}
+            currentInvoiceValue={currentInvoiceValue}
+            hasExchangeContext={hasExchangeContext}
             getKey={getKey}
           />
 
           <InvoiceActivityTimeline
-            previousReturns={
-              previousReturns
-            }
             groupedReturns={
               groupedReturns
             }
+            exchangeHistory={exchangeHistory}
+            lang={lang}
             selectedInvoice={
               selectedInvoice
             }

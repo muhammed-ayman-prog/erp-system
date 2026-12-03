@@ -1,11 +1,76 @@
 
 import { getBusinessDateKey, getRecordBusinessDate, normalizeBusinessDateKey } from "../../../utils/businessDay";
+import {
+  EXCHANGE_PAYMENT_METHODS,
+  getExchangeSettlementAmounts,
+  isExchangeReplacementSale,
+} from "../../../utils/exchangeRecords.js";
+import { getReturnAmount } from "../../../utils/returnAmount.js";
+import { buildPaymentMethodsSummary } from "./paymentMethodSummary.js";
+
 
 const n = (value) => Number.isFinite(Number(value)) ? Number(value) : 0;
 const money = (value, lang) => `${new Intl.NumberFormat(lang === "ar" ? "ar-EG" : "en-US", { maximumFractionDigits: 2 }).format(n(value))} ${lang === "ar" ? "جنيه" : "EGP"}`;
 const fmtDate = (value) => value ? (normalizeBusinessDateKey(value) || getBusinessDateKey(value) || "—") : "—";
 const fmtRecordDate = (record, fields = ["createdAt"]) => getRecordBusinessDate(record, fields) || "—";
 const safeFilePart = (value) => String(value || "all-branches").replace(/[^a-zA-Z0-9_-]+/g, "-").slice(0, 60);
+
+function readExchangeMethodAmounts(record) {
+  if (record?.cashInByMethod || record?.cashOutByMethod) {
+    return {
+      cashInByMethod: record.cashInByMethod || { cash: 0, visa: 0, instapay: 0 },
+      cashOutByMethod: record.cashOutByMethod || { cash: 0, visa: 0, instapay: 0 },
+    };
+  }
+  if (record?.cashIn !== undefined || record?.cashOut !== undefined) {
+    const method = String(record.settlementMethod || record.method || "cash").trim().toLowerCase();
+    const cashInByMethod = { cash: 0, visa: 0, instapay: 0 };
+    const cashOutByMethod = { cash: 0, visa: 0, instapay: 0 };
+    if (EXCHANGE_PAYMENT_METHODS.includes(method)) {
+      cashInByMethod[method] = n(record.cashIn);
+      cashOutByMethod[method] = n(record.cashOut);
+    }
+    return { cashInByMethod, cashOutByMethod };
+  }
+  return getExchangeSettlementAmounts(record);
+}
+
+function buildMonthlyPaymentMethods(report, lang) {
+  const sales = Array.isArray(report.sales) ? report.sales : [];
+  const canonicalExchanges = Array.isArray(report.exchanges) ? report.exchanges : [];
+  const canonicalIds = new Set(canonicalExchanges.map((row) => String(row.exchangeId || row.id || "")).filter(Boolean));
+  const exchangeRecords = [
+    ...canonicalExchanges,
+    ...sales.filter((sale) => isExchangeReplacementSale(sale) && (!sale.exchangeId || !canonicalIds.has(String(sale.exchangeId)))),
+  ];
+  const summary = buildPaymentMethodsSummary(
+    sales,
+    Array.isArray(report.refunds) ? report.refunds : [],
+    exchangeRecords,
+    getReturnAmount
+  );
+  const names = lang === "ar"
+    ? { cash: "كاش", visa: "فيزا", instapay: "إنستاباي" }
+    : { cash: "Cash", visa: "Visa", instapay: "InstaPay" };
+  return {
+    ...summary,
+    rows: summary.rows.map((row) => ({ ...row, method: names[row.key] || row.key })),
+  };
+}
+
+function buildMonthlyExchangeRows(report) {
+  const canonical = Array.isArray(report.exchanges) ? report.exchanges : [];
+  const canonicalIds = new Set(canonical.map((row) => String(row.exchangeId || row.id || "")).filter(Boolean));
+  const seen = new Set(canonicalIds);
+  const legacyRows = (report.sales || []).filter((sale) => {
+    if (!isExchangeReplacementSale(sale)) return false;
+    const key = String(sale.exchangeId || sale.id || "");
+    if (!key || seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+  return [...canonical, ...legacyRows];
+}
 
 const ENUM_LABELS = {
   status: {
@@ -19,7 +84,7 @@ const ENUM_LABELS = {
   },
   paymentMethod: {
     cash: ["نقدي", "Cash"], visa: ["فيزا", "Visa"], instapay: ["إنستاباي", "InstaPay"],
-    mixed: ["دفع مقسّم", "Split payment"],
+    mixed: ["دفع مقسّم", "Split payment"], exchange: ["استبدال", "Exchange"],
   },
   unit: {
     ml: ["مل", "ml"], milliliter: ["مل", "milliliter"], milliliters: ["مل", "milliliters"],
@@ -64,15 +129,65 @@ function enumLabel(value, kind, lang) {
   return pair ? pair[lang === "ar" ? 0 : 1] : value;
 }
 
+function getCombinedBonusRows(report) {
+  const employeeRows = Array.isArray(report?.bonusRows) ? report.bonusRows : [];
+  const branchRows = Array.isArray(report?.branchDailyBonusRows)
+    ? report.branchDailyBonusRows
+    : Array.isArray(report?.branchDailyTargets)
+      ? report.branchDailyTargets
+      : Array.isArray(report?.branchDailyTargets?.rows)
+        ? report.branchDailyTargets.rows
+        : [];
+  return [
+    ...employeeRows.map((row) => ({ ...row, bonusType: row.bonusType || "employee" })),
+    ...branchRows.map((row) => ({ ...row, bonusType: "branch_daily", employeeId: null, employeeName: null })),
+  ];
+}
+
 function createWorkbookSheets(report, lang, branchName) {
   const ar = lang === "ar";
   const t = (a, e) => ar ? a : e;
+  const paymentSummary = buildMonthlyPaymentMethods(report, lang);
+  const paymentMethods = paymentSummary.rows.map((row) => ({
+    [t("طريقة الدفع", "Payment method")]: row.method,
+    [t("المبيعات العادية", "Ordinary sales")]: row.ordinarySales,
+    [t("فرق الاستبدال المحصّل", "Exchange difference collected")]: row.exchangeCollected,
+    [t("فرق الاستبدال المردود", "Exchange difference refunded")]: row.exchangeRefunded,
+    [t("المرتجعات العادية", "Ordinary refunds")]: row.ordinaryRefunds,
+    [t("إجمالي التحصيل", "Total collected")]: row.totalCollected,
+    [t("إجمالي المردود", "Total refunded")]: row.totalRefunded,
+    [t("الصافي", "Net")]: row.net,
+  }));
+  const exchangeRows = buildMonthlyExchangeRows(report).map((row) => {
+    const amounts = readExchangeMethodAmounts(row);
+    const settlement = row.settlement || row.exchangeSettlement || {};
+    const method = String(settlement.method || settlement.paymentMethod || row.settlementMethod || "cash").toLowerCase();
+    return {
+      [t("رقم الاستبدال", "Exchange ID")]: row.exchangeId || row.id || "",
+      [t("رقم الفاتورة الأصلية", "Source invoice")]: row.sourceInvoiceNumber || row.invoiceNumber || row.sourceInvoiceId || "",
+      [t("فاتورة البديل", "Replacement invoice")]: row.replacementInvoiceNumber || "",
+      [t("تاريخ العملية", "Operation date")]: fmtRecordDate(row, ["businessDate", "createdAt"]),
+      [t("قيمة المرتجع", "Returned-item credit")]: n(row.returnAmount ?? row.returnCredit),
+      [t("قيمة البديل", "Replacement value")]: n(row.replacementAmount ?? row.replacementValue ?? row.total),
+      [t("طريقة التسوية", "Settlement method")]: enumLabel(method, "paymentMethod", lang),
+      [t("فرق محصّل كاش", "Cash difference collected")]: n(amounts.cashInByMethod?.cash),
+      [t("فرق محصّل فيزا", "Visa difference collected")]: n(amounts.cashInByMethod?.visa),
+      [t("فرق محصّل إنستاباي", "InstaPay difference collected")]: n(amounts.cashInByMethod?.instapay),
+      [t("فرق مردود كاش", "Cash difference refunded")]: n(amounts.cashOutByMethod?.cash),
+      [t("فرق مردود فيزا", "Visa difference refunded")]: n(amounts.cashOutByMethod?.visa),
+      [t("فرق مردود إنستاباي", "InstaPay difference refunded")]: n(amounts.cashOutByMethod?.instapay),
+    };
+  });
   const summary = [
     [t("الشهر", "Month"), report.month],
     [t("النطاق", "Scope"), branchName],
     [t("إجمالي المبيعات", "Gross sales"), n(report.grossSales)],
     [t("المرتجعات", "Refunds"), n(report.refundTotal)],
     [t("صافي المبيعات", "Net sales"), n(report.netSales)],
+    [t("إجمالي التحصيل", "Total collected"), paymentSummary.totalCollected],
+    [t("إجمالي فروق الاستبدال المحصلة", "Exchange differences collected"), paymentSummary.rows.reduce((sum, row) => sum + row.exchangeCollected, 0)],
+    [t("إجمالي فروق الاستبدال المردودة", "Exchange differences refunded"), paymentSummary.rows.reduce((sum, row) => sum + row.exchangeRefunded, 0)],
+    [t("صافي التحصيل", "Net collected"), paymentSummary.net],
     [t("عدد الفواتير", "Completed invoices"), n(report.invoicesCount)],
     [t("متوسط الفاتورة", "Average invoice"), n(report.averageInvoice)],
     [t("القطع المباعة صافيًا", "Net pieces sold"), n(report.soldPieces)],
@@ -159,10 +274,11 @@ function createWorkbookSheets(report, lang, branchName) {
     [t("المبلغ", "Amount")]: n(row.amount),
     [t("ملاحظات", "Notes")]: row.note || "",
   }));
-  const bonuses = report.bonusRows.map((row) => ({
+  const bonuses = getCombinedBonusRows(report).map((row) => ({
+    [t("النوع", "Type")]: row.bonusType === "branch_daily" ? t("بونص الفرع اليومي", "Branch daily bonus") : t("حافز موظف", "Employee bonus"),
     [t("التاريخ", "Date")]: fmtRecordDate(row),
     [t("الفرع", "Branch")]: row.branchName || row.branchId || "",
-    [t("الموظف", "Employee")]: row.employeeName || "",
+    [t("الموظف", "Employee")]: row.employeeName || "—",
     [t("المبلغ", "Amount")]: n(row.amount),
     [t("ملاحظات", "Notes")]: row.note || "",
   }));
@@ -287,6 +403,8 @@ function createWorkbookSheets(report, lang, branchName) {
     { name: t("أداء السيلز", "Sales Team"), rows: salesByEmployee },
     { name: t("المنتجات", "Products"), rows: topProducts },
     { name: t("الفواتير", "Invoices"), rows: invoices },
+    { name: t("طرق الدفع", "Payment Methods"), rows: paymentMethods },
+    { name: t("الاستبدالات", "Exchanges"), rows: exchangeRows },
     { name: t("تفاصيل أصناف الفواتير", "Invoice Lines"), rows: invoiceLines },
     { name: t("المرتجعات", "Refunds"), rows: refunds },
     { name: t("المصروفات", "Expenses"), rows: expenses },
@@ -335,6 +453,8 @@ export async function exportMonthlyReportPDF(report, { lang = "ar", month, branc
   const autoTable = autoTableModule.default || autoTableModule.autoTable;
   const ar = lang === "ar";
   const t = (a, e) => ar ? a : e;
+  const paymentSummary = buildMonthlyPaymentMethods(report, lang);
+  const exchangeRows = buildMonthlyExchangeRows(report);
   const doc = new JsPDF({ orientation: "landscape", unit: "mm", format: "a4" });
   if (ar) {
     const { registerAmiriFont } = await import("../../../utils/registerAmiriFont");
@@ -359,6 +479,10 @@ export async function exportMonthlyReportPDF(report, { lang = "ar", month, branc
     [t("إجمالي المبيعات", "Gross sales"), money(report.grossSales, lang)],
     [t("المرتجعات", "Refunds"), money(report.refundTotal, lang)],
     [t("صافي المبيعات", "Net sales"), money(report.netSales, lang)],
+    [t("إجمالي التحصيل", "Total collected"), money(paymentSummary.totalCollected, lang)],
+    [t("فروق الاستبدال المحصلة", "Exchange differences collected"), money(paymentSummary.rows.reduce((sum, row) => sum + row.exchangeCollected, 0), lang)],
+    [t("فروق الاستبدال المردودة", "Exchange differences refunded"), money(paymentSummary.rows.reduce((sum, row) => sum + row.exchangeRefunded, 0), lang)],
+    [t("صافي التحصيل", "Net collected"), money(paymentSummary.net, lang)],
     [t("الفواتير", "Invoices"), String(report.invoicesCount)],
     [t("متوسط الفاتورة", "Average invoice"), money(report.averageInvoice, lang)],
     [t("المصروفات", "Expenses"), money(report.expenseTotal, lang)],
@@ -410,13 +534,20 @@ export async function exportMonthlyReportPDF(report, { lang = "ar", month, branc
     ...report.branchPerformance.map((row) => [t("فرع", "Branch"), row.name, money(row.actualAmount, lang), money(row.targetAmount, lang), row.amountAchievement == null ? "—" : `${row.amountAchievement.toFixed(1)}%`]),
     ...report.employeePerformance.map((row) => [t("سيلز", "Salesperson"), `${row.name} · ${row.branchName}`, money(row.actualAmount, lang), money(row.targetAmount, lang), row.amountAchievement == null ? "—" : `${row.amountAchievement.toFixed(1)}%`]),
   ]);
+  addTable(t("طرق الدفع وتسويات الاستبدال", "Payment methods and exchange settlements"), [t("طريقة الدفع", "Payment method"), t("مبيعات عادية", "Ordinary sales"), t("فرق محصل", "Exchange collected"), t("فرق مردود", "Exchange refunded"), t("مرتجعات عادية", "Ordinary refunds"), t("إجمالي التحصيل", "Total collected"), t("إجمالي المردود", "Total refunded"), t("الصافي", "Net")], paymentSummary.rows.map((row) => [row.method, money(row.ordinarySales, lang), money(row.exchangeCollected, lang), money(row.exchangeRefunded, lang), money(row.ordinaryRefunds, lang), money(row.totalCollected, lang), money(row.totalRefunded, lang), money(row.net, lang)]));
+  addTable(t("سجل الاستبدالات", "Exchange Register"), [t("الاستبدال", "Exchange"), t("الفاتورة الأصلية", "Source invoice"), t("فاتورة البديل", "Replacement invoice"), t("طريقة التسوية", "Settlement method"), t("فرق محصل كاش", "Cash collected"), t("فرق محصل فيزا", "Visa collected"), t("فرق محصل إنستاباي", "InstaPay collected"), t("فرق مردود كاش", "Cash refunded"), t("فرق مردود فيزا", "Visa refunded"), t("فرق مردود إنستاباي", "InstaPay refunded")], exchangeRows.map((row) => {
+    const amounts = readExchangeMethodAmounts(row);
+    const settlement = row.settlement || row.exchangeSettlement || {};
+    const method = String(settlement.method || settlement.paymentMethod || row.settlementMethod || "cash").toLowerCase();
+    return [row.exchangeId || row.id || "", row.sourceInvoiceNumber || row.invoiceNumber || row.sourceInvoiceId || "", row.replacementInvoiceNumber || "", enumLabel(method, "paymentMethod", lang), money(amounts.cashInByMethod?.cash, lang), money(amounts.cashInByMethod?.visa, lang), money(amounts.cashInByMethod?.instapay, lang), money(amounts.cashOutByMethod?.cash, lang), money(amounts.cashOutByMethod?.visa, lang), money(amounts.cashOutByMethod?.instapay, lang)];
+  }));
   addTable(t("سجل الفواتير", "Invoice Register"), [t("التاريخ", "Date"), t("رقم الفاتورة", "Invoice"), t("الفرع", "Branch"), t("السيلز", "Salesperson"), t("طريقة الدفع", "Payment"), t("الإجمالي", "Total"), t("الحالة", "Status")], report.sales.map((row) => [fmtRecordDate(row, ["saleDate", "createdAt"]), row.invoiceNumber || row.id || "", row.branchName || "", row.employeeName || "", enumLabel(row.paymentMethod || (Array.isArray(row.payments) ? "mixed" : ""), "paymentMethod", lang), money(row.total ?? row.finalTotal ?? row.netTotal, lang), enumLabel(row.status || "completed", "status", lang)]));
   addTable(t("تفاصيل أصناف الفواتير", "Invoice Line Details"), [t("التاريخ", "Date"), t("الفاتورة", "Invoice"), t("الفرع", "Branch"), t("السيلز", "Salesperson"), t("المنتج", "Product"), t("الكمية", "Qty"), t("الوحدة", "Unit"), t("القيمة", "Net line")], (report.saleLineRows || []).map((row) => [fmtDate(row.businessDate), row.invoiceNumber, row.branchName, row.employeeName, row.productName, row.quantity, enumLabel(row.unit, "unit", lang), money(row.netLineAmount, lang)]));
   addTable(t("سجل المرتجعات", "Refund Register"), [t("التاريخ", "Date"), t("الفاتورة", "Invoice"), t("المنتج", "Product"), t("الفرع", "Branch"), t("السيلز الأصلي", "Original seller"), t("الكمية", "Qty"), t("قيمة المرتجع", "Refund")], report.refunds.map((row) => [fmtRecordDate(row, ["refundDate", "createdAt"]), row.invoiceId || row.invoiceDocId || "", row.productName || "", row.branchName || "", row.employeeName || "", row.quantity, money(row.price, lang)]));
   addTable(t("تفاصيل المصروفات", "Expense Register"), [t("التاريخ", "Date"), t("الفرع", "Branch"), t("التصنيف", "Category"), t("المبلغ", "Amount"), t("ملاحظات", "Notes")], report.expenseRows.map((row) => [fmtRecordDate(row), row.branchName || "", row.category || "", money(row.amount, lang), row.note || ""]));
   addTable(t("السلف والحوافز", "Loans & Bonuses"), [t("النوع", "Type"), t("التاريخ", "Date"), t("الفرع", "Branch"), t("الموظف", "Employee"), t("المبلغ", "Amount")], [
     ...report.loanRows.map((row) => [t("سلفة", "Loan"), fmtRecordDate(row), row.branchName || "", row.employeeName || "", money(row.amount, lang)]),
-    ...report.bonusRows.map((row) => [t("حافز", "Bonus"), fmtRecordDate(row), row.branchName || "", row.employeeName || "", money(row.amount, lang)]),
+    ...getCombinedBonusRows(report).map((row) => [row.bonusType === "branch_daily" ? t("بونص الفرع اليومي", "Branch daily bonus") : t("حافز موظف", "Employee bonus"), fmtRecordDate(row), row.branchName || "", row.employeeName || "—", money(row.amount, lang)]),
   ]);
   addTable(t("المصروفات حسب التصنيف", "Expenses by Category"), [t("التصنيف", "Category"), t("القيمة", "Amount")], report.expenseCategories.map((row) => [row.name, money(row.amount, lang)]));
   addTable(t("التقفيلات اليومية", "Daily Closings"), [t("التاريخ", "Date"), t("الفرع", "Branch"), t("الفواتير", "Invoices"), t("المبيعات", "Sales"), t("كاش فعلي", "Actual cash"), t("فرق الكاش", "Cash variance"), t("فرق الفيزا", "Visa variance"), t("فرق إنستاباي", "Instapay variance")], report.closingRows.map((row) => [fmtRecordDate(row), row.branchName || "", row.invoices, money(row.totalSales, lang), money(row.actualCash, lang), money(row.difference, lang), money(row.visaDifference, lang), money(row.instapayDifference, lang)]));

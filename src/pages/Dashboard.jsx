@@ -24,6 +24,7 @@ import {
   Receipt,
   RefreshCw,
   RotateCcw,
+  Repeat2,
   Target,
   TrendingUp,
   Trash2,
@@ -43,6 +44,10 @@ import { normalizeBusinessDateKey, businessDateKeyToUtcDate } from "../utils/bus
 import AppButton from "../components/ui/AppButton";
 import AppBadge from "../components/ui/AppBadge";
 import AppCard from "../components/ui/AppCard";
+import { getReturnAmount } from "../utils/returnAmount.js";
+import { summarizeBonusRecords } from "../features/expenses/utils/bonusAnalytics.mjs";
+import { isActiveFinancialRecord } from "../features/expenses/utils/recordStatus.mjs";
+import { isArchivedProduct } from "../utils/pricingVisibility";
 import DashboardSkeleton from "../components/dashboard/skeleton/DashboardSkeleton";
 import DeferredChart from "../components/ui/DeferredChart";
 import "./Dashboard.css";
@@ -144,7 +149,7 @@ function buildCriticalStock(inventory, products, branches) {
 
   (inventory || []).forEach((record) => {
     const product = productMap.get(record.productId) || {};
-    if (product.isArchived === true || product.archived === true) return;
+    if (isArchivedProduct(product)) return;
 
     const type = String(product.type || product.productType || "unknown").toLowerCase();
     const subCategory = String(product.subCategory || "").toLowerCase();
@@ -210,23 +215,19 @@ function buildActivity(model, t) {
 
   (model.records.sales || []).forEach((sale) => push(sale, "sale", t("dashboard.executive.activitySale"), sale.total ?? sale.finalTotal ?? sale.netTotal));
   (model.records.returns || []).forEach((refund) => push(refund, "return", t("dashboard.executive.activityReturn"), getRefundPaymentAmount(refund), -1));
-  (model.records.expenses || []).forEach((expense) => push(expense, "expense", t("dashboard.executive.activityExpense"), expense.amount, -1));
+  (model.records.expenses || []).filter(isActiveFinancialRecord).forEach((expense) => push(expense, "expense", t("dashboard.executive.activityExpense"), expense.amount, -1));
   (model.records.purchases || []).forEach((purchase) => push(purchase, "purchase", t("dashboard.executive.activityPurchase"), 0));
-  (model.records.loans || []).forEach((loan) => push(loan, "loan", t("dashboard.executive.activityLoan"), loan.amount, -1));
-  (model.records.bonuses || []).forEach((bonus) => push(bonus, "bonus", t("dashboard.executive.activityBonus"), bonus.amount, -1));
+  (model.records.loans || []).filter(isActiveFinancialRecord).forEach((loan) => push(loan, "loan", t("dashboard.executive.activityLoan"), loan.amount, -1));
+  const employeeBonusRows = (model.records.employeeBonuses || (model.records.bonuses || []).filter((bonus) => bonus.bonusType !== "branch_daily")).filter(isActiveFinancialRecord);
+  const branchDailyBonusRows = (model.records.branchDailyBonuses || []).filter(isActiveFinancialRecord);
+  employeeBonusRows.forEach((bonus) => push(bonus, "bonus", t("dashboard.executive.activityBonus"), bonus.amount, -1));
+  branchDailyBonusRows.forEach((bonus) => push(bonus, "bonus", t("dashboard.executive.activityBranchDailyBonus"), bonus.amount, -1));
 
   return rows.sort((a, b) => b.millis - a.millis).slice(0, 8);
 }
 
 function getRefundPaymentAmount(refund) {
-  // Match reportAnalytics and the established invoice financial totals.
-  if (refund?.price !== undefined && refund?.price !== null && refund?.price !== "") {
-    const price = Math.max(0, Number(refund.price) || 0);
-    const isOil = String(refund.container || refund.containerType || "").toLowerCase() === "oil";
-    const quantity = Math.max(0, Number(refund.quantity) || 0);
-    return price * (isOil ? 1 : quantity);
-  }
-  return Math.max(0, Number(refund?.refundedAmount ?? 0) || 0);
+  return getReturnAmount(refund);
 }
 
 function getDailyClosingStatus(closing) {
@@ -240,13 +241,18 @@ function getDailyClosingStatus(closing) {
   return "unknown";
 }
 
-function buildPaymentSummary(sales, returns) {
+function buildPaymentSummary(sales, returns, exchanges = []) {
   const methods = [
     { key: "cash", labelKey: "paymentCash", color: "var(--aps-success)" },
     { key: "visa", labelKey: "paymentVisa", color: "var(--aps-primary)" },
     { key: "instapay", labelKey: "paymentInstapay", color: "var(--aps-info)" },
   ];
-  const amounts = Object.fromEntries(methods.map(({ key }) => [key, { sales: 0, refunds: 0 }]));
+  const amounts = Object.fromEntries(methods.map(({ key }) => [key, {
+    sales: 0,
+    refunds: 0,
+    exchangeCollected: 0,
+    exchangeRefunded: 0,
+  }]));
 
   (sales || []).forEach((sale) => {
     const total = Number(sale.total ?? sale.finalTotal ?? sale.netTotal ?? 0) || 0;
@@ -260,8 +266,18 @@ function buildPaymentSummary(sales, returns) {
   });
 
   (returns || []).forEach((refund) => {
+    if (refund.isExchange === true || String(refund.type || "").toLowerCase() === "exchange") return;
     const method = String(refund.refundPaymentMethod || "cash").toLowerCase();
     if (amounts[method]) amounts[method].refunds += getRefundPaymentAmount(refund);
+  });
+
+  (exchanges || []).forEach((exchange) => {
+    methods.forEach(({ key }) => {
+      amounts[key].exchangeCollected += Math.max(0, Number(exchange.cashInByMethod?.[key]) || 0);
+      amounts[key].exchangeRefunded += Math.max(0, Number(exchange.cashOutByMethod?.[key]) || 0);
+      amounts[key].sales += Math.max(0, Number(exchange.cashInByMethod?.[key]) || 0);
+      amounts[key].refunds += Math.max(0, Number(exchange.cashOutByMethod?.[key]) || 0);
+    });
   });
 
   const rows = methods.map((method) => ({
@@ -378,9 +394,12 @@ function buildWasteInsights(wasteRows, products, branches) {
 
 function buildFinancialInsights(records, branches) {
   const branchNames = new Map((branches || []).map((branch) => [branch.id, branch.name]));
-  const expenses = records.expenses || [];
-  const loans = records.loans || [];
-  const bonuses = records.bonuses || [];
+  const expenses = (records.expenses || []).filter(isActiveFinancialRecord);
+  const loans = (records.loans || []).filter(isActiveFinancialRecord);
+  const bonuses = (records.employeeBonuses || (records.bonuses || []).filter((row) => row.bonusType !== "branch_daily")).filter(isActiveFinancialRecord);
+  const branchDailyBonuses = (records.branchDailyBonuses || []).filter(isActiveFinancialRecord);
+  const bonusSummary = summarizeBonusRecords(bonuses, branchDailyBonuses);
+  const allBonusRows = [...bonuses, ...branchDailyBonuses];
   const categoryTotals = new Map();
   const branchExpenseTotals = new Map();
 
@@ -452,11 +471,9 @@ function buildFinancialInsights(records, branches) {
       branches: groupBranchAmounts(loans),
     },
     bonuses: {
-      amount: bonuses.reduce((sum, row) => sum + (Number(row.amount) || 0), 0),
-      count: bonuses.length,
-      employees: new Set(bonuses.map((row) => row.employeeId || row.employeeName).filter(Boolean)).size,
+      ...bonusSummary,
       topEmployees: groupEmployeeAmounts(bonuses),
-      branches: groupBranchAmounts(bonuses),
+      branches: groupBranchAmounts(allBonusRows),
     },
   };
 }
@@ -543,14 +560,17 @@ function Dashboard() {
   const sourceFailed = (name) => dashboard.errors.some((item) => item.source === name);
   const salesReliable = !sourceFailed("sales");
   const returnsReliable = !sourceFailed("returns");
-  const netSalesReliable = salesReliable && returnsReliable;
+  const exchangesReliable = !sourceFailed("exchanges");
+  const totalSalesReliable = salesReliable && exchangesReliable;
+  const paymentReliable = salesReliable && returnsReliable && exchangesReliable;
+  const netSalesReliable = paymentReliable;
 
   const model = useMemo(
     () => buildReportsModel(dashboard.data, range),
     [dashboard.data, range]
   );
   const previousExpenseAmount = useMemo(
-    () => (dashboard.data.expenses || [])
+    () => (dashboard.data.expenses || []).filter(isActiveFinancialRecord)
       .filter((expense) => dateInRange(expense, model.previousRange, ["businessDate", "createdAt"]))
       .reduce((sum, expense) => sum + (Number(expense.amount) || 0), 0),
     [dashboard.data.expenses, model.previousRange]
@@ -588,7 +608,7 @@ function Dashboard() {
       oilTopRows: (model.oilTopRows || []).filter((row) => row.quantity > 0).slice(0, 5),
       inventoryHealth: buildCriticalStock(dashboard.data.inventory, dashboard.data.products, dashboard.data.branches),
       activity: buildActivity(activityModel, t),
-      paymentSummary: buildPaymentSummary(model.records.sales, model.records.returns),
+      paymentSummary: buildPaymentSummary(model.records.sales, model.records.returns, model.records.exchanges),
       discountSummary,
       financialInsights: buildFinancialInsights(model.records, dashboard.data.branches),
       wasteInsights: buildWasteInsights(model.records.waste, dashboard.data.products, dashboard.data.branches),
@@ -623,7 +643,7 @@ function Dashboard() {
   const wasteReliable = canSeeWaste && !sourceFailed("stock") && !sourceFailed("products");
   const expensesReliable = canSeeExpenses && !sourceFailed("expenses");
   const loansReliable = canSeeExpenses && !sourceFailed("loans");
-  const bonusesReliable = canSeeExpenses && !sourceFailed("bonuses");
+  const bonusesReliable = canSeeExpenses && !sourceFailed("bonuses") && !sourceFailed("branchDailyTargets");
   const closingsReliable = !sourceFailed("dailyClosings");
   const canSeeDailyClosings = canSeeBranchOverview;
   const targetBranches = currentModel.branches.filter((row) => Number(row.targetAmount) > 0);
@@ -639,14 +659,15 @@ function Dashboard() {
   const employeeHasTargets = employeeTargetsReliable && currentModel.employees.some((row) => Number(row.targetAmount) > 0);
   const personalPerformance = currentModel.employees.reduce((total, row) => ({
     netSales: total.netSales + (Number(row.netSales) || 0),
+    grossSales: total.grossSales + (Number(row.grossSales) || 0),
     target: total.target + (Number(row.targetAmount) || 0),
     invoices: total.invoices + (Number(row.invoiceCount) || 0),
-  }), { netSales: 0, target: 0, invoices: 0 });
+  }), { netSales: 0, grossSales: 0, target: 0, invoices: 0 });
   const personalTargetProgress = personalPerformance.target > 0
     ? (personalPerformance.netSales / personalPerformance.target) * 100
     : null;
   const personalAverageInvoice = personalPerformance.invoices > 0
-    ? personalPerformance.netSales / personalPerformance.invoices
+    ? personalPerformance.grossSales / personalPerformance.invoices
     : 0;
   const employeeSort = [...currentModel.employees].sort((a, b) => (
     employeeHasTargets
@@ -662,6 +683,7 @@ function Dashboard() {
   const branchName = dashboard.data.branches.find((branch) => branch.id === dashboard.effectiveBranch)?.name;
   const paymentTotal = currentModel.paymentSummary.totalSales;
   const paymentRows = currentModel.paymentSummary.rows;
+  const hasPaymentActivity = paymentRows.some((row) => row.sales > 0 || row.refunds > 0);
   const paymentSlices = paymentRows.reduce((state, row) => {
     const percent = paymentTotal > 0 ? (row.sales / paymentTotal) * 100 : 0;
     state.push({ ...row, start: state.length ? state[state.length - 1].end : 0, end: (state.length ? state[state.length - 1].end : 0) + percent });
@@ -822,7 +844,8 @@ function Dashboard() {
 
       <section className="aps-exec-metrics-grid" aria-label={t("dashboard.executive.periodSummary")}>
         <MetricCard icon={Wallet} tone="primary" label={t("dashboard.executive.netSales")} value={netSalesReliable ? formatMoney(currentModel.summary.netSales, locale, currency) : "—"} note={t("dashboard.executive.netSalesNote")} trend={netSalesReliable ? { value: previousGrowth || 0, label: growthTrend } : null} />
-        <MetricCard icon={TrendingUp} tone="success" label={t("dashboard.executive.salesAfterDiscounts")} value={salesReliable ? formatMoney(currentModel.summary.grossSales, locale, currency) : "—"} note={t("dashboard.executive.completedInvoices")} />
+        <MetricCard icon={TrendingUp} tone="success" label={t("dashboard.executive.totalSales")} value={totalSalesReliable ? formatMoney(currentModel.summary.totalSales, locale, currency) : "—"} note={t("dashboard.executive.totalSalesNote")} />
+        <MetricCard icon={Repeat2} tone="info" label={t("dashboard.executive.exchangeDifference")} value={totalSalesReliable ? formatMoney(currentModel.summary.exchangeNetSales, locale, currency) : "—"} note={t("dashboard.executive.exchangeDifferenceNote").replace("{count}", formatNumber(currentModel.summary.exchangeCount, locale))} />
         <MetricCard icon={RotateCcw} tone="warning" label={t("dashboard.executive.returns")} value={returnsReliable ? formatMoney(currentModel.summary.returns, locale, currency) : "—"} note={t("dashboard.executive.refundsByDate")} />
         <MetricCard icon={FileBarChart2} tone="info" label={t("dashboard.executive.invoices")} value={salesReliable ? formatNumber(currentModel.summary.invoices, locale) : "—"} note={t("dashboard.executive.previousPeriod")} trend={salesReliable ? { value: invoiceGrowth || 0, label: invoiceTrend } : null} />
         <MetricCard icon={BarChart3} tone="primary" label={t("dashboard.executive.averageInvoice")} value={netSalesReliable ? formatMoney(currentModel.summary.averageInvoice, locale, currency) : "—"} note={t("dashboard.executive.averageInvoiceNote")} />
@@ -945,11 +968,12 @@ function Dashboard() {
                 {bonusesReliable ? (
                   <>
                     <div className="aps-exec-operation-total"><strong>{formatMoney(currentModel.financialInsights.bonuses.amount, locale, currency)}</strong><span>{formatNumber(currentModel.financialInsights.bonuses.count, locale)} {t("dashboard.executive.bonusTransactions")} · {formatNumber(currentModel.financialInsights.bonuses.employees, locale)} {t("dashboard.executive.employeesShort")}</span></div>
+                    <p className="aps-exec-discount-note">{t("dashboard.executive.employeeBonusAmount")}: {formatMoney(currentModel.financialInsights.bonuses.employeeAmount, locale, currency)} · {t("dashboard.executive.branchDailyBonusAmount")}: {formatMoney(currentModel.financialInsights.bonuses.branchDailyAmount, locale, currency)}</p>
                     <div className="aps-exec-operation-list-block">
                       <strong>{t("dashboard.executive.topBonusEmployees")}</strong>
                       {currentModel.financialInsights.bonuses.topEmployees.length ? currentModel.financialInsights.bonuses.topEmployees.map((row) => (
                         <div className="aps-exec-operation-row" key={row.id}><span>{row.name}<small>{formatNumber(row.count, locale)} {t("dashboard.executive.transactionsShort")}</small></span><b>{formatMoney(row.amount, locale, currency)}</b></div>
-                      )) : <p className="aps-exec-operation-empty">{t("dashboard.executive.noBonuses")}</p>}
+                      )) : <p className="aps-exec-operation-empty">{t("dashboard.executive.noEmployeeBonuses")}</p>}
                     </div>
                     <div className="aps-exec-operation-list-block aps-exec-operation-sublist">
                       <strong>{t("dashboard.executive.bonusesByBranch")}</strong>
@@ -984,9 +1008,9 @@ function Dashboard() {
 
         <AppCard className="aps-exec-panel aps-exec-payments-panel" padding="lg">
           <SectionHeading icon={Wallet} title={t("dashboard.executive.paymentMix")} description={t("dashboard.executive.paymentMixDescription")} />
-          {salesReliable && paymentTotal > 0 ? (
+          {paymentReliable && hasPaymentActivity ? (
             <>
-              <div className="aps-exec-payment-overview">
+              {paymentTotal > 0 && <div className="aps-exec-payment-overview">
                 <div className="aps-exec-payment-donut" style={{ background: `conic-gradient(${paymentSlices.map((row) => `${row.color} ${row.start}% ${row.end}%`).join(", ")})` }}>
                   <div><strong>{formatMoney(paymentTotal, locale, currency)}</strong><small>{t("dashboard.executive.totalCollected")}</small></div>
                 </div>
@@ -998,14 +1022,14 @@ function Dashboard() {
                     </div>
                   ))}
                 </div>
-              </div>
+              </div>}
               <div className="aps-exec-payment-details">
                 {paymentRows.map((row) => (
-                  <div key={row.key}><span>{t(`dashboard.executive.${row.labelKey}`)}</span><b>{formatMoney(row.sales, locale, currency)}</b><small>{t("dashboard.executive.refundsByMethod")}: {formatMoney(row.refunds, locale, currency)}</small></div>
+                  <div key={row.key}><span>{t(`dashboard.executive.${row.labelKey}`)}</span><b>{formatMoney(row.sales, locale, currency)}</b><small>{t("dashboard.executive.refundsByMethod")}: {formatMoney(row.refunds, locale, currency)}</small>{row.exchangeCollected > 0 && <small>{t("dashboard.executive.exchangeCollectedByMethod")}: {formatMoney(row.exchangeCollected, locale, currency)}</small>}{row.exchangeRefunded > 0 && <small>{t("dashboard.executive.exchangeRefundedByMethod")}: {formatMoney(row.exchangeRefunded, locale, currency)}</small>}</div>
                 ))}
               </div>
             </>
-          ) : <EmptyState>{salesReliable ? t("dashboard.executive.noPaymentData") : t("dashboard.executive.incompleteSalesData")}</EmptyState>}
+          ) : <EmptyState>{paymentReliable ? t("dashboard.executive.noPaymentData") : t("dashboard.executive.incompletePaymentsData")}</EmptyState>}
         </AppCard>
 
         <AppCard className="aps-exec-panel aps-exec-discounts-panel" padding="lg">

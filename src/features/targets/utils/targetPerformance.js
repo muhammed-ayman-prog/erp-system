@@ -1,5 +1,7 @@
-import { isInvoiceCancellationRecord } from "../../../utils/invoiceCancellation";
-import { getBusinessDateKey, normalizeBusinessDateKey } from "../../../utils/businessDay";
+import { getReturnAmount } from "../../../utils/returnAmount.js";
+
+import { isInvoiceCancellationRecord } from "../../../utils/invoiceCancellation.js";
+import { getBusinessDateKey, normalizeBusinessDateKey } from "../../../utils/businessDay.js";
 
 export function getCairoMonth(value) {
   const dateKey = normalizeBusinessDateKey(value) || getBusinessDateKey(value);
@@ -84,13 +86,16 @@ export function calculateTargetPerformance({
     }
   });
 
-  // Refunds reduce performance in the month the refund was issued.
+  // Refunds and exchange credits reduce performance in the month they were
+  // issued. Exchange credits are merchandise value, not a cash refund, but
+  // they still reverse the original merchandise revenue for target purposes.
   returns.forEach((refund) => {
     if (isInvoiceCancellationRecord(refund)) return;
-    if (!refund?.branchId || (refund.type && refund.type !== "refund")) return;
+    const returnType = String(refund?.type || "refund").toLowerCase();
+    if (!refund?.branchId || (!(["refund", "exchange"].includes(returnType)) && refund?.isExchange !== true)) return;
     if (getCairoMonth(refund.businessDate || refund.refundDate || refund.createdAt) !== month) return;
 
-    const amount = Math.max(0, Number(refund.price || 0));
+    const amount = getReturnAmount(refund);
     const units = getRefundPieceCount(refund);
     const originalSale = salesById.get(refund.invoiceDocId);
     const branch = ensureBranch(branchActuals, refund.branchId, refund.branchName || originalSale?.branchName);

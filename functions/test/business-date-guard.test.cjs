@@ -25,9 +25,17 @@ test("legacy backdated invoices use saleDate before createdAt", () => {
   }), "2026-1-5");
 });
 
-test("transaction guard rejects closed dates and permits explicitly reopened dates", async () => {
+function createGuardHarness({ closingStatuses = {}, lockStatuses = {} } = {}) {
+  const writes = [];
+  const checkedDates = [];
   const firestore = {
     collection(name) {
+      if (name === "businessDayLocks") {
+        return { doc(id) { return { kind: "lock", id }; } };
+      }
+      if (name === "businessDayLockShards") {
+        return { doc(id) { return { kind: "shard", id }; } };
+      }
       assert.equal(name, "dailyClosings");
       const filters = [];
       const query = {
@@ -40,29 +48,44 @@ test("transaction guard rejects closed dates and permits explicitly reopened dat
       return query;
     },
   };
-
-  const openTransaction = {
-    async get(query) {
-      assert.deepEqual(query.filters, [
-        ["branchId", "==", "branch-1"],
-        ["businessDate", "==", "2026-1-5"],
-      ]);
-      return { docs: [{ data: () => ({ status: "reopened" }) }] };
+  const transaction = {
+    async get(target) {
+      if (target.kind === "lock") {
+        const data = lockStatuses[target.id] || {};
+        return { exists: Boolean(Object.keys(data).length), data: () => data };
+      }
+      const businessDate = target.filters.find(([field]) => field === "businessDate")?.[2];
+      checkedDates.push(businessDate);
+      return { docs: (closingStatuses[businessDate] || []).map((status) => ({ data: () => ({ status }) })) };
     },
+    set(ref, data, options) { writes.push({ ref, data, options }); },
   };
-  await assertBusinessDatesOpenInTransaction(openTransaction, firestore, "branch-1", ["2026-01-05"]);
+  return { firestore, transaction, writes, checkedDates };
+}
 
-  const closedTransaction = {
-    async get() {
-      return { docs: [{ data: () => ({ status: "closed" }) }] };
-    },
-  };
+test("transaction guard rejects closed dates and increments a distributed mutation shard", async () => {
+  const open = createGuardHarness();
+  await assertBusinessDatesOpenInTransaction(open.transaction, open.firestore, "branch-1", ["2026-01-05"]);
+  assert.deepEqual(open.checkedDates, ["2026-1-5"]);
+  assert.equal(open.writes.length, 1);
+  assert.equal(open.writes[0].ref.kind, "shard");
+  assert.match(open.writes[0].ref.id, /^branch-1__2026-1-5__\d+$/);
+  assert.equal(open.writes[0].data.mutationCount?.operand, 1);
+
+  const lockId = "branch-1__2026-1-5";
+  const locked = createGuardHarness({ lockStatuses: { [lockId]: { status: "closed", mutationVersion: 4 } } });
   await assert.rejects(
-    () => assertBusinessDatesOpenInTransaction(closedTransaction, firestore, "branch-1", ["2026-01-05"]),
+    () => assertBusinessDatesOpenInTransaction(locked.transaction, locked.firestore, "branch-1", ["2026-01-05"]),
+    (error) => error instanceof HttpsError && error.code === "failed-precondition"
+  );
+  assert.equal(locked.writes.length, 0);
+
+  const legacyClosed = createGuardHarness({ closingStatuses: { "2026-1-5": ["closed"] } });
+  await assert.rejects(
+    () => assertBusinessDatesOpenInTransaction(legacyClosed.transaction, legacyClosed.firestore, "branch-1", ["2026-01-05"]),
     (error) => error instanceof HttpsError && error.code === "failed-precondition"
   );
 });
-
 
 test("partial refunds validate only the refund business day, not the original sale day", () => {
   const invoice = { businessDate: "2026-11-25", createdAt: new Date("2026-11-25T12:00:00.000Z") };
@@ -74,6 +97,17 @@ test("partial refunds validate only the refund business day, not the original sa
 
   // The original invoice day may be closed; a refund is a new transaction
   // and must be guarded against the date on which the refund is performed.
+  assert.deepEqual(dates, ["2026-11-26"]);
+});
+
+test("exchange validates the exchange operation day, just like a refund", () => {
+  const invoice = { businessDate: "2026-11-25", createdAt: new Date("2026-11-25T12:00:00.000Z") };
+  const dates = getBusinessDatesForMutation({
+    mutationType: "exchange",
+    sourceRecord: invoice,
+    operationBusinessDate: "2026-11-26",
+  });
+
   assert.deepEqual(dates, ["2026-11-26"]);
 });
 
@@ -89,33 +123,7 @@ test("invoice cancellation continues to validate both the original sale day and 
 });
 
 test("partial refund succeeds when the original day is closed and the refund day is open", async () => {
-  const firestore = {
-    collection(name) {
-      assert.equal(name, "dailyClosings");
-      const filters = [];
-      const query = {
-        where(field, operator, value) {
-          filters.push([field, operator, value]);
-          return query;
-        },
-        filters,
-      };
-      return query;
-    },
-  };
-
-  const checkedDates = [];
-  const transaction = {
-    async get(query) {
-      const businessDate = query.filters.find(([field]) => field === "businessDate")?.[2];
-      checkedDates.push(businessDate);
-      if (businessDate === "2026-11-25") {
-        return { docs: [{ data: () => ({ status: "closed" }) }] };
-      }
-      return { docs: [{ data: () => ({ status: "reopened" }) }] };
-    },
-  };
-
+  const harness = createGuardHarness({ closingStatuses: { "2026-11-25": ["closed"] } });
   const invoice = { businessDate: "2026-11-25" };
   const dates = getBusinessDatesForMutation({
     mutationType: "partialRefund",
@@ -123,6 +131,8 @@ test("partial refund succeeds when the original day is closed and the refund day
     operationBusinessDate: "2026-11-26",
   });
 
-  await assertBusinessDatesOpenInTransaction(transaction, firestore, "branch-1", dates);
-  assert.deepEqual(checkedDates, ["2026-11-26"]);
+  await assertBusinessDatesOpenInTransaction(harness.transaction, harness.firestore, "branch-1", dates);
+  assert.deepEqual(harness.checkedDates, ["2026-11-26"]);
+  assert.equal(harness.writes.length, 1);
+  assert.equal(harness.writes[0].data.businessDate, "2026-11-26");
 });

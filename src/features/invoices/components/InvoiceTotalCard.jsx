@@ -4,6 +4,8 @@ import { theme } from "../../../theme";
 export default function InvoiceTotalCard({
   selectedInvoice,
   netTotal,
+  currentInvoiceValue,
+  hasExchangeContext = false,
   lang = "ar",
 }) {
   // إجمالي الفاتورة بعد الخصم
@@ -63,8 +65,10 @@ export default function InvoiceTotalCard({
       color: "var(--aps-danger)",
     },
     {
-      label: isArabic ? "صافي الفاتورة" : "Net Total",
-      value: netTotal,
+      label: hasExchangeContext
+        ? (isArabic ? "إجمالي الفاتورة الحالي بعد الاستبدال" : "Current invoice value after exchanges")
+        : (isArabic ? "صافي الفاتورة" : "Net Total"),
+      value: hasExchangeContext ? currentInvoiceValue : netTotal,
       color: theme.colors.success,
       highlight: true,
     },

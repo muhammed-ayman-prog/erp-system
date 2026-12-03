@@ -4,6 +4,8 @@ import AppFilterBar from "../../../components/ui/AppFilterBar";
 import AppFormField from "../../../components/ui/AppFormField";
 import AppInput from "../../../components/ui/AppInput";
 import AppSelect from "../../../components/ui/AppSelect";
+import AppButton from "../../../components/ui/AppButton";
+import { getInvoiceDatePresetRanges } from "../utils/invoiceDatePresets.js";
 
 export default function InvoiceFilters(props) {
   const {
@@ -33,10 +35,63 @@ export default function InvoiceFilters(props) {
     branches,
 
     t,
+    tt,
+    lang,
   } = props;
+
+  const datePresets = getInvoiceDatePresetRanges();
+  const presetLabels = {
+    today: tt("اليوم", "Today"),
+    yesterday: tt("أمس", "Yesterday"),
+    last7Days: tt("آخر 7 أيام", "Last 7 days"),
+    last30Days: tt("آخر 30 يوم", "Last 30 days"),
+    thisMonth: tt("هذا الشهر", "This month"),
+    lastMonth: tt("الشهر الماضي", "Last month"),
+  };
 
   return (
     <AppFilterBar>
+      <div
+        dir={lang === "ar" ? "rtl" : "ltr"}
+        style={{
+          gridColumn: "1 / -1",
+          display: "flex",
+          flexWrap: "wrap",
+          alignItems: "center",
+          justifyContent: "flex-start",
+          gap: 8,
+          width: "100%",
+        }}
+        aria-label={tt("اختصارات الفترة", "Date range shortcuts")}
+      >
+        {datePresets.map((preset) => {
+          const isActive =
+            fromDate === preset.fromDate && toDate === preset.toDate;
+
+          return (
+            <AppButton
+              key={preset.key}
+              type="button"
+              size="sm"
+              variant={isActive ? "outlinePrimary" : "secondary"}
+              aria-pressed={isActive}
+              onClick={() => {
+                setFromDate(preset.fromDate);
+                setToDate(preset.toDate);
+              }}
+              style={{
+                minHeight: 36,
+                padding: "8px 14px",
+                borderRadius: 11,
+                fontSize: 12,
+                boxShadow: isActive ? "0 2px 8px color-mix(in srgb, var(--aps-primary) 10%, transparent)" : "none",
+              }}
+            >
+              {presetLabels[preset.key]}
+            </AppButton>
+          );
+        })}
+      </div>
       <AppFormField
         label={t("common.search")}
         style={{
@@ -125,11 +180,15 @@ export default function InvoiceFilters(props) {
           </option>
 
           <option value="partial">
-            {t("invoices.partialRefunded")}
+            {t("invoices.partialReturnStatus")}
           </option>
 
           <option value="refunded">
             {t("invoices.refunded")}
+          </option>
+
+          <option value="exchanged">
+            {t("invoices.exchanged")}
           </option>
 
           <option value="cancelled">
@@ -185,6 +244,10 @@ export default function InvoiceFilters(props) {
 
           <option value="instapay">
             {t("common.instapay")}
+          </option>
+
+          <option value="exchange">
+            {t("payment.exchange")}
           </option>
         </AppSelect>
       </AppFormField>

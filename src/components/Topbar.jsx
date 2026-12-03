@@ -1,4 +1,5 @@
 import AsyncActionButton from "./ui/AsyncActionButton";
+import Notifications from "./Notifications";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Building2,
@@ -102,6 +103,7 @@ export default function Topbar({
     "City Stars 2": t("branchNames.cityStars2"),
     "El Obour": t("branchNames.elObour"),
     "El Rehab": t("branchNames.elRehab"),
+    "Madinty": t("branchNames.madinty"),
   }), [t]);
 
   const pageLabel = useMemo(() => {
@@ -189,6 +191,10 @@ export default function Topbar({
           </select>
           <ChevronDown size={14} aria-hidden="true" />
         </label>
+
+        <div className="aps-topbar-notifications">
+          <Notifications />
+        </div>
 
         <div className="aps-topbar-popover-wrap aps-topbar-language" ref={languageMenuRef}>
           <button

@@ -1,6 +1,7 @@
 import AppBadge from "../../../../components/ui/AppBadge";
 import { useTranslate } from "../../../../useTranslate";
 import { localizeProductCategory } from "../../../../utils/productLabels";
+import { getReturnAmount } from "../../../../utils/returnAmount.js";
 
 export default function ReturnActivityItem({
   item,
@@ -11,9 +12,7 @@ export default function ReturnActivityItem({
     (item.container || item.containerType || "")
       .toLowerCase() === "oil";
 
-const price = isOil
-  ? (item.price || 0)
-  : (item.price || 0) * (item.quantity || 0);
+  const refundAmount = getReturnAmount(item);
 
   return (
     <div
@@ -65,7 +64,7 @@ const price = isOil
           color: theme.colors.primary,
         }}
       >
-        {price.toLocaleString(lang === "ar" ? "ar-EG" : "en-US")} {t("common.currency")}
+          {refundAmount.toLocaleString(lang === "ar" ? "ar-EG" : "en-US")} {t("common.currency")}
       </div>
     </div>
   );

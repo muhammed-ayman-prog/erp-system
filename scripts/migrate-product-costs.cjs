@@ -9,11 +9,17 @@
  */
 const admin = require("firebase-admin");
 
-const PROJECT_ID =
-  process.env.GCLOUD_PROJECT ||
-  process.env.FIREBASE_PROJECT ||
-  "erp-system-8179a";
+const PROJECT_ID = process.env.GCLOUD_PROJECT || process.env.FIREBASE_PROJECT_ID;
 const APPLY = process.argv.includes("--apply");
+const CONFIRMED_PROJECT = process.argv.find((argument) => argument.startsWith("--confirm-project="))?.split("=").slice(1).join("=") || "";
+if (!PROJECT_ID) {
+  console.error("Set GCLOUD_PROJECT or FIREBASE_PROJECT_ID explicitly. No default Firebase project is used.");
+  process.exit(1);
+}
+if (APPLY && CONFIRMED_PROJECT !== PROJECT_ID) {
+  console.error(`Refusing to apply: repeat the exact target project with --confirm-project=${PROJECT_ID}`);
+  process.exit(1);
+}
 const COST_FIELDS = ["cost", "costPrice"];
 
 function readValidCost(value, field, productId) {
@@ -88,7 +94,7 @@ async function main() {
 
   if (!APPLY) {
     console.log("DRY RUN ONLY. No Firestore documents were changed.");
-    console.log("After reviewing these counts, run with --apply only when ready.");
+    console.log(`After reviewing these counts and taking a backup, run with --apply --confirm-project=${PROJECT_ID} only when ready.`);
     return;
   }
 

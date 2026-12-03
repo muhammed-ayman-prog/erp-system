@@ -104,3 +104,40 @@ export const toggleUserStatusService =
 
   return await fn({ uid });
 };
+
+// ======================
+// RESET USER PASSWORD (OWNER ONLY — enforced again in Cloud Functions)
+// ======================
+export const resetUserPasswordService = async (payload) => {
+  const fn = httpsCallable(functions, "resetUserPassword");
+  const result = await fn(payload);
+  return result.data;
+};
+
+// ======================
+// COMPLETE REQUIRED PASSWORD CHANGE (CURRENT USER ONLY)
+// ======================
+export const completeForcedPasswordChangeService = async (newPassword) => {
+  const fn = httpsCallable(functions, "completeForcedPasswordChange");
+  const result = await fn({ newPassword });
+  return result.data;
+};
+
+
+// ======================
+// REQUEST VERIFIED USER EMAIL CHANGE (OWNER ONLY — enforced in Cloud Functions)
+// ======================
+export const requestUserEmailChangeService = async (payload) => {
+  const fn = httpsCallable(functions, "requestUserEmailChange");
+  const result = await fn(payload);
+  return result.data;
+};
+
+// ======================
+// COMPLETE PENDING EMAIL CHANGE (CURRENT ACCOUNT ONLY)
+// ======================
+export const completePendingUserEmailChangeService = async () => {
+  const fn = httpsCallable(functions, "completePendingUserEmailChange");
+  const result = await fn({});
+  return result.data;
+};

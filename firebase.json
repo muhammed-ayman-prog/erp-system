@@ -10,6 +10,7 @@
         "firebase-debug.log",
         "firebase-debug.*.log",
         "*.local",
+        "*.backup",
         "*.audit-backup"
       ]
     }
@@ -17,15 +18,5 @@
   "firestore": {
     "rules": "firestore.rules",
     "indexes": "firestore.indexes.json"
-  },
-  "emulators": {
-    "auth": {
-      "port": 9099
-    },
-    "ui": {
-      "enabled": true,
-      "port": 4000
-    },
-    "singleProjectMode": true
   }
 }

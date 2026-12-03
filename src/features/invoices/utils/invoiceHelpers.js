@@ -133,97 +133,45 @@ export const isFullyRefunded = (
 // GET INVOICE STATUS
 // ======================================
 
-export const getInvoiceStatus = (
-  invoice,
-  t
-) => {
-  const refundedQty =
-    invoice.refundedQty || 0;
+export const getInvoiceStatus = (invoice, t) => {
+  const refundedQty = Number(invoice.refundedQty || 0);
+  const refundedMl = Number(invoice.refundedMl || 0);
+  const exchangedQty = Math.min(refundedQty, Number(invoice.exchangedQty || 0));
+  const exchangedMl = Math.min(refundedMl, Number(invoice.exchangedMl || 0));
+  const refundOnlyQty = Math.max(0, refundedQty - exchangedQty);
+  const refundOnlyMl = Math.max(0, refundedMl - exchangedMl);
+  const hasExchange = exchangedQty > 0 || exchangedMl > 0;
+  const hasCashRefund = refundOnlyQty > 0 || refundOnlyMl > 0;
 
-  const refundedMl =
-    invoice.refundedMl || 0;
+  const totalProducts = invoice.items
+    ?.filter((item) => String(item.containerType || "").toLowerCase() !== "oil")
+    .reduce((sum, item) => sum + Number(item.qty || 0), 0) || 0;
+  const totalMl = invoice.items
+    ?.filter((item) => String(item.containerType || "").toLowerCase() === "oil")
+    .reduce((sum, item) => sum + Number(item.selectedMl ?? (Number(item.oilQty || 0) * Number(item.qty || 0))), 0) || 0;
+  const fullyReturned = isFullyRefunded(refundedQty, refundedMl, totalProducts, totalMl);
 
-  const totalProducts =
-    invoice.items
-      ?.filter(
-        (i) =>
-          (i.containerType || "")
-            .toLowerCase() !== "oil"
-      )
-      .reduce(
-        (sum, i) => sum + i.qty,
-        0
-      ) || 0;
-
-  const totalMl =
-    invoice.items
-      ?.filter(
-        (i) =>
-          (i.containerType || "")
-            .toLowerCase() === "oil"
-      )
-      .reduce(
-        (sum, i) =>
-          sum +
-          (
-            i.selectedMl ??
-            ((i.oilQty || 0) * (i.qty || 0))
-          ),
-        0
-      ) || 0;
-
-  const fullyRefunded =
-    isFullyRefunded(
-      refundedQty,
-      refundedMl,
-      totalProducts,
-      totalMl
-    );
-
-  if (invoice.status === "cancelled") {
-    return {
-      color: "gray",
-      text: t("invoices.cancelled"),
-      refundedQty,
-      refundedMl,
-      fullyRefunded
-    };
+  const base = { refundedQty, refundedMl, exchangedQty, exchangedMl, fullyRefunded: fullyReturned };
+  if (invoice.status === "cancelled" || invoice.status === "canceled") {
+    return { color: "gray", text: t("invoices.cancelled"), ...base };
   }
-
-  if (fullyRefunded) {
-    return {
-      color: "danger",
-      text: t("invoices.refunded"),
-      refundedQty,
-      refundedMl,
-      fullyRefunded
-    };
+  if (hasExchange && hasCashRefund) {
+    return { color: "warning", text: t("invoices.returnedAndExchanged"), ...base };
   }
-
-  if (
-    refundedQty > 0 ||
-    refundedMl > 0
-  ) {
-    return {
-      color: "warning",
-      text: t(
-        "invoices.partialRefunded"
-      ),
-      refundedQty,
-      refundedMl,
-      fullyRefunded
-    };
+  if (fullyReturned && hasExchange) {
+    return { color: "info", text: t("invoices.exchanged"), ...base };
   }
-
-  return {
-    color: "success",
-    text: t("invoices.completed"),
-    refundedQty,
-    refundedMl,
-    fullyRefunded
-  };
+  if (fullyReturned) {
+    return { color: "danger", text: t("invoices.refunded"), ...base };
+  }
+  if (hasExchange) {
+    return { color: "info", text: t("invoices.partiallyExchanged"), ...base };
+  }
+  if (hasCashRefund) {
+    return { color: "warning", text: t("invoices.partialRefunded"), ...base };
+  }
+  return { color: "success", text: t("invoices.completed"), ...base };
 };
-
 
 // ======================================
 // GET SALE TYPE
@@ -234,6 +182,12 @@ export const getSaleType = (
   t
 ) => {
   switch (invoice.saleType) {
+    case "EXCHANGE_REPLACEMENT":
+      return {
+        color: "info",
+        text: t("invoices.exchangeReplacement"),
+      };
+
     case "RETURN_RESALE":
       return {
         color: "warning",

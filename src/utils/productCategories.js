@@ -58,6 +58,7 @@ export function getCustomProductCategories(products = [], locale = "en") {
     if (
       product?.isArchived === true ||
       product?.archived === true ||
+      String(product?.status || "").trim().toLowerCase() === "archived" ||
       String(product?.type || "").toLocaleLowerCase() !== "product" ||
       !product?.customCategoryKey ||
       !product?.customCategoryName

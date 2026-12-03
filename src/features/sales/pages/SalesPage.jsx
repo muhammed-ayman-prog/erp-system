@@ -69,8 +69,10 @@ const branchMap = {
   "Abbas Akkad 2": "abbasAkkad2",
   "Abbas Akkad 3": "abbasAkkad3",
   "City Stars": "cityStars",
+  "City Stars 2": "cityStars2",
   "El Obour": "elObour",
-  "El Rehab": "elRehab"
+  "El Rehab": "elRehab",
+  "Madinty": "madinty"
 };
 
 export default function SalesPage() {

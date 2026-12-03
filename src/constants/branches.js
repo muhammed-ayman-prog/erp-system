@@ -53,7 +53,7 @@ export function buildBranchScopedQueries(
   // that every returned invoice/return belongs to one of the employee records
   // linked to that login, in addition to its branch scope.
   const collectionName = String(collectionRef?.path || "").split("/").pop();
-  if (user?.role === "sales" && ["sales", "returns"].includes(collectionName)) {
+  if (user?.role === "sales" && ["sales", "returns", "exchanges"].includes(collectionName)) {
     const assignments = Array.isArray(user.employeeAssignments)
       ? user.employeeAssignments
       : [];

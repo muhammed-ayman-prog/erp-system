@@ -15,13 +15,49 @@ function normalizeBranchIds(user) {
   return [...new Set(ids)];
 }
 
-async function requireActiveCaller(request) {
+function assertPasswordChangeAllowed(caller, options = {}) {
+  if (caller?.passwordResetInProgress === true) {
+    throw new HttpsError(
+      "failed-precondition",
+      "A password reset is still being processed"
+    );
+  }
+  if (caller?.passwordChangeRequired === true && options.allowPasswordChangeRequired !== true) {
+    throw new HttpsError(
+      "failed-precondition",
+      "You must change your temporary password before continuing"
+    );
+  }
+}
+
+function assertPasswordResetSessionFresh(request, caller) {
+  const resetAt = caller?.passwordSessionInvalidatedAt;
+  if (!resetAt) return;
+
+  const resetAtSeconds = typeof resetAt === "number"
+    ? resetAt
+    : (Number.isFinite(Number(resetAt.seconds))
+      ? Number(resetAt.seconds)
+      : (typeof resetAt.toMillis === "function" ? Math.floor(resetAt.toMillis() / 1000) : 0));
+  const authTime = Number(request?.auth?.token?.auth_time || 0);
+
+  if (!authTime || (resetAtSeconds > 0 && authTime < resetAtSeconds)) {
+    throw new HttpsError(
+      "unauthenticated",
+      "Your password was reset. Sign in again to continue"
+    );
+  }
+}
+
+async function requireActiveCaller(request, options = {}) {
   const uid = request?.auth?.uid;
   if (!uid) throw new HttpsError("unauthenticated", "Login first");
   const caller = await getCurrentUser(uid);
   if (!caller || caller.status !== "active") {
     throw new HttpsError("permission-denied", "Active user account required");
   }
+  assertPasswordChangeAllowed(caller, options);
+  assertPasswordResetSessionFresh(request, caller);
   // Keep legacy "manager" profiles aligned with the canonical branch_manager
   // role before any callable role checks run.
   return { uid, caller: { ...caller, role: normalizeRole(caller.role) } };
@@ -73,6 +109,8 @@ module.exports = {
   normalizeRole,
   normalizeBranchIds,
   requireActiveCaller,
+  assertPasswordChangeAllowed,
+  assertPasswordResetSessionFresh,
   requireRoles,
   assertBranchAccess,
   requireBranch,

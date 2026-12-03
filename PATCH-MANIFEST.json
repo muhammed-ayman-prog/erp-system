@@ -1,25 +1,13 @@
 {
-  "name": "APS Toasts & Alerts Localization Patch",
-  "version": 1,
+  "name": "APS Bonus Unified History and Cancel Fix",
+  "version": 2,
+  "archiveRoot": "flat-src-paths",
   "files": [
-    "src/utils/notificationLocalization.js"src/utils/localizedToast.js
-    "src/utils/localizedDialogs.js"src/utils/excelExport.js
-    "src/features/expenses/hooks/useExpenses.js"src/features/expenses/hooks/useLoans.js
-    "src/features/expenses/hooks/useBonuses.js"src/features/expenses/ExpensesPage.jsx
-    "src/features/operations/Operations.jsx"src/features/purchases/components/PurchaseCartDrawer.jsx
-    "src/features/purchases/history/components/UndoButton.jsx"src/features/invoices/Invoices.jsx
-    "src/features/invoices/components/RefundModal.jsx"src/features/invoices/services/cancelInvoice.js
-    "src/features/invoices/services/handlePartialRefund.js"src/pages/Pricing.jsx
-    "src/pages/DailyClosing.jsx"src/pages/CustomerProfile.jsx
-    "src/pages/Branches.jsx"src/pages/Users.jsx
-    "src/features/users/hooks/useUsersData.js"src/components/AppToast.jsx
-    "src/features/waste/Waste.jsx"src/features/sales/hooks/useSales.js
+    "src/features/expenses/sections/BonusesSection.jsx",
+    "src/features/expenses/tables/UnifiedBonusesTable.jsx",
+    "src/i18n/ar.js",
+    "src/i18n/en.js",
+    "src/features/expenses/utils/unifiedBonusIntegration.test.mjs"
   ],
-  "validation": {
-    "localizationAssertions": "24/24 passed",
-    "syntaxParse": "24 modified JS/JSX files passed",
-    "relativeImports": "328 source modules passed",
-    "lint": "not run in patch environment; run locally",
-    "build": "not run in patch environment; run locally"
-  }
+  "scope": "UI integration, cancellation button role normalization, and translations only"
 }

@@ -1,4 +1,5 @@
 import { getBusinessDateKey, getRecordBusinessDate } from "./businessDay";
+import { isArchivedProduct } from "./pricingVisibility";
 
 export default function calculateDeadStock(
   salesDocs,
@@ -103,8 +104,8 @@ export default function calculateDeadStock(
     const meta =
       productMeta[productId] || {};
 
-    // ✅ Ignore archived
-    if (meta.isArchived) {
+    // Ignore every supported legacy archive marker.
+    if (isArchivedProduct(meta)) {
       return;
     }
 

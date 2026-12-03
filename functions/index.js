@@ -1,12 +1,21 @@
 const { onCall, HttpsError } = require("firebase-functions/v2/https");
 const admin = require("firebase-admin");
+const {
+  isValidResetPassword,
+  generateTemporaryPassword,
+} = require("./utils/passwordReset");
 const { FieldValue } = require("firebase-admin/firestore");
 const { withLog } = require("./utils/withLog");
-const { requireRoles, assertBranchAccess, validatePositiveAmount, validateText } = require("./utils/authorization");
+const { logAction } = require("./utils/log");
+const { normalizeUserEmail, isValidUserEmail, isInternalApsEmail } = require("./utils/userEmail");
+const { requireActiveCaller, requireRoles, assertBranchAccess, assertPasswordChangeAllowed, assertPasswordResetSessionFresh, validatePositiveAmount, validateText } = require("./utils/authorization");
 const { calculateClosingBalances, sumRefundPayments, filterSalesCancelledOnDate, partitionRefundRowsForClosing, isInvoiceCancellationRecord } = require("./utils/dailyClosing");
 const branches = require("./branches");
 const audit = require("./audit");
 const { getBusinessDateKey, getRecordBusinessDate: resolveRecordBusinessDate } = require("./utils/businessDate");
+const { cancelRecordOnOpenBusinessDay, updateRecordOnOpenBusinessDay, createRecordOnOpenBusinessDay, isCancelledFinancialRecord } = require("./utils/expenseRecordMutations");
+const { getBusinessDayLockRef, normalizeBusinessDateKey, readBusinessDayMutationVersions } = require("./utils/businessDateGuard");
+const { commitDailyClosingWithLock } = require("./utils/dailyClosingLock");
 admin.initializeApp();
 
 // Resolve a salesperson login to the employee rows used by POS invoices.
@@ -80,10 +89,10 @@ const validateEmployeeAssignments = async ({ role, branchIds, employeeAssignment
   };
 };
 
-const getAuthorizedExpenseRecord = async (request, collectionName, id) => {
-  const { caller } = await requireRoles(request, ["owner", "supervisor"]);
+const getAuthorizedExpenseRecord = async (request, collectionName, id, allowedRoles = ["owner", "supervisor"]) => {
+  const { caller } = await requireRoles(request, allowedRoles);
 
-  if (typeof id !== "string" || !id.trim()) {
+  if (typeof id !== "string" || !id.trim() || id.includes("/")) {
     throw new HttpsError("invalid-argument", "Record ID is required");
   }
 
@@ -120,8 +129,73 @@ const getAuthorizedExpenseRecord = async (request, collectionName, id) => {
     );
   }
 
-  return { recordRef, recordSnap, record, branchId, branchSnap };
+  return { recordRef, recordSnap, record, branchId, branchSnap, caller };
 };
+
+
+const createFinancialRecordCancellation = ({ collectionName, action, kind }) => onCall(
+  withLog(
+    { action, module: "Expenses", severity: "danger" },
+    async (request) => {
+      const id = request.data?.id;
+      const reason = validateText(request.data?.reason, "cancellation reason", 500);
+      const { recordRef, record, branchId, branchSnap, caller } = await getAuthorizedExpenseRecord(
+        request,
+        collectionName,
+        id,
+        ["owner", "supervisor", "branch_manager"]
+      );
+
+      if (kind === "employee_bonus" && record.recordType === "branch_daily_target") {
+        throw new HttpsError("failed-precondition", "Use the branch daily incentive cancellation operation for this record");
+      }
+      if (kind === "branch_daily_bonus" && record.recordType !== "branch_daily_target") {
+        throw new HttpsError("failed-precondition", "This record is not a daily branch incentive");
+      }
+
+      const { before, after } = await cancelRecordOnOpenBusinessDay({
+        db: admin.firestore(),
+        recordRef,
+        expectedBranchId: branchId,
+        actorUid: request.auth.uid,
+        actorName: caller.name || caller.displayName || request.auth.token?.name || caller.email || "",
+        reason,
+      });
+      const branchName = String(branchSnap.data()?.name || before.branchName || "");
+      const employeeName = before.employeeName || "";
+      const targetName = kind === "expense"
+        ? before.category || "Expense"
+        : kind === "loan"
+          ? employeeName || "Loan"
+          : kind === "employee_bonus"
+            ? employeeName || "Employee incentive"
+            : "Daily branch incentive";
+
+      return {
+        success: true,
+        branchId,
+        branchName,
+        targetId: id,
+        targetName,
+        before,
+        after,
+        logDetails: {
+          amount: before.amount,
+          category: before.category || "",
+          employeeId: before.employeeId || "",
+          employee: employeeName,
+          note: before.note || "",
+          businessDate: getRecordBusinessDate(before),
+          recordType: kind,
+          operation: "cancel",
+          cancellationReason: reason,
+          cancelledBy: request.auth.uid,
+          cancelledByName: after.cancelledByName,
+        },
+      };
+    }
+  )
+);
 
 const getEmployeeForBranchRecord = (branchSnap, employeeId) => {
   if (typeof employeeId !== "string" || !employeeId.trim()) {
@@ -222,48 +296,6 @@ const getRecordBusinessDate = (record) => {
   return businessDate;
 };
 
-// A missing status is treated as closed for compatibility with existing
-// dailyClosings documents. Only an explicit "reopened" status unlocks a day.
-const assertBusinessDateIsOpen = async (branchId, businessDate) => {
-  if (!branchId || !businessDate) {
-    throw new HttpsError(
-      "invalid-argument",
-      "Branch and business date are required"
-    );
-  }
-
-  const snapshot = await admin
-    .firestore()
-    .collection("dailyClosings")
-    .where("branchId", "==", branchId)
-    .where("businessDate", "==", toStoredBusinessDateKey(businessDate))
-    .get();
-
-  const hasActiveClosing = snapshot.docs.some(
-    (doc) => doc.data()?.status !== "reopened"
-  );
-
-  if (hasActiveClosing) {
-    throw new HttpsError(
-      "failed-precondition",
-      "This business day is closed. An owner must reopen it before changing its transactions."
-    );
-  }
-};
-
-const assertRecordBusinessDateIsOpen = async (branchId, record, nextBusinessDate) => {
-  const originalBusinessDate = getRecordBusinessDate(record);
-
-  // The original day must be open even when the user tries to move the
-  // transaction to another date.
-  await assertBusinessDateIsOpen(branchId, originalBusinessDate);
-
-  if (nextBusinessDate && nextBusinessDate !== originalBusinessDate) {
-    await assertBusinessDateIsOpen(branchId, nextBusinessDate);
-  }
-
-  return originalBusinessDate;
-};
 
 
 exports.createUser = onCall(
@@ -337,6 +369,7 @@ exports.createUser = onCall(
         employeeIds: normalizedEmployeeAssignments.employeeIds,
         employeeIdsByBranch: normalizedEmployeeAssignments.employeeIdsByBranch,
         status: "active",
+        passwordChangeRequired: false,
         createdAt: FieldValue.serverTimestamp(),
       });
     } catch (writeError) {
@@ -533,6 +566,361 @@ return {
 };
   })
 );
+exports.requestUserEmailChange = onCall(
+  withLog(
+    {
+      action: "REQUEST_USER_EMAIL_CHANGE",
+      module: "Users",
+      severity: "warning",
+    },
+    async (request) => {
+      const { uid: actorUid } = await requireRoles(request, ["owner"]);
+      const targetUid = request.data?.uid;
+      const requestedEmail = normalizeUserEmail(request.data?.newEmail);
+
+      if (
+        typeof targetUid !== "string" ||
+        !targetUid.trim() ||
+        targetUid !== targetUid.trim() ||
+        targetUid.includes("/")
+      ) {
+        throw new HttpsError("invalid-argument", "Invalid user ID");
+      }
+      if (!isValidUserEmail(requestedEmail)) {
+        throw new HttpsError("invalid-argument", "Enter a valid email address");
+      }
+      if (isInternalApsEmail(requestedEmail)) {
+        throw new HttpsError(
+          "invalid-argument",
+          "Use a real inbox address. Internal APS addresses cannot receive verification or password reset emails."
+        );
+      }
+
+      const db = admin.firestore();
+      const userRef = db.collection("users").doc(targetUid);
+      const userSnap = await userRef.get();
+      if (!userSnap.exists) {
+        throw new HttpsError("not-found", "User not found");
+      }
+
+      let targetAuth;
+      try {
+        targetAuth = await admin.auth().getUser(targetUid);
+      } catch (error) {
+        if (error?.code === "auth/user-not-found") {
+          throw new HttpsError("not-found", "Authentication account not found");
+        }
+        throw error;
+      }
+
+      if (targetAuth.disabled || userSnap.data()?.status === "disabled") {
+        throw new HttpsError("failed-precondition", "Activate the user account before changing its email");
+      }
+
+      const currentEmail = normalizeUserEmail(targetAuth.email || userSnap.data()?.email);
+      if (requestedEmail === currentEmail) {
+        throw new HttpsError("failed-precondition", "The new email is already assigned to this account");
+      }
+
+      try {
+        const existingAccount = await admin.auth().getUserByEmail(requestedEmail);
+        if (existingAccount.uid !== targetUid) {
+          throw new HttpsError("already-exists", "This email address is already used by another account");
+        }
+        throw new HttpsError("failed-precondition", "The new email is already assigned to this account");
+      } catch (error) {
+        if (error instanceof HttpsError) throw error;
+        if (error?.code !== "auth/user-not-found") throw error;
+      }
+
+      const target = userSnap.data() || {};
+      await userRef.update({
+        pendingEmail: requestedEmail,
+        emailChangeRequestedAt: FieldValue.serverTimestamp(),
+        emailChangeRequestedBy: actorUid,
+      });
+
+      return {
+        success: true,
+        targetId: targetUid,
+        targetName: target.name || targetAuth.displayName || "",
+        before: { email: currentEmail },
+        after: { email: currentEmail, pendingEmail: requestedEmail },
+        logDetails: {
+          requestedEmail,
+          verificationRequired: true,
+        },
+      };
+    }
+  )
+);
+
+// The account holder completes the email change only after Firebase Auth has
+// verified ownership of the pending address. Firestore is updated from the
+// server, never from the browser, and the existing UID/password are retained.
+exports.completePendingUserEmailChange = onCall(async (request) => {
+  // Use the same active-account, password-reset and auth_time gate as every
+  // other protected callable before accepting a verified email change.
+  const { uid } = await requireActiveCaller(request);
+
+  let authRecord;
+  try {
+    authRecord = await admin.auth().getUser(uid);
+  } catch (error) {
+    if (error?.code === "auth/user-not-found") {
+      throw new HttpsError("not-found", "Authentication account not found");
+    }
+    throw error;
+  }
+
+  const verifiedEmail = normalizeUserEmail(authRecord.email);
+  if (!verifiedEmail || authRecord.emailVerified !== true || authRecord.disabled) {
+    throw new HttpsError("failed-precondition", "Verify the new email address before completing this change");
+  }
+
+  const db = admin.firestore();
+  const userRef = db.collection("users").doc(uid);
+  let beforeEmail = "";
+  let targetName = "";
+
+  await db.runTransaction(async (transaction) => {
+    const userSnap = await transaction.get(userRef);
+    if (!userSnap.exists) {
+      throw new HttpsError("not-found", "User profile not found");
+    }
+
+    const profile = userSnap.data() || {};
+    const pendingEmail = normalizeUserEmail(profile.pendingEmail);
+    if (!pendingEmail || pendingEmail !== verifiedEmail) {
+      throw new HttpsError("failed-precondition", "The verified email does not match the pending email change");
+    }
+    if (profile.status !== "active" || authRecord.disabled) {
+      throw new HttpsError("permission-denied", "Active user account required");
+    }
+    // Re-check inside the transaction so a reset that starts after the initial
+    // caller check cannot race this identity change.
+    assertPasswordChangeAllowed(profile);
+    assertPasswordResetSessionFresh(request, profile);
+
+    beforeEmail = normalizeUserEmail(profile.email);
+    targetName = profile.name || authRecord.displayName || "";
+    transaction.update(userRef, {
+      email: verifiedEmail,
+      emailVerified: true,
+      emailUpdatedAt: FieldValue.serverTimestamp(),
+      emailUpdatedBy: uid,
+      pendingEmail: FieldValue.delete(),
+      emailChangeRequestedAt: FieldValue.delete(),
+      emailChangeRequestedBy: FieldValue.delete(),
+      // Invalidate sessions established before the verified identity change.
+      passwordSessionInvalidatedAt: Math.floor(Date.now() / 1000) + 1,
+    });
+  });
+
+  try {
+    await admin.auth().revokeRefreshTokens(uid);
+  } catch (error) {
+    console.error("Email change token revocation failed", {
+      uid,
+      message: error?.message || String(error),
+    });
+  }
+
+  try {
+    await logAction({
+      action: "COMPLETE_USER_EMAIL_CHANGE",
+      module: "Users",
+      severity: "success",
+      status: "success",
+      performedBy: uid,
+      performedByName: targetName,
+      targetId: uid,
+      targetName,
+      before: { email: beforeEmail },
+      after: { email: verifiedEmail },
+      details: { verifiedByAccountHolder: true },
+    });
+  } catch (logError) {
+    console.error("Email change completion audit failed", logError?.message || logError);
+  }
+
+  return { success: true, email: verifiedEmail };
+});
+
+exports.resetUserPassword = onCall(
+  withLog(
+    {
+      action: "RESET_USER_PASSWORD",
+      module: "Users",
+      severity: "warning",
+    },
+    async (request) => {
+      const { uid: actorUid } = await requireRoles(request, ["owner"]);
+      const { uid: targetUid, mode } = request.data || {};
+
+      if (
+        typeof targetUid !== "string" ||
+        !targetUid.trim() ||
+        targetUid !== targetUid.trim() ||
+        targetUid.includes("/")
+      ) {
+        throw new HttpsError("invalid-argument", "Invalid user ID");
+      }
+      if (mode !== "temporary" && mode !== "manual") {
+        throw new HttpsError("invalid-argument", "Invalid password reset mode");
+      }
+      if (targetUid === actorUid) {
+        throw new HttpsError(
+          "failed-precondition",
+          "Use another Owner account to reset your own password"
+        );
+      }
+
+      const db = admin.firestore();
+      const userRef = db.collection("users").doc(targetUid);
+      const userSnap = await userRef.get();
+      if (!userSnap.exists) {
+        throw new HttpsError("not-found", "User not found");
+      }
+
+      const target = userSnap.data() || {};
+      const nextPassword = mode === "temporary"
+        ? generateTemporaryPassword()
+        : request.data?.password;
+
+      if (!isValidResetPassword(nextPassword)) {
+        throw new HttpsError(
+          "invalid-argument",
+          "Password must contain between 8 and 128 characters"
+        );
+      }
+
+      // Mark the account as requiring a password change before changing Auth.
+      // Firestore rules and every protected callable will block the account
+      // immediately. If Auth update fails, restore the previous profile flags.
+      const previousResetState = {
+        passwordChangeRequired: target.passwordChangeRequired === true,
+        passwordResetAt: target.passwordResetAt,
+        passwordResetBy: target.passwordResetBy,
+        passwordSessionInvalidatedAt: target.passwordSessionInvalidatedAt,
+        passwordResetInProgress: target.passwordResetInProgress === true,
+      };
+
+      await userRef.update({
+        passwordChangeRequired: true,
+        passwordResetInProgress: true,
+        passwordResetAt: FieldValue.serverTimestamp(),
+        passwordResetBy: actorUid,
+        passwordSessionInvalidatedAt: Math.floor(Date.now() / 1000) + 1,
+      });
+
+      try {
+        await admin.auth().updateUser(targetUid, { password: nextPassword });
+      } catch (authError) {
+        try {
+          await userRef.update({
+            passwordChangeRequired: previousResetState.passwordChangeRequired,
+            passwordResetAt: previousResetState.passwordResetAt ?? FieldValue.delete(),
+            passwordResetBy: previousResetState.passwordResetBy ?? FieldValue.delete(),
+            passwordSessionInvalidatedAt: previousResetState.passwordSessionInvalidatedAt ?? FieldValue.delete(),
+            passwordResetInProgress: previousResetState.passwordResetInProgress,
+          });
+        } catch (rollbackError) {
+          console.error("Password reset profile rollback failed", {
+            uid: targetUid,
+            message: rollbackError?.message || String(rollbackError),
+          });
+        }
+        if (authError?.code === "auth/user-not-found") {
+          throw new HttpsError("not-found", "Authentication account not found");
+        }
+        console.error("Admin password update failed", {
+          uid: targetUid,
+          message: authError?.message || String(authError),
+        });
+        throw new HttpsError("internal", "Could not reset the user password");
+      }
+
+      await userRef.update({ passwordResetInProgress: false });
+
+      let sessionsRevoked = true;
+      try {
+        await admin.auth().revokeRefreshTokens(targetUid);
+      } catch (revokeError) {
+        sessionsRevoked = false;
+        console.error("Password reset token revocation failed", {
+          uid: targetUid,
+          message: revokeError?.message || String(revokeError),
+        });
+      }
+
+      return {
+        success: true,
+        targetId: targetUid,
+        targetName: String(target.name || target.email || ""),
+        before: {
+          passwordChangeRequired: previousResetState.passwordChangeRequired,
+        },
+        after: {
+          passwordChangeRequired: true,
+        },
+        logDetails: {
+          resetMode: mode,
+          sessionsRevoked,
+          passwordChangeRequired: true,
+        },
+        ...(mode === "temporary" ? { temporaryPassword: nextPassword } : {}),
+      };
+    }
+  )
+);
+
+exports.completeForcedPasswordChange = onCall(async (request) => {
+  const { uid, caller } = await requireActiveCaller(request, {
+    allowPasswordChangeRequired: true,
+  });
+
+  if (caller.passwordChangeRequired !== true) {
+    throw new HttpsError("failed-precondition", "No required password change is pending");
+  }
+
+  const newPassword = request.data?.newPassword;
+  if (!isValidResetPassword(newPassword)) {
+    throw new HttpsError(
+      "invalid-argument",
+      "Password must contain between 8 and 128 characters"
+    );
+  }
+
+  // The signed-in user can only change their own password. The plaintext
+  // password is sent directly to Auth and is never written to Firestore or Logs.
+  await admin.auth().updateUser(uid, { password: newPassword });
+
+  // Invalidate every session that authenticated with the temporary password,
+  // including parallel sessions created after the administrator's reset.
+  // auth_time is second-granularity, so use the next second as the boundary;
+  // the user signs in again with the permanent password after this completes.
+  const invalidatedAt = Math.floor(Date.now() / 1000) + 1;
+  await admin.firestore().collection("users").doc(uid).update({
+    passwordChangeRequired: false,
+    passwordChangedAt: FieldValue.serverTimestamp(),
+    passwordSessionInvalidatedAt: invalidatedAt,
+    passwordResetBy: FieldValue.delete(),
+  });
+  try {
+    await admin.auth().revokeRefreshTokens(uid);
+  } catch (revokeError) {
+    // The profile's auth_time boundary and Firestore/Callable checks still
+    // block the temporary-password sessions if token revocation is unavailable.
+    console.error("Forced password change token revocation failed", {
+      uid,
+      message: revokeError?.message || String(revokeError),
+    });
+  }
+
+  return { success: true, requiresSignIn: true };
+});
+
 exports.toggleUserStatus = onCall(
   withLog({
 
@@ -631,22 +1019,22 @@ exports.createExpense = onCall(
       if (!branchSnap.exists || branchSnap.data()?.archived === true || branchSnap.data()?.isArchived === true || ["disabled", "inactive", "archived"].includes(String(branchSnap.data()?.status || "").toLowerCase())) {
         throw new HttpsError("failed-precondition", "Branch is unavailable");
       }
-      await assertBusinessDateIsOpen(branchId, validBusinessDate);
-
-      const expenseRef =
-        await admin
-          .firestore()
-          .collection("expenses")
-          .add({
-            amount: safeAmount,
-note: safeNote,
-category: safeCategory,
-branchId,
-businessDate: validBusinessDate,
-userId: uid,
-createdAt:
-  FieldValue.serverTimestamp(),
-          });
+      const db = admin.firestore();
+      const expenseRef = await createRecordOnOpenBusinessDay({
+        db,
+        collectionName: "expenses",
+        branchId,
+        businessDate: validBusinessDate,
+        recordData: {
+          amount: safeAmount,
+          note: safeNote,
+          category: safeCategory,
+          branchId,
+          businessDate: validBusinessDate,
+          userId: uid,
+          createdAt: FieldValue.serverTimestamp(),
+        },
+      });
       const branchName = branchSnap.data()?.name || "";
       return {
         success: true,
@@ -692,6 +1080,9 @@ exports.updateExpense = onCall(
         branchId,
         branchSnap,
       } = await getAuthorizedExpenseRecord(request, "expenses", id);
+      if (isCancelledFinancialRecord(before)) {
+        throw new HttpsError("failed-precondition", "Cancelled records cannot be edited");
+      }
       const safeAmount = validatePositiveAmount(amount, "expense amount");
       const safeCategory = validateText(category, "expense category", 100, true);
       const safeNote = validateText(note, "expense note", 1000);
@@ -701,14 +1092,14 @@ if (businessDate !== undefined) {
   updateData.businessDate =
     validateBusinessDate(businessDate);
 }
-const originalBusinessDate = await assertRecordBusinessDateIsOpen(
-  before.branchId,
-  before,
-  updateData.businessDate || undefined
-);
-const updatedBusinessDate =
-  updateData.businessDate || before.businessDate || originalBusinessDate;
-      await expenseRef.update(updateData);
+const originalBusinessDate = getRecordBusinessDate(before);
+const updatedBusinessDate = updateData.businessDate || before.businessDate || originalBusinessDate;
+      await updateRecordOnOpenBusinessDay({
+        db: admin.firestore(),
+        recordRef: expenseRef,
+        expectedBranchId: branchId,
+        updateData,
+      });
 
       return {
         success: true,
@@ -752,83 +1143,10 @@ const updatedBusinessDate =
     }
   )
 );
-exports.deleteExpense = onCall(
-  withLog(
-    {
-      action: "DELETE_EXPENSE",
-      module: "Expenses",
-      severity: "danger",
-    },
-    async (request) => {
+exports.cancelExpense = createFinancialRecordCancellation({ collectionName: "expenses", action: "CANCEL_EXPENSE", kind: "expense" });
+// Backward-compatible callable name; it now performs a soft cancellation.
+exports.deleteExpense = createFinancialRecordCancellation({ collectionName: "expenses", action: "CANCEL_EXPENSE", kind: "expense" });
 
-      await requireRoles(request, ["owner"]);
-      const id = request.data?.id;
-      if (typeof id !== "string" || !id.trim() || id.includes("/")) throw new HttpsError("invalid-argument", "Invalid expense ID");
-
-      const expenseRef = admin
-        .firestore()
-        .collection("expenses")
-        .doc(id);
-
-      const snap =
-        await expenseRef.get();
-
-      if (!snap.exists) {
-        throw new HttpsError(
-          "not-found",
-          "Expense not found"
-        );
-      }
-
-      const before =
-        snap.data();
-
-      await assertRecordBusinessDateIsOpen(
-        before.branchId,
-        before
-      );
-
-      const branchSnap =
-        await admin
-          .firestore()
-          .collection("branches")
-          .doc(before.branchId)
-          .get();
-
-      await expenseRef.delete();
-
-      return {
-        success: true,
-
-        branchId:
-          before.branchId,
-
-        branchName:
-          branchSnap.exists
-            ? branchSnap.data().name
-            : "",
-
-        targetId: id,
-
-        targetName:
-          before.category,
-
-        before,
-
-        after: null,
-
-        logDetails: {
-          amount:
-            before.amount,
-          category:
-            before.category,
-          note:
-            before.note,
-        },
-      };
-    }
-  )
-);
 exports.createLoan = onCall(
   withLog(
     {
@@ -847,22 +1165,22 @@ exports.createLoan = onCall(
       if (!branchSnap.exists || branchSnap.data()?.archived === true || branchSnap.data()?.isArchived === true || ["disabled", "inactive", "archived"].includes(String(branchSnap.data()?.status || "").toLowerCase())) throw new HttpsError("failed-precondition", "Branch is unavailable");
       const employee = getEmployeeForBranchRecord(branchSnap, employeeId);
       const safeNote = validateText(note, "loan note", 1000);
-      await assertBusinessDateIsOpen(branchId, validBusinessDate);
-
-      const loanRef =
-        await admin
-          .firestore()
-          .collection("loans")
-          .add({
-  employeeId: employee.id,
-  employeeName: employee.name,
-  amount: safeAmount,
-  note: safeNote,
-  branchId,
-  businessDate: validBusinessDate,
-  createdAt:
-    FieldValue.serverTimestamp(),
-});
+      const db = admin.firestore();
+      const loanRef = await createRecordOnOpenBusinessDay({
+        db,
+        collectionName: "loans",
+        branchId,
+        businessDate: validBusinessDate,
+        recordData: {
+          employeeId: employee.id,
+          employeeName: employee.name,
+          amount: safeAmount,
+          note: safeNote,
+          branchId,
+          businessDate: validBusinessDate,
+          createdAt: FieldValue.serverTimestamp(),
+        },
+      });
 
       return {
         success: true,
@@ -922,6 +1240,9 @@ exports.updateLoan = onCall(
         branchId,
         branchSnap,
       } = await getAuthorizedExpenseRecord(request, "loans", id);
+      if (isCancelledFinancialRecord(before)) {
+        throw new HttpsError("failed-precondition", "Cancelled records cannot be edited");
+      }
       const validatedEmployee = getEmployeeForBranchRecord(branchSnap, employeeId);
       const safeAmount = validatePositiveAmount(amount, "loan amount");
       const safeNote = validateText(note, "loan note", 1000);
@@ -932,14 +1253,14 @@ if (businessDate !== undefined) {
     validateBusinessDate(businessDate);
 }
 
-const originalBusinessDate = await assertRecordBusinessDateIsOpen(
-  before.branchId,
-  before,
-  updateData.businessDate || undefined
-);
-const updatedBusinessDate =
-  updateData.businessDate || before.businessDate || originalBusinessDate;
-await ref.update(updateData);
+const originalBusinessDate = getRecordBusinessDate(before);
+const updatedBusinessDate = updateData.businessDate || before.businessDate || originalBusinessDate;
+await updateRecordOnOpenBusinessDay({
+  db: admin.firestore(),
+  recordRef: ref,
+  expectedBranchId: branchId,
+  updateData,
+});
 
       return {
         success: true,
@@ -981,6 +1302,10 @@ after: {
   )
 );
 
+exports.cancelLoan = createFinancialRecordCancellation({ collectionName: "loans", action: "CANCEL_LOAN", kind: "loan" });
+// Backward-compatible callable name; it now performs a soft cancellation.
+exports.deleteLoan = createFinancialRecordCancellation({ collectionName: "loans", action: "CANCEL_LOAN", kind: "loan" });
+
 exports.createBonus = onCall(
   withLog(
     {
@@ -998,21 +1323,22 @@ exports.createBonus = onCall(
       const branchSnap = await admin.firestore().collection("branches").doc(branchId).get();
       if (!branchSnap.exists || branchSnap.data()?.archived === true || branchSnap.data()?.isArchived === true || ["disabled", "inactive", "archived"].includes(String(branchSnap.data()?.status || "").toLowerCase())) throw new HttpsError("failed-precondition", "Branch is unavailable");
       const employee = getEmployeeForBranchRecord(branchSnap, employeeId);
-      await assertBusinessDateIsOpen(branchId, validBusinessDate);
-
-      const bonusRef = await admin
-        .firestore()
-        .collection("bonuses")
-        .add({
+      const db = admin.firestore();
+      const bonusRef = await createRecordOnOpenBusinessDay({
+        db,
+        collectionName: "bonuses",
+        branchId,
+        businessDate: validBusinessDate,
+        recordData: {
           employeeId: employee.id,
           employeeName: employee.name,
           amount: safeAmount,
           note: safeNote,
           branchId,
           businessDate: validBusinessDate,
-          createdAt:
-            FieldValue.serverTimestamp(),
-        });
+          createdAt: FieldValue.serverTimestamp(),
+        },
+      });
 
       return {
         success: true,
@@ -1071,8 +1397,11 @@ exports.updateBonus = onCall(
         branchId,
         branchSnap,
       } = await getAuthorizedExpenseRecord(request, "bonuses", id);
+      if (isCancelledFinancialRecord(before)) {
+        throw new HttpsError("failed-precondition", "Cancelled records cannot be edited");
+      }
       if (before.recordType === "branch_daily_target") {
-        throw new HttpsError("failed-precondition", "Use the branch daily target update operation for this record");
+        throw new HttpsError("failed-precondition", "Use the branch daily bonus update operation for this record");
       }
       const validatedEmployee = getEmployeeForBranchRecord(branchSnap, employeeId);
       const safeAmount = validatePositiveAmount(amount, "bonus amount");
@@ -1084,17 +1413,15 @@ exports.updateBonus = onCall(
     validateBusinessDate(businessDate);
 }
 
-      const originalBusinessDate = await assertRecordBusinessDateIsOpen(
-        before.branchId,
-        before,
-        updateData.businessDate || undefined
-      );
-      const updatedBusinessDate =
-        updateData.businessDate ||
-        before.businessDate ||
-        originalBusinessDate;
+      const originalBusinessDate = getRecordBusinessDate(before);
+      const updatedBusinessDate = updateData.businessDate || before.businessDate || originalBusinessDate;
 
-      await ref.update(updateData);
+      await updateRecordOnOpenBusinessDay({
+        db: admin.firestore(),
+        recordRef: ref,
+        expectedBranchId: branchId,
+        updateData,
+      });
 
       return {
         success: true,
@@ -1134,6 +1461,10 @@ exports.updateBonus = onCall(
   )
 );
 
+exports.cancelBonus = createFinancialRecordCancellation({ collectionName: "bonuses", action: "CANCEL_BONUS", kind: "employee_bonus" });
+// Backward-compatible callable name; it now performs a soft cancellation.
+exports.deleteBonus = createFinancialRecordCancellation({ collectionName: "bonuses", action: "CANCEL_BONUS", kind: "employee_bonus" });
+
 exports.createBranchDailyTarget = onCall(
   withLog(
     {
@@ -1146,8 +1477,8 @@ exports.createBranchDailyTarget = onCall(
       const { amount, note, branchId, businessDate } = request.data || {};
       assertBranchAccess(caller, branchId);
 
-      const safeAmount = validatePositiveAmount(amount, "branch daily target amount");
-      const safeNote = validateText(note, "branch daily target note", 1000);
+      const safeAmount = validatePositiveAmount(amount, "branch daily bonus amount");
+      const safeNote = validateText(note, "branch daily bonus note", 1000);
       const validBusinessDate = validateBusinessDate(businessDate);
       const db = admin.firestore();
       const branchSnap = await db.collection("branches").doc(branchId).get();
@@ -1161,19 +1492,23 @@ exports.createBranchDailyTarget = onCall(
         throw new HttpsError("failed-precondition", "Branch is unavailable");
       }
 
-      await assertBusinessDateIsOpen(branchId, validBusinessDate);
-
       const branchName = String(branchSnap.data()?.name || "");
-      const targetRef = await db.collection("branchDailyTargets").add({
-        recordType: "branch_daily_target",
-        amount: safeAmount,
-        note: safeNote,
+      const targetRef = await createRecordOnOpenBusinessDay({
+        db,
+        collectionName: "branchDailyTargets",
         branchId,
-        branchName,
         businessDate: validBusinessDate,
-        createdById: uid,
-        createdBy: caller.name || caller.displayName || request.auth?.token?.name || "Unknown",
-        createdAt: FieldValue.serverTimestamp(),
+        recordData: {
+          recordType: "branch_daily_target",
+          amount: safeAmount,
+          note: safeNote,
+          branchId,
+          branchName,
+          businessDate: validBusinessDate,
+          createdById: uid,
+          createdBy: caller.name || caller.displayName || request.auth?.token?.name || "Unknown",
+          createdAt: FieldValue.serverTimestamp(),
+        },
       });
 
       return {
@@ -1181,7 +1516,7 @@ exports.createBranchDailyTarget = onCall(
         branchId,
         branchName,
         targetId: targetRef.id,
-        targetName: "Branch Daily Target",
+        targetName: "Branch Daily Bonus",
         before: null,
         after: {
           recordType: "branch_daily_target",
@@ -1218,21 +1553,28 @@ exports.updateBranchDailyTarget = onCall(
         branchSnap,
       } = await getAuthorizedExpenseRecord(request, "branchDailyTargets", id);
 
+      if (isCancelledFinancialRecord(before)) {
+        throw new HttpsError("failed-precondition", "Cancelled records cannot be edited");
+      }
       if (before.recordType !== "branch_daily_target") {
-        throw new HttpsError("failed-precondition", "This record is not a branch daily target");
+        throw new HttpsError("failed-precondition", "This record is not a branch daily bonus");
       }
 
-      const safeAmount = validatePositiveAmount(amount, "branch daily target amount");
-      const safeNote = validateText(note, "branch daily target note", 1000);
+      const safeAmount = validatePositiveAmount(amount, "branch daily bonus amount");
+      const safeNote = validateText(note, "branch daily bonus note", 1000);
       const updatedBusinessDate = businessDate === undefined
         ? getRecordBusinessDate(before)
         : validateBusinessDate(businessDate);
 
-      await assertRecordBusinessDateIsOpen(branchId, before, updatedBusinessDate);
-      await recordRef.update({
-        amount: safeAmount,
-        note: safeNote,
-        businessDate: updatedBusinessDate,
+      await updateRecordOnOpenBusinessDay({
+        db: admin.firestore(),
+        recordRef,
+        expectedBranchId: branchId,
+        updateData: {
+          amount: safeAmount,
+          note: safeNote,
+          businessDate: updatedBusinessDate,
+        },
       });
 
       const branchName = String(branchSnap.data()?.name || before.branchName || "");
@@ -1241,7 +1583,7 @@ exports.updateBranchDailyTarget = onCall(
         branchId,
         branchName,
         targetId: id,
-        targetName: "Branch Daily Target",
+        targetName: "Branch Daily Bonus",
         before: {
           recordType: before.recordType,
           amount: before.amount,
@@ -1267,6 +1609,47 @@ exports.updateBranchDailyTarget = onCall(
   )
 );
 
+exports.cancelBranchDailyTarget = createFinancialRecordCancellation({ collectionName: "branchDailyTargets", action: "CANCEL_BRANCH_DAILY_BONUS", kind: "branch_daily_bonus" });
+// Backward-compatible callable name; it now performs a soft cancellation.
+exports.deleteBranchDailyTarget = createFinancialRecordCancellation({ collectionName: "branchDailyTargets", action: "CANCEL_BRANCH_DAILY_BONUS", kind: "branch_daily_bonus" });
+
+exports.getBusinessDayStatuses = onCall(async (request) => {
+  const { caller } = await requireRoles(request, ["owner", "supervisor", "branch_manager", "assistant_manager"]);
+  const groups = request.data?.groups;
+  if (!Array.isArray(groups) || groups.length > 20) {
+    throw new HttpsError("invalid-argument", "A valid list of branch business dates is required");
+  }
+
+  const checks = [];
+  for (const group of groups) {
+    const branchId = group?.branchId;
+    validateConcreteBranchId(branchId);
+    assertBranchAccess(caller, branchId);
+    const dates = Array.isArray(group?.businessDates) ? group.businessDates : [];
+    if (dates.length > 30) throw new HttpsError("invalid-argument", "Too many business dates in one branch group");
+    for (const rawDate of dates) {
+      const businessDate = normalizeBusinessDateKey(rawDate);
+      checks.push({ branchId, businessDate });
+    }
+  }
+  if (checks.length > 300) throw new HttpsError("invalid-argument", "Too many business dates requested");
+
+  const db = admin.firestore();
+  const closedKeys = [];
+  await Promise.all(checks.map(async ({ branchId, businessDate }) => {
+    const lockRef = getBusinessDayLockRef(db, branchId, businessDate);
+    const closingQuery = db.collection("dailyClosings")
+      .where("branchId", "==", branchId)
+      .where("businessDate", "==", businessDate);
+    const [lockSnapshot, closingSnapshot] = await Promise.all([lockRef.get(), closingQuery.get()]);
+    const lockData = lockSnapshot.exists ? lockSnapshot.data() || {} : {};
+    const hasActiveClosing = closingSnapshot.docs.some((doc) => doc.data()?.status !== "reopened");
+    if (lockData.status === "closed" || hasActiveClosing) closedKeys.push(`${branchId}::${businessDate}`);
+  }));
+
+  return { closedKeys };
+});
+
 exports.createDailyClosing = onCall(
   withLog(
     {
@@ -1283,6 +1666,15 @@ exports.createDailyClosing = onCall(
       const validBusinessDate = validateBusinessDate(businessDate);
       const storedBusinessDate = toStoredBusinessDateKey(validBusinessDate);
       const db = admin.firestore();
+      const businessDayLockRef = getBusinessDayLockRef(db, branchId, validBusinessDate);
+      const [initialLockSnapshot, initialMutationCounters] = await Promise.all([
+        businessDayLockRef.get(),
+        readBusinessDayMutationVersions(db, branchId, validBusinessDate),
+      ]);
+      const initialLockData = initialLockSnapshot.exists ? initialLockSnapshot.data() || {} : {};
+      if (initialLockData.status === "closed") {
+        throw new HttpsError("already-exists", "This business day is already closed");
+      }
 
       const branchSnap = await db.collection("branches").doc(branchId).get();
       if (!branchSnap.exists || branchSnap.data()?.archived === true || branchSnap.data()?.isArchived === true || ["disabled", "inactive", "archived"].includes(String(branchSnap.data()?.status || "").toLowerCase())) {
@@ -1410,7 +1802,7 @@ exports.createDailyClosing = onCall(
         closingTotals.expectedVisa -= legacyRefunds.visa;
         closingTotals.expectedInstapay -= legacyRefunds.instapay;
       }
-      const { salesPayments, refunds, cancellationRefunds, totalSales, totalExpenses, totalLoans, totalBonuses, totalBranchDailyTargets, expectedCash, expectedVisa, expectedInstapay } = closingTotals;
+      const { salesPayments, refunds, cancellationRefunds, exchangeDifference, totalSales, invoices, exchangeCount, totalExpenses, totalLoans, totalBonuses, totalBranchDailyTargets, expectedCash, expectedVisa, expectedInstapay } = closingTotals;
 
       const readActual = (key) => {
         const value = Number(data[key] ?? 0);
@@ -1448,6 +1840,7 @@ exports.createDailyClosing = onCall(
         visaSales: roundMoney(salesPayments.visa),
         instapaySales: roundMoney(salesPayments.instapay),
         refunds: roundMoney(refunds.total),
+        exchangeDifference: roundMoney(exchangeDifference),
         invoiceCancellationRefunds: roundMoney(cancellationRefunds.total),
         invoiceCancellationRefundCash: roundMoney(cancellationRefunds.cash),
         invoiceCancellationRefundVisa: roundMoney(cancellationRefunds.visa),
@@ -1456,7 +1849,8 @@ exports.createDailyClosing = onCall(
         loans: roundMoney(totalLoans),
         bonuses: roundMoney(totalBonuses),
         branchDailyTargets: roundMoney(totalBranchDailyTargets),
-        invoices: salesRows.length,
+        invoices,
+        exchangeCount,
         notes: validateText(data.notes, "closing notes", 2000),
         status: "closed",
         createdBy: caller.name || caller.displayName || request.auth?.token?.name || "Unknown",
@@ -1468,12 +1862,16 @@ exports.createDailyClosing = onCall(
       const closingQuery = db.collection("dailyClosings")
         .where("branchId", "==", branchId)
         .where("businessDate", "==", storedBusinessDate);
-      await db.runTransaction(async (transaction) => {
-        const existingSnapshot = await transaction.get(closingQuery);
-        if (existingSnapshot.docs.some((doc) => doc.data()?.status !== "reopened")) {
-          throw new HttpsError("already-exists", "This business day is already closed");
-        }
-        transaction.create(closingRef, closingData);
+      await commitDailyClosingWithLock({
+        db,
+        closingRef,
+        closingQuery,
+        lockRef: businessDayLockRef,
+        branchId,
+        businessDate: storedBusinessDate,
+        shardRefs: initialMutationCounters.shardRefs,
+        initialMutationVersions: initialMutationCounters.mutationVersions,
+        closingData,
       });
 
       const closingDataForLog = { ...closingData };
@@ -1498,6 +1896,7 @@ exports.createDailyClosing = onCall(
           actualInstapay,
           totalSales: closingData.totalSales,
           refunds: closingData.refunds,
+          exchangeDifference: closingData.exchangeDifference,
           invoiceCancellationRefunds: closingData.invoiceCancellationRefunds,
           invoiceCancellationRefundCash: closingData.invoiceCancellationRefundCash,
           invoiceCancellationRefundVisa: closingData.invoiceCancellationRefundVisa,
@@ -1506,7 +1905,8 @@ exports.createDailyClosing = onCall(
           loans: closingData.loans,
           bonuses: closingData.bonuses,
           branchDailyTargets: closingData.branchDailyTargets,
-          invoices: salesRows.length,
+          invoices: closingData.invoices,
+          exchangeCount: closingData.exchangeCount,
         },
       };
     }
@@ -1531,42 +1931,49 @@ exports.reopenDailyClosing = onCall(
       const storedBusinessDate = toStoredBusinessDateKey(validBusinessDate);
       const db = admin.firestore();
 
-      const closingSnap = await db
-        .collection("dailyClosings")
+      const closingQuery = db.collection("dailyClosings")
         .where("branchId", "==", branchId)
-        .where("businessDate", "==", storedBusinessDate)
-        .get();
+        .where("businessDate", "==", storedBusinessDate);
+      const businessDayLockRef = getBusinessDayLockRef(db, branchId, validBusinessDate);
+      const branchSnap = await db.collection("branches").doc(branchId).get();
+      let closedDocs = [];
 
-      const closedDocs = closingSnap.docs.filter(
-        (doc) => doc.data()?.status !== "reopened"
-      );
+      await db.runTransaction(async (transaction) => {
+        const [closingSnap, lockSnap] = await Promise.all([
+          transaction.get(closingQuery),
+          transaction.get(businessDayLockRef),
+        ]);
+        closedDocs = closingSnap.docs.filter((doc) => doc.data()?.status !== "reopened");
+        if (closedDocs.length === 0) {
+          throw new HttpsError(
+            "failed-precondition",
+            "There is no active daily closing to reopen"
+          );
+        }
 
-      if (closedDocs.length === 0) {
-        throw new HttpsError(
-          "failed-precondition",
-          "There is no active daily closing to reopen"
-        );
-      }
-
-      const batch = db.batch();
-      const reopenedAt = FieldValue.serverTimestamp();
-
-      closedDocs.forEach((doc) => {
-        batch.update(doc.ref, {
-          status: "reopened",
-          reopenedAt,
-          reopenedBy: auth.uid,
-          reopenedByName: caller.name || caller.displayName || "Owner",
+        const lockData = lockSnap.exists ? lockSnap.data() || {} : {};
+        const gateVersion = Number.isSafeInteger(Number(lockData.gateVersion))
+          ? Number(lockData.gateVersion)
+          : 0;
+        const reopenedAt = FieldValue.serverTimestamp();
+        for (const doc of closedDocs) {
+          transaction.update(doc.ref, {
+            status: "reopened",
+            reopenedAt,
+            reopenedBy: auth.uid,
+            reopenedByName: caller.name || caller.displayName || "Owner",
+            updatedAt: FieldValue.serverTimestamp(),
+          });
+        }
+        transaction.set(businessDayLockRef, {
+          branchId,
+          businessDate: storedBusinessDate,
+          status: "open",
+          gateVersion: gateVersion + 1,
+          reopenedAt: FieldValue.serverTimestamp(),
           updatedAt: FieldValue.serverTimestamp(),
-        });
+        }, { merge: true });
       });
-
-      await batch.commit();
-
-      const branchSnap = await db
-        .collection("branches")
-        .doc(branchId)
-        .get();
 
       const branchName = branchSnap.exists
         ? branchSnap.data().name || ""
@@ -1643,11 +2050,13 @@ const sales = require("./sales");
 exports.createSale = sales.createSale;
 exports.cancelInvoice = sales.cancelInvoice;
 exports.partialRefund = sales.partialRefund;
+exports.exchangeInvoice = sales.exchangeInvoice;
 
-// POS customer lookup. Only the minimum fields required by the checkout UI
-// are returned; customer phone, notes, tags and purchase history are never
-// exposed by this callable.
+// POS customer lookup. Return only the customer's display name and precomputed
+// tier; spending totals, order counts, phone, notes and purchase history stay
+// on the server and are never exposed by this callable.
 const { normalizeEgyptianPhone, buildPhoneSearchCandidates } = require("./utils/phone");
+const { buildPosCustomerSummary } = require("./utils/customerTier");
 
 exports.lookupCustomerForSale = onCall(async (request) => {
   const { caller } = await requireRoles(request, ["owner", "supervisor", "branch_manager", "assistant_manager", "sales"]);
@@ -1685,11 +2094,7 @@ exports.lookupCustomerForSale = onCall(async (request) => {
   if (!customerDoc) return { customer: null };
   const customer = customerDoc.data() || {};
   return {
-    customer: {
-      name: typeof customer.name === "string" ? customer.name.slice(0, 150) : "",
-      totalSpent: Number.isFinite(Number(customer.totalSpent)) ? Number(customer.totalSpent) : 0,
-      ordersCount: Number.isFinite(Number(customer.ordersCount)) ? Number(customer.ordersCount) : 0,
-    },
+    customer: buildPosCustomerSummary(customer),
   };
 });
 

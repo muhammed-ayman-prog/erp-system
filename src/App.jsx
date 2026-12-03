@@ -32,6 +32,8 @@ const PurchasesV2 = lazy(() => import("./features/purchases/PurchasesV2"));
 const Invoices = lazy(() => import("./features/invoices/Invoices"));
 const Logs = lazy(() => import("./pages/Logs"));
 const Pricing = lazy(() => import("./pages/Pricing"));
+const RequiredPasswordChange = lazy(() => import("./pages/RequiredPasswordChange"));
+const RequiredEmailChange = lazy(() => import("./pages/RequiredEmailChange"));
 
 function AppLoading() {
   const { t } = useTranslate();
@@ -57,6 +59,22 @@ function App() {
   }, [lang]);
 
   if (loading) return <AppLoading />;
+
+  if (user?.passwordChangeRequired) {
+    return (
+      <Suspense fallback={<AppLoading />}>
+        <RequiredPasswordChange />
+      </Suspense>
+    );
+  }
+
+  if (user?.pendingEmail) {
+    return (
+      <Suspense fallback={<AppLoading />}>
+        <RequiredEmailChange />
+      </Suspense>
+    );
+  }
 
   return (
     <>
@@ -93,7 +111,7 @@ function App() {
               />
               
               {/* Dashboard */}
-              <Route element={<ProtectedRoute permissions={[PERMISSIONS.REPORTS_VIEW, PERMISSIONS.SALES_VIEW]} />}>
+              <Route element={<ProtectedRoute ownerOnly />}>
                 <Route path="/dashboard" element={<Dashboard />} />
               </Route>
 

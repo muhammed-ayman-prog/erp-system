@@ -1,3 +1,6 @@
+import { getReturnAmount } from "../../utils/returnAmount.js";
+import { isExchangeReplacementSale } from "../../utils/exchangeRecords.js";
+
   import { db } from "../../firebaseDb";
   import useInvoices from "./hooks/useInvoices";
   import { useEffect, useState, useMemo, useCallback } from "react";
@@ -30,6 +33,7 @@ import AppFilterBar from "../../components/ui/AppFilterBar";
   import InvoiceTable from "./components/InvoiceTable";
   import RefundModal from "./components/RefundModal";
   import CancelModal from "./components/CancelModal";
+  import ExchangeModal from "./components/ExchangeModal";
   import InvoiceDetails from "./components/InvoiceDetails";
   import handleCancel from "./services/cancelInvoice";
   import useInvoiceFilters from "./hooks/useInvoiceFilters";
@@ -40,7 +44,7 @@ import AppFilterBar from "../../components/ui/AppFilterBar";
   import useSearch from "./hooks/useSearch";
   import logAction from "../../utils/logAction";
   import { useAuth } from "../../store/useAuth";
-  import { getTodayRange } from "../../utils/dateFilter.js";
+  import { getTodayRange, isDateInRange } from "../../utils/dateFilter.js";
 import { subscribeBranches } from "../../constants/branches";
 import { getEffectiveBranchId } from "../../utils/branchAccess";
   import useResponsive from "./hooks/useResponsive";
@@ -54,7 +58,12 @@ import {
 } from "./utils/invoiceHelpers";
 import useDropdown from "./hooks/useDropdown";
 import useReturns from "./hooks/useReturns";
+import useExchanges from "./hooks/useExchanges";
 import useReturnFilters from "./hooks/useReturnFilters";
+import {
+  buildExchangeRecordsForDisplay,
+  buildExchangeReplacementRows,
+} from "./utils/exchangeInvoiceRows.js";
   const branchNameMap = {
   "City Stars": "cityStars",
   "City Stars 2": "cityStars2",
@@ -62,7 +71,8 @@ import useReturnFilters from "./hooks/useReturnFilters";
   "Abbas Akkad 2": "abbasAkkad2",
   "Abbas Akkad 3": "abbasAkkad3",
   "El Obour": "elObour",
-  "El Rehab": "elRehab"
+  "El Rehab": "elRehab",
+  "Madinty": "madinty"
 };
 
   export default function Invoices() {
@@ -111,6 +121,12 @@ const {
   allBranches:
     user?.role === "owner" &&
     effectiveBranch === "all",
+  user,
+});
+
+const { exchanges, loadingExchanges } = useExchanges({
+  branchId: effectiveBranch,
+  allBranches: user?.role === "owner" && effectiveBranch === "all",
   user,
 });
 
@@ -185,6 +201,7 @@ const {
     const [showConfirm, setShowConfirm] = useState(false);
     // Exchange state
     const [showRefundPopup, setShowRefundPopup] = useState(false);
+    const [showExchangePopup, setShowExchangePopup] = useState(false);
     const [selectedSeller, setSelectedSeller] = useState("all");
 
     const [invoiceStatusFilter, setInvoiceStatusFilter] = useState("all");
@@ -226,7 +243,7 @@ const {
 
   useEffect(() => {
     const shouldLockBody =
-      showInvoicePopup || showRefundPopup || showConfirm;
+      showInvoicePopup || showRefundPopup || showExchangePopup || showConfirm;
 
     const previousOverflow = document.body.style.overflow;
     if (shouldLockBody) {
@@ -236,7 +253,7 @@ const {
     return () => {
       document.body.style.overflow = previousOverflow;
     };
-  }, [showInvoicePopup, showRefundPopup, showConfirm]);
+  }, [showInvoicePopup, showRefundPopup, showExchangePopup, showConfirm]);
 
   useEffect(() => {
     const style = document.createElement("style");
@@ -317,18 +334,53 @@ const filteredReturns = useReturnFilters({
   branchFilter,
   showBranchFilter,
 });
+
+// Canonical exchange docs are preferred. Replacement sale documents provide
+// a second, persisted source so the table can still reconcile the chain while
+// the collection-wide exchange listener catches up.
+const exchangeRecordsForDisplay = useMemo(
+  () => buildExchangeRecordsForDisplay(exchanges, sales),
+  [exchanges, sales]
+);
+
+const filteredExchanges = useMemo(() => exchangeRecordsForDisplay.filter((exchange) => {
+  const searchableText = [
+    exchange.sourceInvoiceNumber,
+    exchange.replacementInvoiceNumber,
+    exchange.rootInvoiceNumber,
+    exchange.customerName,
+    exchange.employeeName,
+    exchange.branchName,
+  ].filter(Boolean).join(" ").toLowerCase();
+
+  const matchSearch = !searchKey || searchableText.includes(searchKey);
+  const matchSeller = selectedSeller === "all" || exchange.employeeName === selectedSeller;
+  const matchPayment = paymentFilter === "all" || paymentFilter === "cash";
+  const matchBranch = !showBranchFilter || branchFilter === "all" || exchange.branchId === branchFilter;
+  const matchDate = isDateInRange(exchange.businessDate || exchange.createdAt, fromDate, toDate);
+
+  return matchSearch && matchSeller && matchPayment && matchBranch && matchDate;
+}), [exchangeRecordsForDisplay, searchKey, selectedSeller, paymentFilter, branchFilter, showBranchFilter, fromDate, toDate]);
+
 const combinedRows = useMemo(() => {
-  // تجهيز فواتير البيع
-  const saleRows = filteredInvoices.map((sale) => ({
-    ...sale,
-    rowType: "sale",
-    rowId: `sale-${sale.id}`,
-  }));
+  // Ordinary invoices remain normal sale rows. Replacement documents get a
+  // dedicated linked row below, avoiding duplicates and making them actionable.
+  const saleRows = filteredInvoices
+    .filter((sale) => !isExchangeReplacementSale(sale))
+    .map((sale) => ({
+      ...sale,
+      rowType: "sale",
+      rowId: `sale-${sale.id}`,
+    }));
+
+  const replacementRows = buildExchangeReplacementRows(filteredExchanges, sales);
 
   // تجميع مستندات المرتجعات حسب returnId
   const returnGroups = new Map();
 
   filteredReturns.forEach((item) => {
+    // Exchange returns have their own linked history and must not appear as a cash-refund row.
+    if (item?.isExchange === true || String(item?.type || "").toLowerCase() === "exchange" || item?.exchangeId) return;
     const groupId = item.returnId || item.id;
 
     if (!returnGroups.has(groupId)) {
@@ -345,7 +397,7 @@ const combinedRows = useMemo(() => {
 
     const group = returnGroups.get(groupId);
 
-    group.totalRefund += Number(item.price || 0);
+    group.totalRefund += getReturnAmount(item);
     group.totalQuantity += Number(item.quantity || 0);
 
     if (
@@ -393,22 +445,22 @@ const combinedRows = useMemo(() => {
     return Number.isNaN(date) ? 0 : date;
   };
 
-  return [...saleRows, ...returnRows].sort((a, b) => {
+  return [...saleRows, ...replacementRows, ...returnRows].sort((a, b) => {
     const dateA = getTimestamp(
       a.rowType === "return"
         ? a.refundDate
-        : a.saleDate || a.createdAt
+        : a.businessDate || a.saleDate || a.createdAt
     );
 
     const dateB = getTimestamp(
       b.rowType === "return"
         ? b.refundDate
-        : b.saleDate || b.createdAt
+        : b.businessDate || b.saleDate || b.createdAt
     );
 
     return dateB - dateA;
   });
-}, [filteredInvoices, filteredReturns, sales]);
+}, [filteredInvoices, filteredReturns, filteredExchanges, sales]);
  const {
       page,
       setPage,
@@ -424,6 +476,7 @@ const combinedRows = useMemo(() => {
   const totals = useFinancialTotals({
   sales: filteredInvoices,
   returns: filteredReturns,
+  exchanges: filteredExchanges,
 });
 
   
@@ -471,6 +524,8 @@ const combinedRows = useMemo(() => {
   setPreviousReturns,
   groupedReturns,
   liveReturns,
+  exchangeHistory,
+  linkedInvoices,
 } = useInvoiceReturns(selectedInvoice);
 const {
   loading,
@@ -527,6 +582,31 @@ const {
  
 const handleSelectInvoiceRow = async (row) => {
   setDropdownOpen(false);
+
+  // Exchange replacement rows are linked invoice documents. Prefer the live
+  // sales snapshot, and fetch by document ID if the listener has not loaded it.
+  if (row.rowType === "exchangeReplacement") {
+    const linkedInvoice = sales.find((sale) => sale.id === row.id);
+    if (linkedInvoice) {
+      setSelectedInvoice(linkedInvoice);
+      setShowInvoicePopup(true);
+      return;
+    }
+
+    try {
+      const invoiceSnap = await getDoc(doc(db, "sales", row.id));
+      if (!invoiceSnap.exists()) {
+        toast.error(lang === "ar" ? "فاتورة البديل غير موجودة" : "Replacement invoice not found");
+        return;
+      }
+      setSelectedInvoice({ id: invoiceSnap.id, ...invoiceSnap.data() });
+      setShowInvoicePopup(true);
+    } catch (error) {
+      console.error("Error loading replacement invoice:", error);
+      toast.error(lang === "ar" ? "حدث خطأ أثناء تحميل فاتورة البديل" : "Failed to load replacement invoice");
+    }
+    return;
+  }
 
   // فاتورة بيع عادية
   if (row.rowType !== "return") {
@@ -630,12 +710,8 @@ const handleSelectInvoiceRow = async (row) => {
     />
   </div>
 </div>
-        {/*  CARDS */}
-       <InvoiceCards
-          totals={totals}
-          t={t}
-        />
-      
+        {/* Invoice filters are shown first so users can narrow the period and
+            records before reviewing the financial summary below. */}
       <InvoiceFilters
   fromDate={fromDate}
   setFromDate={setFromDate}
@@ -655,7 +731,15 @@ const handleSelectInvoiceRow = async (row) => {
   setBranchFilter={setBranchFilter}
   branches={branches}
   t={t}
+  tt={tt}
+  lang={lang}
 />
+
+        {/* Financial summary */}
+       <InvoiceCards
+          totals={totals}
+          t={t}
+        />
 
         
 
@@ -668,8 +752,10 @@ const handleSelectInvoiceRow = async (row) => {
         >
           <InvoiceTable
             isMobile={isMobile}
-            loadingSales={loadingSales || loadingReturns}
+            loadingSales={loadingSales || loadingReturns || loadingExchanges}
             paginated={paginated}
+            sales={sales}
+            exchanges={exchangeRecordsForDisplay}
             selectedInvoice={selectedInvoice}
             setSelectedInvoice={setSelectedInvoice}
             onSelectRow={handleSelectInvoiceRow}
@@ -796,12 +882,16 @@ const handleSelectInvoiceRow = async (row) => {
                   action={action}
                   setAction={setAction}
                   setShowRefundPopup={setShowRefundPopup}
+                  setShowExchangePopup={setShowExchangePopup}
+                  canExchange={["owner", "supervisor", "branch_manager", "assistant_manager"].includes(String(user?.role || "").toLowerCase())}
                   setShowConfirm={setShowConfirm}
                   formatDateTime={formatDateTime}
                   formatDate={formatDate}
                   netTotal={netTotal}
                   previousReturns={previousReturns}
                   groupedReturns={groupedReturns}
+                  exchangeHistory={exchangeHistory}
+                  linkedInvoices={linkedInvoices}
                   getKey={getKey}
                   isFullyRefunded={isFullyRefunded}
                 />
@@ -829,6 +919,21 @@ const handleSelectInvoiceRow = async (row) => {
   setRefundPaymentMethod={setRefundPaymentMethod}
   isFullyRefunded={isFullyRefunded}
 />
+        {showExchangePopup && selectedInvoice && (
+          <ExchangeModal
+            open={showExchangePopup}
+            selectedInvoice={selectedInvoice}
+            liveReturns={liveReturns}
+            exchangeHistory={exchangeHistory}
+            lang={lang}
+            t={t}
+            isMobile={isMobile}
+            onClose={() => setShowExchangePopup(false)}
+            setInvoices={setInvoices}
+            setSelectedInvoice={setSelectedInvoice}
+            setPreviousReturns={setPreviousReturns}
+          />
+        )}
         {/*  CONFIRM MODAL */}
         <CancelModal
           showConfirm={showConfirm}

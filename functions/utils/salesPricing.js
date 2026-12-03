@@ -6,6 +6,11 @@ const toNumber = (value) => {
   const number = Number(value);
   return Number.isFinite(number) ? number : 0;
 };
+const isProductArchived = (product) => Boolean(
+  product?.isArchived === true ||
+  product?.archived === true ||
+  String(product?.status || "").trim().toLowerCase() === "archived"
+);
 
 function getGrade(product) {
   const source = `${product?.category || ""} ${product?.pricingTier || ""}`.toLowerCase();
@@ -31,7 +36,7 @@ function getRecordCost(product) {
 function resolveCanonicalItem(item, catalog) {
   if (item.isReturned) return item;
   const product = catalog.products.get(String(item.id));
-  if (!product || product.isArchived) throw new HttpsError("failed-precondition", `Product ${item.id} is unavailable`);
+  if (!product || isProductArchived(product)) throw new HttpsError("failed-precondition", `Product ${item.id} is unavailable`);
 
   const category = String(product.category || "").toLowerCase();
   const containerType = String(item.containerType || "").toLowerCase().trim();
@@ -70,7 +75,7 @@ function resolveCanonicalItem(item, catalog) {
     const normalizeContainer = (value) => String(value || "").toLowerCase().trim();
     if (containerType === "box") {
       const container = item.containerId ? catalog.products.get(String(item.containerId)) : null;
-      if (!container || container.isArchived) throw new HttpsError("failed-precondition", "Selected box/container is unavailable");
+      if (!container || isProductArchived(container)) throw new HttpsError("failed-precondition", "Selected box/container is unavailable");
       // The selected container record is the authoritative base price for every box.
       // The previous French-only branch read the oil product's price instead, while
       // the sales UI displays the selected box's price. This caused valid French box
@@ -110,7 +115,7 @@ function resolveCanonicalItem(item, catalog) {
       }
       seen.add(oilId);
       const oilProduct = catalog.products.get(oilId);
-      if (!oilProduct || oilProduct.isArchived) throw new HttpsError("failed-precondition", "An oil component is unavailable");
+      if (!oilProduct || isProductArchived(oilProduct)) throw new HttpsError("failed-precondition", "An oil component is unavailable");
       const costPerML = getRecordCost(oilProduct);
       oilCost += costPerML * quantityML;
       return {
@@ -210,4 +215,4 @@ function applyCanonicalPricing(cart, catalog) {
   });
 }
 
-module.exports = { loadSaleCatalog, applyCanonicalPricing, resolveCanonicalItem, roundMoney };
+module.exports = { loadSaleCatalog, applyCanonicalPricing, resolveCanonicalItem, isProductArchived, roundMoney };

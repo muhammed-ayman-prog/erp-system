@@ -10,6 +10,10 @@ import {
   useMemo,
   useEffect
 } from "react";
+import { collection, onSnapshot, query, where } from "firebase/firestore";
+import { httpsCallable } from "firebase/functions";
+import { functions } from "../../firebaseFunctions";
+import { db } from "../../firebaseDb";
 import { useAuth } from "../../store/useAuth";
 import { useApp } from "../../store/useApp";
 import { theme } from "../../theme";
@@ -24,24 +28,28 @@ import EditBranchDailyTargetDialog from "./dialogs/EditBranchDailyTargetDialog";
 import ExpensesSection from "./sections/ExpensesSection";
 import LoansSection from "./sections/LoansSection";
 import BonusesSection from "./sections/BonusesSection";
+import { isActiveFinancialRecord } from "./utils/recordStatus.mjs";
 import useExpenses from "./hooks/useExpenses";
 import useLoans from "./hooks/useLoans";
 import useBonuses from "./hooks/useBonuses";
 import toast from "../../utils/localizedToast";
-import { getRecordBusinessDate, getBusinessDateKey } from "../../utils/businessDay";
+import { getRecordBusinessDate, getBusinessDateKey, normalizeBusinessDateKey } from "../../utils/businessDay";
 import AppFilterChips from "../../components/ui/AppFilterChips";
 import { getTodayRange } from "../../utils/dateFilter";
 import { getEffectiveBranchId, ALL_ASSIGNED_BRANCHES } from "../../utils/branchAccess";
 import { getBranchesForUser } from "../../constants/branches";
+import { normalizeRole } from "../../utils/permissions";
+import { getCancellationDetails } from "./utils/recordStatus.mjs";
 const isBusinessDateInRange = (record, fromDate, toDate) => {
   if (!fromDate && !toDate) return true;
   const dateKey = getRecordBusinessDate(record, ["createdAt"]);
   return Boolean(dateKey && (!fromDate || dateKey >= fromDate) && (!toDate || dateKey <= toDate));
 };
 export default function Expenses() {
-  const { t } = useTranslate();
+  const { t, lang } = useTranslate();
   const { user } = useAuth();
   const { selectedBranch } = useApp();
+  const canViewLoansAndBonuses = ["owner", "supervisor", "branch_manager"].includes(normalizeRole(user?.role));
   const [operationBranchSelection, setOperationBranchSelection] = useState({
     scopeKey: "",
     branchId: "",
@@ -74,6 +82,9 @@ export default function Expenses() {
 
 
   const [tab, setTab] = useState("expenses");
+  useEffect(() => {
+    if (!canViewLoansAndBonuses && tab !== "expenses") setTab("expenses");
+  }, [canViewLoansAndBonuses, tab]);
 const todayRange = getTodayRange();
 
 const [fromDate, setFromDate] =
@@ -85,6 +96,9 @@ const [toDate, setToDate] =
   const writeBranchId = branchToUse === ALL_ASSIGNED_BRANCHES
     ? operationBranchId
     : branchToUse;
+  const closingScopeKey = `${user?.uid || ""}::${branchToUse || ""}`;
+  const [closingState, setClosingState] = useState({ scopeKey: "", queryKey: "", loaded: false, closedKeys: [] });
+
 
 useEffect(() => {
   if (!user) return undefined;
@@ -124,10 +138,10 @@ useEffect(() => {
 });
 
 const loansHook = useLoans({
-  branchId: branchToUse,
+  branchId: canViewLoansAndBonuses ? branchToUse : "",
   role: user?.role,
   user,
-  writeBranchId,
+  writeBranchId: canViewLoansAndBonuses ? writeBranchId : "",
   t,
 });
 const {
@@ -156,14 +170,16 @@ const {
   isUpdatingExpense,
   handleAddExpense,
   handleUpdateExpense,
+  handleDeleteExpense,
+  deletingExpenseId,
   expenseCategories,
   filterCategories,
 } = expensesHook;
 const bonusesHook = useBonuses({
-  branchId: branchToUse,
+  branchId: canViewLoansAndBonuses ? branchToUse : "",
   role: user?.role,
   user,
-  writeBranchId,
+  writeBranchId: canViewLoansAndBonuses ? writeBranchId : "",
   t,
 });
 const {
@@ -202,12 +218,14 @@ const {
 
   handleAddLoan,
   handleUpdateLoan,
+  handleDeleteLoan,
+  deletingLoanId,
 
-  getFilteredLoans,
 } = loansHook;
 
 const {
   bonuses,
+  branchDailyTargets,
   selectedBonusEmployee,
   setSelectedBonusEmployee,
 
@@ -240,9 +258,9 @@ const {
 
   handleAddBonus,
   handleUpdateBonus,
+  handleDeleteBonus,
+  deletingBonusId,
 
-  getFilteredBonuses,
-  getFilteredBranchDailyTargets,
   branchDailyTargetAmount,
   setBranchDailyTargetAmount,
   branchDailyTargetNote,
@@ -261,6 +279,8 @@ const {
   setEditBranchDailyTargetBusinessDate,
   isUpdatingBranchDailyTarget,
   handleUpdateBranchDailyTarget,
+  handleDeleteBranchDailyTarget,
+  deletingBranchDailyTargetId,
 } = bonusesHook;
 
   const [search, setSearch] = useState("");
@@ -328,7 +348,8 @@ const filteredExpenses = useMemo(() => {
   selectedCategory,
   search
 ]);
-const totalExpenses = filteredExpenses.reduce(
+const activeFilteredExpenses = filteredExpenses.filter(isActiveFinancialRecord);
+const totalExpenses = activeFilteredExpenses.reduce(
   (sum, expense) => sum + (expense.amount || 0),
   0
 );
@@ -336,8 +357,8 @@ const totalExpenses = filteredExpenses.reduce(
 
 
 const categoryTotals = useMemo(
-  () => calculateCategoryTotals(filteredExpenses),
-  [filteredExpenses]
+  () => calculateCategoryTotals(activeFilteredExpenses),
+  [activeFilteredExpenses]
 );
 
 const topCategory = useMemo(
@@ -345,27 +366,187 @@ const topCategory = useMemo(
   [categoryTotals]
 );
 
-const employeeNames = useMemo(
-  () => getEmployeeNames(loans, bonuses),
-  [loans, bonuses]
+// Role changes can happen while this page remains mounted. Mask sensitive arrays
+// synchronously (not only after the hooks' effects clear their state) so a user
+// who loses access cannot briefly see or export stale loans/bonuses.
+const visibleLoans = useMemo(
+  () => canViewLoansAndBonuses ? loans : [],
+  [canViewLoansAndBonuses, loans]
+);
+const visibleBonuses = useMemo(
+  () => canViewLoansAndBonuses ? bonuses : [],
+  [canViewLoansAndBonuses, bonuses]
+);
+const visibleBranchDailyTargets = useMemo(
+  () => canViewLoansAndBonuses ? branchDailyTargets : [],
+  [canViewLoansAndBonuses, branchDailyTargets]
 );
 
-const filteredLoans = getFilteredLoans({
-  selectedEmployee,
-  fromDate,
-  toDate,
-});
+const employeeNames = useMemo(
+  () => getEmployeeNames(visibleLoans, visibleBonuses),
+  [visibleLoans, visibleBonuses]
+);
 
-const filteredBonuses = getFilteredBonuses({
-  selectedEmployee,
-  fromDate,
-  toDate,
-});
+const filteredLoans = useMemo(() => {
+  if (!canViewLoansAndBonuses) return [];
 
-const filteredBranchDailyTargets = getFilteredBranchDailyTargets({
-  fromDate,
-  toDate,
-});
+  return visibleLoans.filter((loan) => {
+    const employeeOk = selectedEmployee === "all" ||
+      String(loan.employeeName || "").trim() === String(selectedEmployee || "").trim() ||
+      String(loan.employeeId || "").trim() === String(selectedEmployee || "").trim();
+    return employeeOk && isBusinessDateInRange(loan, fromDate, toDate);
+  });
+}, [canViewLoansAndBonuses, visibleLoans, selectedEmployee, fromDate, toDate]);
+
+const filteredBonuses = useMemo(() => {
+  if (!canViewLoansAndBonuses) return [];
+
+  return visibleBonuses.filter((bonus) => {
+    const employeeOk = selectedEmployee === "all" || bonus.employeeId === selectedEmployee;
+    return employeeOk && isBusinessDateInRange(bonus, fromDate, toDate);
+  });
+}, [canViewLoansAndBonuses, visibleBonuses, selectedEmployee, fromDate, toDate]);
+
+const filteredBranchDailyTargets = useMemo(() => {
+  if (!canViewLoansAndBonuses) return [];
+
+  return visibleBranchDailyTargets
+    .filter((target) => isBusinessDateInRange(target, fromDate, toDate))
+    .sort((a, b) => (
+      getRecordBusinessDate(b, ["createdAt"]).localeCompare(
+        getRecordBusinessDate(a, ["createdAt"])
+      )
+    ));
+}, [canViewLoansAndBonuses, visibleBranchDailyTargets, fromDate, toDate]);
+
+const recordsForLockCheck = useMemo(() => {
+  if (!canViewLoansAndBonuses || tab === "expenses") return filteredExpenses;
+  if (tab === "loans") return filteredLoans;
+  return [...filteredBonuses, ...filteredBranchDailyTargets];
+}, [canViewLoansAndBonuses, tab, filteredExpenses, filteredLoans, filteredBonuses, filteredBranchDailyTargets]);
+
+// Only subscribe to closing dates represented in the currently visible table.
+// This avoids loading the branch's entire daily-closing history just to decide
+// whether the visible rows can be edited or cancelled.
+const closingQueryGroups = useMemo(() => {
+  const datesByBranch = new Map();
+  recordsForLockCheck.forEach((record) => {
+    const branchId = String(record?.branchId || "").trim();
+    const businessDate = normalizeBusinessDateKey(getRecordBusinessDate(record, ["createdAt"]));
+    if (!branchId || !businessDate) return;
+    if (!datesByBranch.has(branchId)) datesByBranch.set(branchId, new Set());
+    const storedDate = businessDate.split("-").map(Number).join("-");
+    datesByBranch.get(branchId).add(storedDate);
+  });
+
+  const groups = [];
+  for (const [branchId, dateSet] of datesByBranch.entries()) {
+    const dates = [...dateSet].sort();
+    for (let index = 0; index < dates.length; index += 30) {
+      groups.push({ branchId, businessDates: dates.slice(index, index + 30) });
+    }
+  }
+  return groups;
+}, [recordsForLockCheck]);
+const closingQueryKey = JSON.stringify(closingQueryGroups);
+
+useEffect(() => {
+  let active = true;
+  let failed = false;
+  const snapshots = new Map();
+  const unsubscribers = [];
+  setClosingState({ scopeKey: closingScopeKey, queryKey: closingQueryKey, loaded: false, closedKeys: [] });
+
+  if (!user) return undefined;
+  if (!closingQueryGroups.length) {
+    setClosingState({ scopeKey: closingScopeKey, queryKey: closingQueryKey, loaded: true, closedKeys: [] });
+    return undefined;
+  }
+
+  const handleError = (error) => {
+    if (!active || failed) return;
+    failed = true;
+    console.error("Expense actions closing-status load failed:", error);
+    setClosingState({ scopeKey: closingScopeKey, queryKey: closingQueryKey, loaded: false, closedKeys: [] });
+    unsubscribers.forEach((unsubscribe) => unsubscribe());
+  };
+
+  // Assistant Managers can read expenses but not the sensitive daily-closing
+  // amounts. Return only the open/closed flags through a scoped callable.
+  if (normalizeRole(user?.role) === "assistant_manager") {
+    const getBusinessDayStatuses = httpsCallable(functions, "getBusinessDayStatuses");
+    // Keep each callable request within the server's limits (20 groups / 300 dates)
+    // even when the user clears the date filter and the table spans a long history.
+    const requestChunks = [];
+    let currentGroups = [];
+    let currentDateCount = 0;
+    for (const group of closingQueryGroups) {
+      if (currentGroups.length >= 20 || currentDateCount + group.businessDates.length > 300) {
+        requestChunks.push(currentGroups);
+        currentGroups = [];
+        currentDateCount = 0;
+      }
+      currentGroups.push(group);
+      currentDateCount += group.businessDates.length;
+    }
+    if (currentGroups.length) requestChunks.push(currentGroups);
+
+    Promise.all(requestChunks.map((groups) => getBusinessDayStatuses({ groups })))
+      .then((results) => {
+        if (!active) return;
+        const closedKeys = results.flatMap((result) =>
+          Array.isArray(result.data?.closedKeys) ? result.data.closedKeys : []
+        );
+        setClosingState({
+          scopeKey: closingScopeKey,
+          queryKey: closingQueryKey,
+          loaded: true,
+          closedKeys: [...new Set(closedKeys)],
+        });
+      })
+      .catch(handleError);
+    return () => { active = false; };
+  }
+
+  closingQueryGroups.forEach((group, index) => {
+    const closingQuery = query(
+      collection(db, "dailyClosings"),
+      where("branchId", "==", group.branchId),
+      where("businessDate", "in", group.businessDates)
+    );
+    const unsubscribe = onSnapshot(
+      closingQuery,
+      (snapshot) => {
+        if (!active || failed) return;
+        snapshots.set(index, snapshot.docs.map((document) => ({ id: document.id, ...document.data() })));
+        if (snapshots.size !== closingQueryGroups.length) return;
+        const closedKeys = [...snapshots.values()].flat()
+          .filter((closing) => closing?.status !== "reopened")
+          .map((closing) => {
+            const dateKey = normalizeBusinessDateKey(closing?.businessDate);
+            return closing?.branchId && dateKey ? `${closing.branchId}::${dateKey}` : "";
+          })
+          .filter(Boolean);
+        setClosingState({ scopeKey: closingScopeKey, queryKey: closingQueryKey, loaded: true, closedKeys });
+      },
+      handleError
+    );
+    unsubscribers.push(unsubscribe);
+  });
+
+  return () => {
+    active = false;
+    unsubscribers.forEach((unsubscribe) => unsubscribe());
+  };
+}, [user, closingScopeKey, closingQueryKey, closingQueryGroups]);
+
+const isRecordDayOpen = (record) => {
+  if (closingState.scopeKey !== closingScopeKey || closingState.queryKey !== closingQueryKey || !closingState.loaded) return null;
+  const branchId = String(record?.branchId || "").trim();
+  const businessDate = normalizeBusinessDateKey(getRecordBusinessDate(record, ["createdAt"]));
+  if (!branchId || !businessDate) return null;
+  return !closingState.closedKeys.includes(`${branchId}::${businessDate}`);
+};
 
 
 
@@ -373,6 +554,7 @@ const filteredBranchDailyTargets = getFilteredBranchDailyTargets({
 
 
 const exportToExcel = async () => {
+  if (!canViewLoansAndBonuses && tab !== "expenses") return;
 
   let data = [];
 
@@ -381,7 +563,9 @@ const exportToExcel = async () => {
       amount: e.amount,
       category: e.category || "عام",
       note: e.note || "",
-      date: getRecordBusinessDate(e, ["createdAt"])
+      date: getRecordBusinessDate(e, ["createdAt"]),
+      status: isActiveFinancialRecord(e) ? t("expenses.activeRecord") : t("expenses.cancelledRecord"),
+      cancellationDetails: getCancellationDetails(e, lang),
     }));
   }
 
@@ -390,7 +574,9 @@ const exportToExcel = async () => {
     employee: l.employeeName,
     amount: l.amount,
     note: l.note || "",
-    date: getRecordBusinessDate(l, ["createdAt"])
+    date: getRecordBusinessDate(l, ["createdAt"]),
+    status: isActiveFinancialRecord(l) ? t("expenses.activeRecord") : t("expenses.cancelledRecord"),
+    cancellationDetails: getCancellationDetails(l, lang),
   }));
 }
 
@@ -403,14 +589,18 @@ const exportToExcel = async () => {
         amount: bonus.amount,
         note: bonus.note || "",
         date: getRecordBusinessDate(bonus, ["createdAt"]),
+        status: isActiveFinancialRecord(bonus) ? t("expenses.activeRecord") : t("expenses.cancelledRecord"),
+        cancellationDetails: getCancellationDetails(bonus, lang),
       })),
       ...filteredBranchDailyTargets.map((target) => ({
-        type: "Branch Daily Target",
+        type: "Branch Daily Bonus",
         employee: "",
         branch: target.branchName || target.branchId || "",
         amount: target.amount,
         note: target.note || "",
         date: getRecordBusinessDate(target, ["createdAt"]),
+        status: isActiveFinancialRecord(target) ? t("expenses.activeRecord") : t("expenses.cancelledRecord"),
+        cancellationDetails: getCancellationDetails(target, lang),
       })),
     ];
 }
@@ -426,7 +616,7 @@ const exportToExcel = async () => {
   );
 
   if (saved) {
-    toast.success("تم تصدير التقرير");
+    toast.success(t("expenses.exportSuccess"));
   }
 };
 
@@ -438,6 +628,7 @@ const exportToExcel = async () => {
       <ExpenseHeader />
       <ExpenseTabs
   activeTab={tab}
+  allowedTabs={canViewLoansAndBonuses ? undefined : ["expenses"]}
   onChange={setTab}
   resetFilters={() => {
     setSearch("");
@@ -573,6 +764,7 @@ const exportToExcel = async () => {
     tableSort={tableSort}
     handleTableSort={handleTableSort}
     filteredExpenses={filteredExpenses}
+    activeFilteredExpenses={activeFilteredExpenses}
     branches={authorizedBranches}
     sortItems={(items) =>
   sortItems(items, tableSort)
@@ -582,6 +774,9 @@ const exportToExcel = async () => {
     setEditAmount={setEditAmount}
     setEditNote={setEditNote}
     setEditCategory={setEditCategory}
+    handleDeleteExpense={handleDeleteExpense}
+    deletingExpenseId={deletingExpenseId}
+    isRecordDayOpen={isRecordDayOpen}
   />
 )}
 
@@ -612,7 +807,7 @@ const exportToExcel = async () => {
   onSubmit={handleUpdateExpense}
 />
 <EditLoanDialog
-  open={!!editingLoan}
+  open={canViewLoansAndBonuses && !!editingLoan}
   onClose={() => setEditingLoan(null)}
   employee={editEmployeeData}
   setEmployee={setEditEmployeeData}
@@ -627,7 +822,7 @@ const exportToExcel = async () => {
   onSubmit={handleUpdateLoan}
 />
 <EditBonusDialog
-  open={!!editingBonus}
+  open={canViewLoansAndBonuses && !!editingBonus}
   onClose={() => setEditingBonus(null)}
   employee={bonusEditEmployee}
   setEmployee={setBonusEditEmployee}
@@ -642,7 +837,7 @@ const exportToExcel = async () => {
   onSubmit={handleUpdateBonus}
 />
 <EditBranchDailyTargetDialog
-  open={!!editingBranchDailyTarget}
+  open={canViewLoansAndBonuses && !!editingBranchDailyTarget}
   onClose={() => setEditingBranchDailyTarget(null)}
   amount={editBranchDailyTargetAmount}
   setAmount={setEditBranchDailyTargetAmount}
@@ -654,7 +849,7 @@ const exportToExcel = async () => {
   onSubmit={handleUpdateBranchDailyTarget}
 />
 
-{tab === "loans" && (
+{canViewLoansAndBonuses && tab === "loans" && (
   <LoansSection
     employeeLoans={filteredLoans}
     branches={authorizedBranches}
@@ -687,11 +882,14 @@ const exportToExcel = async () => {
     setEditEmployeeData={setEditEmployeeData}
     setEditAmount={setLoanEditAmount}
     setEditNote={setLoanEditNote}
+    handleDeleteLoan={handleDeleteLoan}
+    deletingLoanId={deletingLoanId}
+    isRecordDayOpen={isRecordDayOpen}
 />
 )}
 
 
-{tab === "bonus" && (
+{canViewLoansAndBonuses && tab === "bonus" && (
   <BonusesSection
      employeeBonuses={filteredBonuses}
      branches={authorizedBranches}
@@ -740,6 +938,11 @@ const exportToExcel = async () => {
       setEditBranchDailyTargetAmount(String(target.amount ?? ""));
       setEditBranchDailyTargetNote(target.note || "");
     }}
+    handleDeleteBonus={handleDeleteBonus}
+    deletingBonusId={deletingBonusId}
+    handleDeleteBranchDailyTarget={handleDeleteBranchDailyTarget}
+    deletingBranchDailyTargetId={deletingBranchDailyTargetId}
+    isRecordDayOpen={isRecordDayOpen}
   />
 )}
 

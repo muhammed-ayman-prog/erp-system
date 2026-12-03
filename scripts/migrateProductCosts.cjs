@@ -7,16 +7,22 @@
  *   set GOOGLE_APPLICATION_CREDENTIALS=C:\\path\\to\\admin-service-account.json
  *   set GCLOUD_PROJECT=erp-system-8179a
  *   set APPLY_PRODUCT_COST_MIGRATION=YES
+ *   set CONFIRM_PRODUCT_COST_MIGRATION_PROJECT=erp-system-8179a
  *   node scripts/migrateProductCosts.cjs
  */
 const admin = require("firebase-admin");
 
 const PROJECT_ID = process.env.GCLOUD_PROJECT || process.env.FIREBASE_PROJECT_ID;
 const APPLY = process.env.APPLY_PRODUCT_COST_MIGRATION === "YES";
+const CONFIRMED_PROJECT = process.env.CONFIRM_PRODUCT_COST_MIGRATION_PROJECT || "";
 const BATCH_SIZE = 200; // two writes per product; stay below Firestore's 500-write limit.
 
 if (!PROJECT_ID) {
   console.error("Set GCLOUD_PROJECT (or FIREBASE_PROJECT_ID) before running this script.");
+  process.exit(1);
+}
+if (APPLY && CONFIRMED_PROJECT !== PROJECT_ID) {
+  console.error(`Refusing to apply: set CONFIRM_PRODUCT_COST_MIGRATION_PROJECT to the exact project ID (${PROJECT_ID}).`);
   process.exit(1);
 }
 
@@ -40,7 +46,7 @@ async function main() {
   console.log(`Mode: ${APPLY ? "APPLY" : "DRY RUN"}`);
 
   if (!APPLY) {
-    console.log("No data changed. Review the count, back up Firestore, then rerun with APPLY_PRODUCT_COST_MIGRATION=YES.");
+    console.log("No data changed. Review the count, back up Firestore, then rerun only after setting APPLY_PRODUCT_COST_MIGRATION=YES and CONFIRM_PRODUCT_COST_MIGRATION_PROJECT to this exact project ID.");
     return;
   }
 

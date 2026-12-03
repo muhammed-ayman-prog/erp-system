@@ -13,9 +13,11 @@ const EMPTY_DATA = {
   branches: [],
   sales: [],
   returns: [],
+  exchanges: [],
   expenses: [],
   loans: [],
   bonuses: [],
+  branchDailyTargets: [],
   purchases: [],
   stock: [],
   inventory: [],
@@ -106,8 +108,8 @@ export default function useExecutiveDashboardData() {
       // A salesperson reads only sales, returns and target rows tied to their exact
       // branch/employee assignments, matching the Targets page's established scope.
       const scopedCollectionNames = [
-        ...(canViewSales ? ["sales", "returns"] : []),
-        ...(canViewExpenses ? ["expenses", "loans", "bonuses"] : []),
+        ...(canViewSales ? ["sales", "returns", "exchanges"] : []),
+        ...(canViewExpenses ? ["expenses", "loans", "bonuses", "branchDailyTargets"] : []),
         ...(canViewPurchases ? ["purchases"] : []),
         ...(canViewInventory ? ["inventory"] : []),
         ...(canViewStockMovements ? ["stock"] : []),
@@ -129,7 +131,7 @@ export default function useExecutiveDashboardData() {
         })(),
         ...scopedCollectionNames.map(async (name) => {
           try {
-            const value = user.role === "sales" && ["sales", "returns"].includes(name)
+            const value = user.role === "sales" && ["sales", "returns", "exchanges"].includes(name)
               ? await getEmployeeScopedRows(name, user.employeeAssignments)
               : await getBranchScopedCollection({
                   collectionRef: collection(db, name),

@@ -16,6 +16,7 @@ import { theme } from "../theme";
 import { getBranchScopedCollection, subscribeBranchScopedCollection } from "../constants/branches";
 import { getBranchScope, getEffectiveBranchId } from "../utils/branchAccess";
 import { getCustomProductCategories } from "../utils/productCategories";
+import { isArchivedProduct } from "../utils/pricingVisibility";
 import { getBusinessMonthKey, getRecordBusinessDate } from "../utils/businessDay";
 
 const EMPTY_ROWS = [];
@@ -32,13 +33,27 @@ const transfers = operationsState.scope === branchToUse ? operationsState.transf
 const adjustments = operationsState.scope === branchToUse ? operationsState.adjustments : EMPTY_ROWS;
 
 
-  const [productsState, setProductsState] = useState({ scope: "", rows: [] });
-  const products = productsState.scope === branchToUse ? productsState.rows : EMPTY_ROWS;
+  const [productsList, setProductsList] = useState([]);
+  const [inventoryRowsState, setInventoryRowsState] = useState({ scope: "", rows: [] });
+  const products = useMemo(() => {
+    // Keep the existing loading behavior: do not render zero quantities while
+    // inventory for the newly selected branch is still being fetched.
+    if (inventoryRowsState.scope !== branchToUse) return EMPTY_ROWS;
+
+    const inventoryMap = {};
+    inventoryRowsState.rows.forEach((item) => {
+      if (!item.productId) return;
+      inventoryMap[item.productId] = (inventoryMap[item.productId] || 0) + Number(item.quantity || 0);
+    });
+    return productsList.map((product) => ({
+      ...product,
+      quantity: inventoryMap[product.id] || 0,
+    }));
+  }, [productsList, inventoryRowsState, branchToUse]);
   const [stockState, setStockState] = useState({ scope: "", rows: [] });
   const stockData = stockState.scope === branchToUse ? stockState.rows : EMPTY_ROWS;
   const [search, setSearch] = useState("");
   const [selectedMonth, setSelectedMonth] = useState(() => getBusinessMonthKey(new Date()));
-  const [productsList, setProductsList] = useState([]);
   useLayoutEffect(() => {
   let active = true;
   if (!user || !branchToUse || (user.role !== "owner" && branchToUse === "all")) {
@@ -52,35 +67,21 @@ const adjustments = operationsState.scope === branchToUse ? operationsState.adju
 ) {
     const fetchAll = async () => {
       try {
-      const [productsSnap, inventorySnap, stockSnap] = await Promise.all([
-        getDocs(collection(db, "products")),
+      const [inventorySnap, stockSnap] = await Promise.all([
         getDocs(collection(db, "inventory")),
         getDocs(collection(db, "stock"))
       ]);
       if (!active) return;
 
-      const inventoryMap = {};
-
-      inventorySnap.forEach(doc => {
-        const data = doc.data();
-        if (!data.productId) return;
-
-        inventoryMap[data.productId] =
-          (inventoryMap[data.productId] || 0) + data.quantity;
+      setInventoryRowsState({
+        scope: branchToUse,
+        rows: inventorySnap.docs.map((document) => document.data()),
       });
-
-      const finalProducts = productsSnap.docs.map(doc => ({
-        id: doc.id,
-        ...doc.data(),
-        quantity: inventoryMap[doc.id] || 0
-      }));
-
-      setProductsState({ scope: branchToUse, rows: finalProducts });
       setStockState({ scope: branchToUse, rows: stockSnap.docs.map(d => d.data()) });
       } catch (error) {
         console.error("Inventory all-branch load failed", error);
         if (active) {
-          setProductsState({ scope: branchToUse, rows: [] });
+          setInventoryRowsState({ scope: branchToUse, rows: [] });
           setStockState({ scope: branchToUse, rows: [] });
         }
       }
@@ -97,18 +98,12 @@ return () => { active = false; };
     selectedBranch: branchToUse,
     onData: (rows) => {
       if (!active) return;
-      const inventoryMap = {};
-      rows.forEach((item) => {
-        if (!item.productId) return;
-        inventoryMap[item.productId] = (inventoryMap[item.productId] || 0) + Number(item.quantity || 0);
-      });
-      if (productsList.length === 0) return;
-      setProductsState({ scope: branchToUse, rows: productsList.map((product) => ({ ...product, quantity: inventoryMap[product.id] || 0 })) });
+      setInventoryRowsState({ scope: branchToUse, rows });
     },
     onError: (error) => {
       if (!active) return;
       console.error("Inventory listener failed", error);
-      setProductsState({ scope: branchToUse, rows: [] });
+      setInventoryRowsState({ scope: branchToUse, rows: [] });
     },
   });
   const unsubStock = subscribeBranchScopedCollection({
@@ -128,7 +123,7 @@ return () => { active = false; };
     unsubStock();
   };
 
-}, [branchToUse, user, productsList]);
+}, [branchToUse, user]);
 useLayoutEffect(() => {
   let active = true;
   const scope = getBranchScope(user, branchToUse);
@@ -171,20 +166,29 @@ useLayoutEffect(() => {
   return () => { active = false; };
 }, [branchToUse, user]);
 useEffect(() => {
-  getDocs(collection(db, "products")).then((snap) => {
-    const data = snap.docs.map(doc => ({
-      id: doc.id,
-      ...doc.data()
-    }));
-    setProductsList(data);
-  });
+  let active = true;
+  getDocs(collection(db, "products"))
+    .then((snap) => {
+      if (!active) return;
+      const data = snap.docs.map((document) => ({
+        id: document.id,
+        ...document.data(),
+      }));
+      setProductsList(data);
+    })
+    .catch((error) => {
+      console.error("Inventory products load failed", error);
+      if (active) setProductsList([]);
+    });
+  return () => { active = false; };
 }, []);
 
 
 
   const filtered = useMemo(() => {
-  return products.filter(p =>
-    (p.name || "").toLowerCase().includes(search.toLowerCase())
+  return products.filter((product) =>
+    !isArchivedProduct(product) &&
+    (product.name || "").toLowerCase().includes(search.toLowerCase())
   );
 }, [products, search]);
 
@@ -209,8 +213,6 @@ const renderSection = (title, type, isSub = false, customCategoryKey = null) => 
 
     if (customCategoryKey) {
       return String(p.type || "").toLowerCase() === "product" &&
-        p.isArchived !== true &&
-        p.archived !== true &&
         String(p.customCategoryKey || "") === String(customCategoryKey);
     }
 

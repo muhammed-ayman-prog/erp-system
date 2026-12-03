@@ -19,16 +19,18 @@ export default function ExpensesSection(props) {
     setNote,
     isAddingExpense,
     handleAddExpense,
-
     tableSort,
     handleTableSort,
     filteredExpenses,
+    activeFilteredExpenses = filteredExpenses,
     sortItems,
-
     setEditingExpense,
     setEditAmount,
     setEditNote,
     setEditCategory,
+    handleDeleteExpense,
+    deletingExpenseId,
+    isRecordDayOpen,
   } = props;
 
   return (
@@ -36,27 +38,9 @@ export default function ExpensesSection(props) {
       <ExpenseStats
         totalExpenses={totalExpenses}
         topCategory={topCategory}
-        totalTransactions={filteredExpenses.length}
-        averageExpense={
-          filteredExpenses.length
-            ? totalExpenses / filteredExpenses.length
-            : 0
-        }
+        totalTransactions={activeFilteredExpenses.length}
+        averageExpense={activeFilteredExpenses.length ? totalExpenses / activeFilteredExpenses.length : 0}
         formatMoney={formatMoney}
-      />
-
-      <ExpensesTable
-        tableSort={tableSort}
-        handleTableSort={handleTableSort}
-        filteredExpenses={filteredExpenses}
-        branches={branches}
-        sortItems={sortItems}
-        formatMoney={formatMoney}
-        setEditingExpense={setEditingExpense}
-        setEditAmount={setEditAmount}
-        setEditNote={setEditNote}
-        setEditCategory={setEditCategory}
-        setCustomCategory={setCustomCategory}
       />
 
       <ExpenseForm
@@ -73,6 +57,23 @@ export default function ExpensesSection(props) {
         setBusinessDate={props.setBusinessDate}
         loading={isAddingExpense}
         onSubmit={handleAddExpense}
+      />
+
+      <ExpensesTable
+        tableSort={tableSort}
+        handleTableSort={handleTableSort}
+        filteredExpenses={filteredExpenses}
+        branches={branches}
+        sortItems={sortItems}
+        formatMoney={formatMoney}
+        setEditingExpense={setEditingExpense}
+        setEditAmount={setEditAmount}
+        setEditNote={setEditNote}
+        setEditCategory={setEditCategory}
+        setCustomCategory={setCustomCategory}
+        onDeleteExpense={handleDeleteExpense}
+        deletingExpenseId={deletingExpenseId}
+        isRecordDayOpen={isRecordDayOpen}
       />
     </>
   );

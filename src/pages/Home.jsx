@@ -42,6 +42,7 @@ import { useTranslate } from "../useTranslate";
 import { hasPermission } from "../utils/permissions";
 import { PERMISSIONS } from "../constants/permissions";
 import { localizeUnknownValue } from "../utils/displayLabels";
+import { summarizeSalesKpis } from "../utils/exchangeRecords.js";
 
 const BRAND = {
   ink: "var(--aps-text)",
@@ -75,7 +76,7 @@ export default function Home() {
     typeof window !== "undefined" ? window.innerWidth : 1280
   );
   const [branchNames, setBranchNames] = useState({});
-  const [todaySalesState, setTodaySalesState] = useState({ scope: "", sales: 0, orders: 0, loading: true });
+  const [todaySalesState, setTodaySalesState] = useState({ scope: "", sales: 0, orders: 0, exchanges: 0, loading: true });
   const [search, setSearch] = useState("");
 
   const isMobile = viewportWidth < 680;
@@ -112,6 +113,7 @@ export default function Home() {
   const canReadTodaySales = Boolean(user && hasPermission(user, PERMISSIONS.SALES_VIEW) && effectiveBranch);
   const todaySales = canReadTodaySales && todaySalesState.scope === salesScopeKey ? todaySalesState.sales : 0;
   const todayOrders = canReadTodaySales && todaySalesState.scope === salesScopeKey ? todaySalesState.orders : 0;
+  const todayExchanges = canReadTodaySales && todaySalesState.scope === salesScopeKey ? todaySalesState.exchanges : 0;
   const salesLoading = canReadTodaySales && (todaySalesState.scope !== salesScopeKey || todaySalesState.loading);
 
   useEffect(() => {
@@ -130,23 +132,24 @@ export default function Home() {
         where("createdAt", "<", businessDayBounds.end),
       ],
       onData: (sales) => {
-        let salesTotal = 0;
-        let orderCount = 0;
-
-        sales.forEach((sale) => {
+        const eligibleSales = sales.filter((sale) => {
           const status = String(sale.status || "").toLowerCase();
-          if (status === "cancelled" || status === "canceled") return;
-          if (getRecordBusinessDate(sale, ["saleDate", "createdAt"]) !== todayBusinessDate) return;
-
-          salesTotal += Number(sale.total || 0);
-          orderCount += 1;
+          if (status === "cancelled" || status === "canceled") return false;
+          return getRecordBusinessDate(sale, ["saleDate", "createdAt"]) === todayBusinessDate;
         });
+        const summary = summarizeSalesKpis(eligibleSales);
 
-        setTodaySalesState({ scope: salesScopeKey, sales: salesTotal, orders: orderCount, loading: false });
+        setTodaySalesState({
+          scope: salesScopeKey,
+          sales: summary.totalSales,
+          orders: summary.invoices,
+          exchanges: summary.exchangeCount,
+          loading: false,
+        });
       },
       onError: (error) => {
         console.error("Home: today's sales listener failed", error);
-        setTodaySalesState({ scope: salesScopeKey, sales: 0, orders: 0, loading: false });
+        setTodaySalesState({ scope: salesScopeKey, sales: 0, orders: 0, exchanges: 0, loading: false });
       },
     });
 
@@ -730,7 +733,7 @@ export default function Home() {
               ? "—"
               : `${formatMoney(todaySales, lang)} ${tt("جنيه", "EGP")}`
           }
-          note={tt("إجمالي الفواتير غير الملغاة", "Excluding cancelled invoices")}
+          note={tt("يشمل صافي فرق الاستبدال مرة واحدة", "Includes the signed exchange difference once")}
           tone="champagne"
           reduceMotion={reduceMotion}
         />
@@ -738,7 +741,7 @@ export default function Home() {
           icon={Receipt}
           label={tt("فواتير اليوم", "Today's invoices")}
           value={salesLoading ? "—" : todayOrders.toLocaleString(lang === "ar" ? "ar-EG" : "en-US")}
-          note={tt("عدد عمليات البيع المسجلة", "Recorded sales transactions")}
+          note={`${todayExchanges.toLocaleString(lang === "ar" ? "ar-EG" : "en-US")} ${tt("عمليات استبدال منفصلة", "separate exchange operations")}`}
           tone="blue"
           reduceMotion={reduceMotion}
         />

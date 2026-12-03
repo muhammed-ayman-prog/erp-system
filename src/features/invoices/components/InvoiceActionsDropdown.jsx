@@ -2,6 +2,7 @@ import {
   Ban,
   Printer,
   RotateCcw,
+  Repeat2,
 } from "lucide-react";
 
 import AppButton from "../../../components/ui/AppButton";
@@ -15,6 +16,10 @@ export default function InvoiceActionsDropdown(props) {
     cancelling,
     setRefundItems,
     setShowRefundPopup,
+    setShowExchangePopup,
+    canRefund = true,
+    canExchange = false,
+    canCancel = true,
     setAction,
     setShowConfirm,
     handlePrint,
@@ -25,7 +30,7 @@ export default function InvoiceActionsDropdown(props) {
   if (!dropdownOpen) return null;
 
   const actions = [
-    ...(selectedInvoice?.status !== "cancelled"
+    ...(selectedInvoice?.status !== "cancelled" && canRefund
       ? [
           {
             key: "refund",
@@ -36,7 +41,18 @@ export default function InvoiceActionsDropdown(props) {
         ]
       : []),
 
-    ...(selectedInvoice?.status !== "cancelled"
+    ...(selectedInvoice?.status !== "cancelled" && canExchange
+      ? [
+          {
+            key: "exchange",
+            label: t("invoices.exchange"),
+            color: "primary",
+            icon: <Repeat2 size={16} />,
+          },
+        ]
+      : []),
+
+    ...(selectedInvoice?.status !== "cancelled" && canCancel
       ? [
           {
             key: "cancel",
@@ -69,6 +85,10 @@ export default function InvoiceActionsDropdown(props) {
       case "refund":
         setRefundItems([]);
         setShowRefundPopup(true);
+        break;
+
+      case "exchange":
+        setShowExchangePopup?.(true);
         break;
 
       case "cancel":

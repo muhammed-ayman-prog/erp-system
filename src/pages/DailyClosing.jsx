@@ -1,3 +1,5 @@
+import { getReturnAmount } from "../utils/returnAmount.js";
+
 import { currencyLabel } from "../utils/localeLabels";
 import { localizedConfirm } from "../utils/localizedDialogs";
 import AsyncActionButton from "../components/ui/AsyncActionButton";
@@ -5,6 +7,7 @@ import {
   useEffect,
   useLayoutEffect,
   useMemo,
+  useRef,
   useState
 } from "react";
 
@@ -30,8 +33,8 @@ import {
   Receipt,
   Gift,
   Landmark,
-  Target,
-  AlertCircle
+  AlertCircle,
+  ArrowLeftRight
 } from "lucide-react";
 
 import { db } from "../firebaseDb";
@@ -51,8 +54,10 @@ import { ArrowRight } from "lucide-react";
 import { getEffectiveBranchId, ALL_ASSIGNED_BRANCHES } from "../utils/branchAccess";
 import { getBranchNames } from "../constants/branches";
 import { isInvoiceCancellationRecord, isCancelledInvoice } from "../utils/invoiceCancellation";
+import { isActiveFinancialRecord } from "../features/expenses/utils/recordStatus.mjs";
 import { getBusinessDateKey, normalizeBusinessDateKey, businessDateKeyToUtcDate } from "../utils/businessDay";
 import { localizeUnknownValue } from "../utils/displayLabels";
+import { getExchangeSettlementAmounts, isExchangeReplacementSale, isExchangeReturnRecord, summarizeSalesKpis } from "../utils/exchangeRecords.js";
 // ======================================================
 // HELPERS
 // ======================================================
@@ -234,6 +239,8 @@ const {
   t,
   tt
 } = useTranslate();
+const langRef = useRef(lang);
+langRef.current = lang;
 
 const isMobile =
 
@@ -393,7 +400,7 @@ useEffect(() => {
       setClosingStatusLoaded(false);
 
       toast.error(
-        lang === "ar"
+        langRef.current === "ar"
           ? "تعذر التحقق من حالة التقفيل"
           : "Could not check closing status"
       );
@@ -401,7 +408,7 @@ useEffect(() => {
   );
 
   return () => unsub();
-}, [branchToUse, selectedBusinessDate, lang, user?.uid]);
+}, [branchToUse, selectedBusinessDate, user?.uid]);
 
 
   // ======================================================
@@ -702,7 +709,7 @@ useEffect(() => {
   ]);
 
   // ======================================================
-  // BRANCH DAILY TARGETS (separate from employee bonuses)
+  // BRANCH SHIFT BONUS (stored in the legacy branchDailyTargets collection)
   // ======================================================
   useEffect(() => {
     setBranchDailyTargets([]);
@@ -771,6 +778,7 @@ const todaySales = useMemo(() => {
 const todayRefunds = useMemo(() => {
   return refunds.filter((item) =>
     !isInvoiceCancellationRecord(item) &&
+    !isExchangeReturnRecord(item) &&
     isSelectedBusinessDay(item.refundDate, selectedBusinessDate)
   );
 }, [refunds, selectedBusinessDate]);
@@ -785,6 +793,7 @@ const todayCancellationRefunds = useMemo(() => {
 
 const todayExpenses = useMemo(() => {
   return expenses.filter((item) =>
+    isActiveFinancialRecord(item) &&
     matchesSelectedBusinessDate(
       item,
       selectedBusinessDate
@@ -794,6 +803,7 @@ const todayExpenses = useMemo(() => {
 
 const todayLoans = useMemo(() => {
   return loans.filter((item) =>
+    isActiveFinancialRecord(item) &&
     matchesSelectedBusinessDate(
       item,
       selectedBusinessDate
@@ -803,6 +813,7 @@ const todayLoans = useMemo(() => {
 
 const todayBonuses = useMemo(() => {
   return bonuses.filter((item) =>
+    isActiveFinancialRecord(item) &&
     matchesSelectedBusinessDate(
       item,
       selectedBusinessDate
@@ -812,6 +823,7 @@ const todayBonuses = useMemo(() => {
 
 const todayBranchDailyTargets = useMemo(() => {
   return branchDailyTargets.filter((item) =>
+    isActiveFinancialRecord(item) &&
     matchesSelectedBusinessDate(item, selectedBusinessDate)
   );
 }, [branchDailyTargets, selectedBusinessDate]);
@@ -823,13 +835,15 @@ const todayBranchDailyTargets = useMemo(() => {
 
 
 const analytics = useMemo(() => {
-  let totalSales = 0;
+  const salesKpis = summarizeSalesKpis(todaySales);
+  const totalSales = salesKpis.totalSales;
+  const invoices = salesKpis.invoices;
+  const exchangeCount = salesKpis.exchangeCount;
 
   let cashSales = 0;
   let visaSales = 0;
   let instapaySales = 0;
-
-  let invoices = 0;
+  const totalExchangeDifference = salesKpis.exchangeDifference;
 
   let totalRefunds = 0;
   let refundCash = 0;
@@ -846,10 +860,15 @@ const analytics = useMemo(() => {
   // =================================
 
   todaySales.forEach((sale) => {
-    invoices++;
-
     const total = Number(sale.total || 0);
-    totalSales += total;
+
+    if (isExchangeReplacementSale(sale)) {
+      const settlement = getExchangeSettlementAmounts(sale);
+      cashSales += settlement.cashInByMethod.cash - settlement.cashOutByMethod.cash;
+      visaSales += settlement.cashInByMethod.visa - settlement.cashOutByMethod.visa;
+      instapaySales += settlement.cashInByMethod.instapay - settlement.cashOutByMethod.instapay;
+      return;
+    }
 
     // الفواتير الجديدة: payments
     // الفواتير القديمة: paymentMethod
@@ -895,10 +914,7 @@ const analytics = useMemo(() => {
   // =================================
 
   todayRefunds.forEach((item) => {
-    // الحفاظ على طريقة حساب المرتجعات الحالية
-    const amount =
-      Number(item.price || 0) *
-      Number(item.quantity || 1);
+    const amount = getReturnAmount(item);
 
     totalRefunds += amount;
 
@@ -929,7 +945,7 @@ const analytics = useMemo(() => {
   // =================================
 
   todayCancellationRefunds.forEach((item) => {
-    const amount = Number(item.price || 0) * Number(item.quantity || 1);
+    const amount = getReturnAmount(item);
     invoiceCancellationRefunds += amount;
 
     const method = String(item.refundPaymentMethod || "cash").toLowerCase();
@@ -1002,6 +1018,8 @@ const analytics = useMemo(() => {
     instapaySales,
 
     totalRefunds,
+    exchangeDifference: Math.round((totalExchangeDifference + Number.EPSILON) * 100) / 100,
+    exchangeCount,
     refundCash,
     refundVisa,
     refundInstapay,
@@ -1147,8 +1165,8 @@ const handleSaveClosing = async () => {
   if (branchDailyTargetsLoading || branchDailyTargetsError) {
     toast.error(
       lang === "ar"
-        ? "تعذر تحميل تارجت الفرع اليومي. لا يمكن حفظ التقفيل قبل تحميله بنجاح."
-        : "Branch daily targets could not be loaded. Daily closing is blocked until the data is available."
+        ? "تعذر تحميل حافز الفرع اليومي. لا يمكن حفظ التقفيل قبل تحميله بنجاح."
+        : "Branch daily incentive records could not be loaded. Daily closing is blocked until the data is available."
     );
     return;
   }
@@ -1238,6 +1256,7 @@ if (
         bonuses: analytics.totalBonuses,
         branchDailyTargets: analytics.totalBranchDailyTargets,
         invoices: analytics.invoices,
+        exchangeCount: analytics.exchangeCount,
         notes: closingNotes,
       });
 
@@ -1337,8 +1356,8 @@ if (
       {branchDailyTargetsError && (
         <div role="alert" style={{ marginBottom: 16, padding: 14, borderRadius: 10, background: "var(--aps-danger-soft)", color: "var(--aps-danger)" }}>
           {lang === "ar"
-            ? "تعذر تحميل التارجت اليومي للفرع. راجع الاتصال والصلاحيات قبل حفظ التقفيل."
-            : "Could not load branch daily targets. Check connectivity and permissions before saving the closing."}
+            ? "تعذر تحميل حافز الفرع اليومي. راجع الاتصال والصلاحيات قبل حفظ التقفيل."
+            : "Could not load branch daily incentive records. Check connectivity and permissions before saving the closing."}
         </div>
       )}
 
@@ -1497,6 +1516,7 @@ if (
 
         <StatCard
           title={t("dailyClosing.totalSales")}
+          note={t("dailyClosing.totalSalesNote")}
           value={
             analytics.totalSales
           }
@@ -1519,6 +1539,14 @@ if (
             />
           }
           color="var(--aps-brand-500)"
+          isMoney={false}
+        />
+
+        <StatCard
+          title={t("dailyClosing.exchangeCount")}
+          value={analytics.exchangeCount}
+          icon={<ArrowLeftRight size={22} />}
+          color="var(--aps-brand-600)"
           isMoney={false}
         />
 
@@ -1575,6 +1603,20 @@ if (
         />
 
         <StatCard
+          title={t("dailyClosing.exchangeDifference")}
+          note={t("dailyClosing.exchangeDifferenceNote")}
+          value={analytics.exchangeDifference}
+          icon={<ArrowLeftRight size={22} />}
+          color={
+            analytics.exchangeDifference > 0
+              ? "var(--aps-success)"
+              : analytics.exchangeDifference < 0
+              ? "var(--aps-danger)"
+              : "var(--aps-brand-600)"
+          }
+        />
+
+        <StatCard
           title={t("dailyClosing.expenses")}
           value={
             analytics.totalExpenses
@@ -1616,7 +1658,7 @@ if (
         <StatCard
           title={t("dailyClosing.branchDailyTargets")}
           value={analytics.totalBranchDailyTargets}
-          icon={<Target size={22} />}
+          icon={<Gift size={22} />}
           color="var(--aps-brand-600)"
         />
 
@@ -2965,6 +3007,7 @@ function StatCard({
   value,
   icon,
   color,
+  note,
   isMoney = true
 }) {
   const { lang } = useTranslate();
@@ -3038,6 +3081,11 @@ function StatCard({
       >
         {isMoney ? formatMoney(value, lang) : (typeof value === "number" ? value.toLocaleString(lang === "ar" ? "ar-EG" : "en-US") : value)}
       </div>
+      {note ? (
+        <div style={{ fontSize: 10, lineHeight: 1.5, color: theme.colors.textSecondary }}>
+          {note}
+        </div>
+      ) : null}
     </div>
   );
 }

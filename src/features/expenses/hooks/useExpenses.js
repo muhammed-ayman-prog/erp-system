@@ -4,6 +4,7 @@ import {
 } from "firebase/firestore";
 
 import toast from "../../../utils/localizedToast";
+import { localizedConfirm, localizedPrompt } from "../../../utils/localizedDialogs";
 
 import { db } from "../../../firebaseDb";
 import { subscribeBranchScopedCollection } from "../../../constants/branches";
@@ -11,6 +12,7 @@ import { subscribeBranchScopedCollection } from "../../../constants/branches";
 import {
   createExpenseService,
   updateExpenseService,
+  cancelExpenseService,
 } from "../services/expensesService";
 
 import {
@@ -41,6 +43,7 @@ export default function useExpenses({ branchId, writeBranchId = branchId, role, 
 
   const [isAddingExpense, setIsAddingExpense] = useState(false);
   const [isUpdatingExpense, setIsUpdatingExpense] = useState(false);
+  const [deletingExpenseId, setDeletingExpenseId] = useState(null);
 
   // =========================================
   // LOAD EXPENSES
@@ -144,7 +147,7 @@ useEffect(() => {
     try {
       setIsAddingExpense(true);
 
-      console.log("CREATE EXPENSE PAYLOAD:", {
+      await createExpenseService({
         amount: Number(amount),
         note,
         category: finalCategory,
@@ -152,15 +155,6 @@ useEffect(() => {
         businessDate,
       });
 
-      const result = await createExpenseService({
-        amount: Number(amount),
-        note,
-        category: finalCategory,
-        branchId: writeBranchId,
-        businessDate,
-      });
-
-      console.log("CREATE EXPENSE RESULT:", result);
 
       setAmount("");
       setNote("");
@@ -220,14 +214,7 @@ useEffect(() => {
     try {
       setIsUpdatingExpense(true);
 
-      console.log("UPDATE EXPENSE PAYLOAD:", {
-        id: editingExpense.id,
-        amount: Number(editAmount),
-        category: finalCategory,
-        businessDate: editBusinessDate,
-      });
-
-      const result = await updateExpenseService({
+      await updateExpenseService({
         id: editingExpense.id,
         amount: Number(editAmount),
         note: editNote,
@@ -235,7 +222,6 @@ useEffect(() => {
         businessDate: editBusinessDate,
       });
 
-      console.log("UPDATE EXPENSE RESULT:", result);
 
       setEditingExpense(null);
       setEditBusinessDate("");
@@ -261,6 +247,24 @@ useEffect(() => {
   // =========================================
   // CATEGORIES
   // =========================================
+  const handleDeleteExpense = async (record) => {
+    if (!record?.id || deletingExpenseId) return;
+    if (!localizedConfirm(t("expenses.confirmCancelExpense"))) return;
+    const reason = localizedPrompt(t("expenses.cancellationReasonPrompt"), "");
+    if (reason === null) return;
+
+    try {
+      setDeletingExpenseId(record.id);
+      await cancelExpenseService({ id: record.id, reason: reason.trim() });
+      toast.success(t("expenses.expenseCancelled"));
+    } catch (error) {
+      console.error("Cancel expense error:", error);
+      toast.error(error || t("common.error"));
+    } finally {
+      setDeletingExpenseId(null);
+    }
+  };
+
 
   const defaultCategories = [
     "إيجار",
@@ -322,9 +326,11 @@ useEffect(() => {
 
     isAddingExpense,
     isUpdatingExpense,
+    deletingExpenseId,
 
     handleAddExpense,
     handleUpdateExpense,
+    handleDeleteExpense,
 
     expenseCategories,
     filterCategories,

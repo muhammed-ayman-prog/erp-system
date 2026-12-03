@@ -6,6 +6,7 @@
     getBranchNames,
     getBranchScopedCollection,
     } from "../../constants/branches";
+    import { isArchivedProduct } from "../pricingVisibility";
     export default async function
     calculateCriticalStock(db, user, branchId) {
 
@@ -41,8 +42,8 @@
     
         const meta =
         productMeta[item.productId] || {};
-        // 🚫 Ignore archived products
-        if (meta.isArchived) {
+        // Ignore every supported legacy archive marker.
+        if (isArchivedProduct(meta)) {
         return;
         }
     

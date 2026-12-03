@@ -1,5 +1,6 @@
   import AsyncActionButton from "../../components/ui/AsyncActionButton";
 import { useEffect, useState, useMemo } from "react";
+import { useSearchParams } from "react-router-dom";
   import { db } from "../../firebaseDb";
   import {
     addDoc,
@@ -80,18 +81,22 @@ import {
     "Abbas Akkad 1": "abbasAkkad1",
     "Abbas Akkad 2": "abbasAkkad2",
     "Abbas Akkad 3": "abbasAkkad3",
-    "City Stars": "cityStars",
-    "El Obour": "elObour",
     "El Rehab": "elRehab",
+    "Madinty": "madinty",
+    "El Obour": "elObour",
+    "City Stars": "cityStars",
+    "City Stars 2": "cityStars2",
   };
 
   const BRANCH_ORDER = [
     "abbasAkkad1",
     "abbasAkkad2",
     "abbasAkkad3",
-    "cityStars",
-    "elObour",
     "elRehab",
+    "madinty",
+    "elObour",
+    "cityStars",
+    "cityStars2",
   ];
 
   const EMPTY_ACTIVITY_ITEMS = [];
@@ -119,6 +124,8 @@ import {
 
   export default function Operations() {
     const { user } = useAuth();
+    const [searchParams] = useSearchParams();
+    const transferRequestId = searchParams.get("transferRequest") || "";
     const isOwner = user?.role === "owner";
     const canUseTransfer = ["owner", "supervisor", "branch_manager"].includes(user?.role);
     const { requests: transferRequests, loading: transferRequestsLoading } = useTransferRequests(user);
@@ -128,6 +135,10 @@ import {
     const [products, setProducts] = useState([]);
     const [activeAction, setActiveAction] = useState(null);
     const [transferLoading, setTransferLoading] = useState(false);
+
+    useEffect(() => {
+      if (transferRequestId) setActiveAction("transfer");
+    }, [transferRequestId]);
     const [adjustLoading, setAdjustLoading] = useState(false);
     const [isEditing, setIsEditing] = useState(false);
     const [editingProduct, setEditingProduct] =
@@ -350,8 +361,9 @@ import {
 
           if (!isActive) return;
 
-          setProducts(data.filter((product) => !product.isArchived));
-          setArchivedProducts(data.filter((product) => product.isArchived));
+          const isArchivedProduct = (product) => product.isArchived === true || product.archived === true || String(product.status || "").trim().toLowerCase() === "archived";
+          setProducts(data.filter((product) => !isArchivedProduct(product)));
+          setArchivedProducts(data.filter(isArchivedProduct));
         } catch (error) {
           console.error("Failed to fetch products and protected costs:", error);
         }
@@ -1210,7 +1222,9 @@ import {
       await setDoc(
         doc(db, "products", product.id),
         {
-          isArchived: true
+          isArchived: true,
+          archived: true,
+          status: "archived",
         },
         { merge: true }
       );
@@ -1251,7 +1265,9 @@ import {
     ...prev,
     {
       ...product,
-      isArchived: true
+      isArchived: true,
+      archived: true,
+      status: "archived",
     }
   ]);
 
@@ -1273,7 +1289,9 @@ import {
       await setDoc(
         doc(db, "products", product.id),
         {
-          isArchived: false
+          isArchived: false,
+          archived: false,
+          status: "active",
         },
         { merge: true }
       );
@@ -1314,7 +1332,9 @@ import {
         ...prev,
         {
           ...product,
-          isArchived: false
+          isArchived: false,
+          archived: false,
+          status: "active",
         }
       ]);
 
@@ -2339,6 +2359,7 @@ after: changedAfter
             {activeAction === "transfer" && (
               <TransferRequestsPanel
                 user={user}
+                focusRequestId={transferRequestId}
                 requests={transferRequests}
                 loading={transferRequestsLoading}
                 branches={sortedBranches}

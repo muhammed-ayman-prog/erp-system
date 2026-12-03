@@ -38,6 +38,7 @@ export const logIcons = {
   TOGGLE_USER_STATUS: Lock,
   CREATE_INVOICE: FileText,
   CANCEL_INVOICE: XCircle,
+  EXCHANGE_INVOICE: RefreshCw,
   PARTIAL_REFUND: DollarSign,
   RETURN_RESALE: RefreshCw,
   TRANSFER_STOCK: Package,

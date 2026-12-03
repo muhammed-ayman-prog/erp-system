@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   ArrowLeftRight,
   ArrowRight,
@@ -86,6 +86,7 @@ const getRoleLabel = (role, lang, t) => {
 export default function TransferRequestsPanel({
   user,
   requests = [],
+  focusRequestId = "",
   loading = false,
   branches = [],
   products = [],
@@ -97,7 +98,20 @@ export default function TransferRequestsPanel({
   onReject,
 }) {
   const [statusFilter, setStatusFilter] = useState("all");
-  const [isExpanded, setIsExpanded] = useState(false);
+  const [isExpanded, setIsExpanded] = useState(() => Boolean(focusRequestId));
+
+  useEffect(() => {
+    if (!focusRequestId) return undefined;
+    setIsExpanded(true);
+    setStatusFilter("all");
+    const timeoutId = window.setTimeout(() => {
+      document.getElementById(`transfer-request-${focusRequestId}`)?.scrollIntoView({
+        behavior: "smooth",
+        block: "center",
+      });
+    }, 250);
+    return () => window.clearTimeout(timeoutId);
+  }, [focusRequestId, requests.length]);
   const isArabic = lang === "ar";
   const direction = isArabic ? "rtl" : "ltr";
   const pendingCount = requests.filter((request) => (request.status || "pending") === "pending").length;
@@ -142,6 +156,16 @@ export default function TransferRequestsPanel({
     const requestStatus = request.status || "pending";
     return statusFilter === "all" || requestStatus === statusFilter;
   });
+  const displayedRequests = (() => {
+    const firstPage = visibleRequests.slice(0, 50);
+    const focusedRequest = focusRequestId
+      ? visibleRequests.find((request) => request.id === focusRequestId)
+      : null;
+    if (focusedRequest && !firstPage.some((request) => request.id === focusRequestId)) {
+      return [focusedRequest, ...firstPage.slice(0, 49)];
+    }
+    return firstPage;
+  })();
 
   const filters = [
     { id: "all", label: isArabic ? "الكل" : "All", count: requests.length },
@@ -364,7 +388,7 @@ export default function TransferRequestsPanel({
           </div>
         ) : (
           <div style={{ display: "grid", gap: 12, marginTop: 12 }}>
-            {visibleRequests.slice(0, 50).map((request) => {
+            {displayedRequests.map((request) => {
               const status = request.status || "pending";
               const statusLabel = status === "approved"
                 ? t("operations.approved")
@@ -384,14 +408,17 @@ export default function TransferRequestsPanel({
               return (
                 <article
                   key={request.id}
+                  id={`transfer-request-${request.id}`}
                   style={{
                     display: "grid",
                     gap: 14,
                     padding: 16,
-                    border: "1px solid #EAECF0",
+                    border: request.id === focusRequestId ? "1px solid #84ADFF" : "1px solid #EAECF0",
                     borderRadius: 15,
-                    background: "#FFFFFF",
-                    boxShadow: "0 1px 2px rgba(16, 24, 40, .035)",
+                    background: request.id === focusRequestId ? "#F5F8FF" : "#FFFFFF",
+                    boxShadow: request.id === focusRequestId
+                      ? "0 0 0 3px rgba(47, 111, 237, .10), 0 2px 8px rgba(16, 24, 40, .05)"
+                      : "0 1px 2px rgba(16, 24, 40, .035)",
                     minWidth: 0,
                   }}
                 >

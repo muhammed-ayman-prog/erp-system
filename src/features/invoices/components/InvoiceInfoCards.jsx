@@ -86,7 +86,9 @@ export default function InvoiceInfoCards({
         ? lang === "ar"
           ? "دفع مقسّم"
           : "Split Payment"
-        : t(`common.${paymentMethod}`),
+        : paymentMethod === "exchange"
+          ? t("payment.exchange")
+          : t(`common.${paymentMethod}`),
       color: theme.colors.primary,
       isPayment: true,
     },

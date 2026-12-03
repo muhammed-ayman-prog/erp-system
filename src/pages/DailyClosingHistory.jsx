@@ -21,7 +21,7 @@ import {
   Gift,
   Landmark,
   Receipt,
-  RotateCcw,
+  RotateCcw, ArrowLeftRight,
   Search,
   Store,
   Target,
@@ -1081,6 +1081,13 @@ export default function DailyClosingHistory() {
                                     icon={<RotateCcw size={18} />}
                                   />
                                   <BreakdownCard
+                                    title={t("dailyClosing.exchangeDifference")}
+                                    value={item.exchangeDifference || 0}
+                                    lang={lang}
+                                    color={Number(item.exchangeDifference || 0) < 0 ? "var(--aps-danger)" : "var(--aps-success)"}
+                                    icon={<ArrowLeftRight size={18} />}
+                                  />
+                                  <BreakdownCard
                                     title={t("dailyClosing.expensesOnly")}
                                     value={item.expenses}
                                     lang={lang}
@@ -1114,6 +1121,14 @@ export default function DailyClosingHistory() {
                                     lang={lang}
                                     color="var(--aps-brand-600)"
                                     icon={<FileText size={18} />}
+                                    isMoney={false}
+                                  />
+                                  <BreakdownCard
+                                    title={t("dailyClosing.exchangeCount")}
+                                    value={item.exchangeCount || 0}
+                                    lang={lang}
+                                    color="var(--aps-brand-600)"
+                                    icon={<ArrowLeftRight size={18} />}
                                     isMoney={false}
                                   />
                                 </div>

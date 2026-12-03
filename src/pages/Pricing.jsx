@@ -1,5 +1,5 @@
 import { localizeProductCategory } from "../utils/productLabels";
-import { getActiveMuskPricingTypes, shouldShowPricingRecord } from "../utils/pricingVisibility";
+import { getActiveMuskPricingTypes, isArchivedProduct, shouldShowPricingRecord } from "../utils/pricingVisibility";
 import AsyncActionButton from "../components/ui/AsyncActionButton";
 import { useEffect, useMemo, useState } from "react";
 import {
@@ -105,7 +105,7 @@ export default function Pricing() {
           allProducts
             .filter(
               (product) =>
-                product.isArchived !== true && product.archived !== true
+                !isArchivedProduct(product)
             )
             .sort((a, b) => String(a.name || "").localeCompare(String(b.name || "")))
         );

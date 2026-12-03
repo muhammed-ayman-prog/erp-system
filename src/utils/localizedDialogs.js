@@ -28,3 +28,10 @@ export function localizedConfirm(message) {
   }
   return window.confirm(localize(message));
 }
+
+export function localizedPrompt(message, defaultValue = "") {
+  if (typeof window === "undefined" || typeof window.prompt !== "function") {
+    return null;
+  }
+  return window.prompt(localize(message), defaultValue);
+}

@@ -10,6 +10,7 @@ import { db } from "../../../firebaseDb";
 import { useAuth } from "../../../store/useAuth";
 import { getBranchesForUser, subscribeBranchScopedCollection } from "../../../constants/branches";
 import { getEffectiveBranchId } from "../../../utils/branchAccess";
+import { isArchivedProduct } from "../../../utils/pricingVisibility";
 
 const EMPTY_COSTS = Object.freeze({});
 const EMPTY_INVENTORY_MAP = Object.freeze({});
@@ -104,7 +105,7 @@ useEffect(() => {
           id: doc.id,
           ...doc.data()
         }))
-        .filter(product => !product.isArchived);
+        .filter((product) => !isArchivedProduct(product));
 
       setProducts(data);
 

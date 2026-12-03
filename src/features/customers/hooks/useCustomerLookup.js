@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { httpsCallable } from "firebase/functions";
 import { functions } from "../../../firebaseFunctions";
 import { normalizeEgyptianPhone, isValidEgyptianMobilePhone } from "../../../utils/phone";
-import { resolveCustomerTier } from "../utils/customerTier";
+import { getCustomerTierPresentation } from "../utils/customerTier";
 
 export function useCustomerLookup(branchId) {
 
@@ -84,10 +84,8 @@ export function useCustomerLookup(branchId) {
     return () => { active = false; };
  }, [canLookupCustomer, lookupKey, normalizedPhone, branchId, debouncedPhone]);
 
-  const getCustomerTier = (customer) => {
-    const { key, background, color, border } = resolveCustomerTier(customer);
-    return { key, background, color, border };
-  };
+  const getCustomerTier = (customer) =>
+    getCustomerTierPresentation(customer?.tier);
 
   return {
     customerName,

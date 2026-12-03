@@ -72,8 +72,10 @@ const matchSearch =
       const refundedQty =
         s.refundedQty || 0;
 
-      const refundedMl =
-        s.refundedMl || 0;
+      const refundedMl = s.refundedMl || 0;
+      const exchangedQty = Math.min(refundedQty, Number(s.exchangedQty || 0));
+      const exchangedMl = Math.min(refundedMl, Number(s.exchangedMl || 0));
+      const hasExchange = exchangedQty > 0 || exchangedMl > 0;
 
       const totalProducts =
         s.items
@@ -96,7 +98,7 @@ const matchSearch =
           )
           .reduce(
             (sum, i) =>
-              sum + (i.oilQty * i.qty),
+              sum + Number(i.selectedMl ?? (i.oilQty || 0) * (i.qty || 0)),
             0
           ) || 0;
 
@@ -113,20 +115,22 @@ const matchSearch =
       switch (invoiceStatusFilter) {
         case "completed":
           matchStatus =
-            s.status !== "cancelled" &&
+            !(["cancelled", "canceled"].includes(String(s.status || "").toLowerCase())) &&
             !fullyRefunded &&
             refundedQty === 0 &&
             refundedMl === 0;
           break;
 
         case "partial":
-          matchStatus =
-            refundedQty > 0 ||
-            refundedMl > 0;
+          matchStatus = (refundedQty > 0 || refundedMl > 0) && !fullyRefunded;
           break;
 
         case "refunded":
-          matchStatus = fullyRefunded;
+          matchStatus = fullyRefunded && !hasExchange;
+          break;
+
+        case "exchanged":
+          matchStatus = hasExchange;
           break;
 
         case "cancelled":

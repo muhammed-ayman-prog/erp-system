@@ -1,7 +1,9 @@
+import { useMemo } from "react";
 
 import AppBadge from "../../../components/ui/AppBadge";
 import AppButton from "../../../components/ui/AppButton";
 import { theme } from "../../../theme";
+import { getInvoiceTableDisplayTotal } from "../utils/invoiceChainValue.js";
 import {
   getInvoiceStatus,
   getSaleType,
@@ -13,6 +15,8 @@ export default function InvoiceTable(props) {
     lang,
     loadingSales,
     paginated,
+    sales = [],
+    exchanges = [],
     selectedInvoice,
     setSelectedInvoice,
     onSelectRow,
@@ -25,6 +29,21 @@ export default function InvoiceTable(props) {
     formatDate,
     setDropdownOpen,
   } = props;
+
+  const salesById = useMemo(
+    () => new Map((Array.isArray(sales) ? sales : []).map((sale) => [String(sale.id), sale])),
+    [sales]
+  );
+
+  const currentExchangeInvoiceIds = useMemo(() => {
+    const ids = new Set();
+    (Array.isArray(exchanges) ? exchanges : []).forEach((exchange) => {
+      [exchange.rootInvoiceId, exchange.sourceInvoiceId, exchange.replacementInvoiceId]
+        .filter(Boolean)
+        .forEach((id) => ids.add(String(id)));
+    });
+    return ids;
+  }, [exchanges]);
 
   const handleSelect = (row) => {
     if (onSelectRow) {
@@ -145,9 +164,12 @@ export default function InvoiceTable(props) {
 
               const displayTotal = isReturn
                 ? -Math.abs(Number(s.totalRefund || 0))
-                : s.status === "cancelled"
-                  ? 0
-                  : (s.newTotal ?? s.total ?? 0);
+                : getInvoiceTableDisplayTotal(
+                    s,
+                    exchanges,
+                    salesById,
+                    currentExchangeInvoiceIds
+                  );
 
               const paymentMethod = (
                 isReturn
@@ -260,7 +282,9 @@ export default function InvoiceTable(props) {
                         ? lang === "ar"
                           ? "دفع مقسّم"
                           : "Split Payment"
-                        : t(`common.${paymentMethod}`)}
+                        : paymentMethod === "exchange"
+                          ? t("payment.exchange")
+                          : t(`common.${paymentMethod}`)}
                     </AppBadge>
                   </td>
 
@@ -287,6 +311,19 @@ export default function InvoiceTable(props) {
                   >
                     {isReturn ? "-" : ""}
                     {Math.abs(Number(displayTotal)).toLocaleString(lang === "ar" ? "ar-EG" : "en-US")} {t("common.currency")}
+                    {s.rowType === "exchangeReplacement" && (
+                      <div
+                        style={{
+                          marginTop: 3,
+                          fontSize: 10,
+                          fontWeight: 500,
+                          color: theme.colors.textSecondary,
+                          whiteSpace: "nowrap",
+                        }}
+                      >
+                        {lang === "ar" ? "مستند بديل ضمن سلسلة الاستبدال" : "Linked replacement document"}
+                      </div>
+                    )}
                   </td>
 
                   {/* Status */}
