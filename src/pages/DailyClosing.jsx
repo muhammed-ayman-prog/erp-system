@@ -1516,7 +1516,6 @@ if (
 
         <StatCard
           title={t("dailyClosing.totalSales")}
-          note={t("dailyClosing.totalSalesNote")}
           value={
             analytics.totalSales
           }
@@ -1604,7 +1603,6 @@ if (
 
         <StatCard
           title={t("dailyClosing.exchangeDifference")}
-          note={t("dailyClosing.exchangeDifferenceNote")}
           value={analytics.exchangeDifference}
           icon={<ArrowLeftRight size={22} />}
           color={
@@ -3007,7 +3005,6 @@ function StatCard({
   value,
   icon,
   color,
-  note,
   isMoney = true
 }) {
   const { lang } = useTranslate();
@@ -3081,11 +3078,6 @@ function StatCard({
       >
         {isMoney ? formatMoney(value, lang) : (typeof value === "number" ? value.toLocaleString(lang === "ar" ? "ar-EG" : "en-US") : value)}
       </div>
-      {note ? (
-        <div style={{ fontSize: 10, lineHeight: 1.5, color: theme.colors.textSecondary }}>
-          {note}
-        </div>
-      ) : null}
     </div>
   );
 }
