@@ -90,6 +90,7 @@ export function calculateTargetPerformance({
   // issued. Exchange credits are merchandise value, not a cash refund, but
   // they still reverse the original merchandise revenue for target purposes.
   returns.forEach((refund) => {
+    if (refund?.status === "reversed" || refund?.isReversed === true) return;
     if (isInvoiceCancellationRecord(refund)) return;
     const returnType = String(refund?.type || "refund").toLowerCase();
     if (!refund?.branchId || (!(["refund", "exchange"].includes(returnType)) && refund?.isExchange !== true)) return;

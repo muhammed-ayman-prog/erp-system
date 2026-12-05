@@ -19,6 +19,7 @@ export default function useReturnFilters({
 }) {
   return useMemo(() => {
     return returns.filter((r) => {
+      if (r?.status === "reversed" || r?.isReversed === true) return false;
       if (isInvoiceCancellationRecord(r)) return false;
 
       const searchableText = [

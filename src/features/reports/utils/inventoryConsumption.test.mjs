@@ -101,3 +101,22 @@ test("transfer-only inventory movements do not appear as consumption", () => {
   assert.equal(result.containerRows.length, 0);
   assert.equal(result.oilSummary.operationalConsumption, 0);
 });
+
+
+test("transaction reversal offsets the original oil and container sale consumption", () => {
+  const result = buildInventoryConsumption({
+    products: [
+      { id: "oil-m", type: "oil", name: "Mawdawi", oilCategory: "Oriental-B" },
+      { id: "bottle-100", type: "container", name: "Bottle 100ml", subCategory: "bottle" },
+    ],
+    stock: [
+      { productId: "oil-m", branchId: "rehab", quantity: 37, movementType: "SALE", direction: "OUT", productType: "RAW_OIL", unit: "ML" },
+      { productId: "bottle-100", branchId: "rehab", quantity: 1, movementType: "SALE", direction: "OUT", productType: "CONTAINER", unit: "PCS" },
+      { productId: "oil-m", branchId: "rehab", quantity: 37, movementType: "TRANSACTION_REVERSAL", direction: "IN", productType: "RAW_OIL", unit: "ML" },
+      { productId: "bottle-100", branchId: "rehab", quantity: 1, movementType: "TRANSACTION_REVERSAL", direction: "IN", productType: "CONTAINER", unit: "PCS" },
+    ],
+  });
+
+  assert.equal(result.oilSummary.operationalConsumption, 0);
+  assert.equal(result.containerSummary.operationalConsumption, 0);
+});

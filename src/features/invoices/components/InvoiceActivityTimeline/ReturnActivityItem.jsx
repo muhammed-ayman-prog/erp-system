@@ -14,6 +14,7 @@ export default function ReturnActivityItem({
       .toLowerCase() === "oil";
 
   const refundAmount = getReturnAmount(item);
+  const isReversed = item?.status === "reversed" || item?.isReversed === true;
 
   return (
     <div
@@ -52,7 +53,7 @@ export default function ReturnActivityItem({
           )}
         </div>
 
-        <AppBadge variant="primary">
+        <AppBadge variant={isReversed ? "danger" : "primary"}>
           {`${formatInteger(item.quantity, lang)}${isOil ? ` ${t("common.ml")}` : ""}`}
         </AppBadge>
       </div>
@@ -62,10 +63,12 @@ export default function ReturnActivityItem({
           marginTop: theme.spacing.sm,
           textAlign: "end",
           fontWeight: 700,
-          color: theme.colors.primary,
+          color: isReversed ? theme.colors.textSecondary : theme.colors.primary,
+          textDecoration: isReversed ? "line-through" : "none",
         }}
       >
           {formatInteger(refundAmount, lang)} {t("common.currency")}
+          {isReversed && <span style={{ marginInlineStart: 8, fontSize: 11, fontWeight: 600, color: theme.colors.textSecondary }}>{t("invoices.reversed")}</span>}
       </div>
     </div>
   );

@@ -97,6 +97,7 @@ useEffect(() => {
   const key = search.trim().toLowerCase();
 
   return data.filter(r =>
+  r?.status !== "reversed" && r?.isReversed !== true &&
   !isInvoiceCancellationRecord(r) &&
   !isExchangeReturnRecord(r) && (
   (r.productName || "").toLowerCase().includes(key) ||

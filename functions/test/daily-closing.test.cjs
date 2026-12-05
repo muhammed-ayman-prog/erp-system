@@ -4,6 +4,7 @@ const {
   calculateClosingBalances,
   sumRefundPayments,
   filterSalesCancelledOnDate,
+  isTransactionReversedInvoice,
   partitionRefundRowsForClosing,
   isInvoiceCancellationRecord,
 } = require("../utils/dailyClosing");
@@ -617,4 +618,34 @@ test("soft-cancelled expenses, loans and incentives do not affect daily closing"
   assert.equal(result.totalBonuses, 25);
   assert.equal(result.totalBranchDailyTargets, 75);
   assert.equal(result.expectedCash, 750);
+});
+
+
+test("transaction-reversed invoices are excluded from their original business date even when reversed later", () => {
+  const sales = [
+    { id: "mistaken-sale", status: "cancelled", transactionReversed: true, businessDate: "2026-12-05", cancelledAt: new Date("2026-12-06T08:00:00.000Z"), total: 1250 },
+    { id: "valid-sale", status: "completed", businessDate: "2026-12-05", total: 900 },
+  ];
+  const kept = filterSalesCancelledOnDate(
+    sales,
+    [sales[0]],
+    "2026-12-05",
+    (record) => record.businessDate || record.createdAt.toISOString().slice(0, 10)
+  );
+  assert.deepEqual(kept.map((sale) => sale.id), ["valid-sale"]);
+  assert.equal(isTransactionReversedInvoice(sales[0]), true);
+  assert.equal(isTransactionReversedInvoice(sales[1]), false);
+});
+
+test("reversed return rows are excluded from daily closing refunds and Visa totals", () => {
+  const result = sumRefundPayments([
+    { id: "reversed-refund", status: "reversed", amount: 1250, refundPaymentMethod: "visa" },
+    { id: "real-refund", status: "returned", amount: 100, refundPaymentMethod: "cash" },
+  ]);
+  assert.deepEqual(result, { total: 100, cash: 100, visa: 0, instapay: 0 });
+  const partitioned = partitionRefundRowsForClosing([
+    { id: "reversed", status: "reversed", amount: 1250, refundPaymentMethod: "visa" },
+  ], [], "2026-12-05", () => "2026-12-05");
+  assert.equal(partitioned.merchandiseRefunds.length, 0);
+  assert.equal(partitioned.cancellationRefunds.length, 0);
 });

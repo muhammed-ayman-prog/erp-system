@@ -705,6 +705,7 @@ function Dashboard() {
       .filter((sale) => recordDateKey(sale, ["businessDate", "saleDate", "createdAt"]) === today)
       .map((sale) => sale.branchId),
     ...(dashboard.data.returns || [])
+      .filter((refund) => refund?.status !== "reversed" && refund?.isReversed !== true)
       .filter((refund) => recordDateKey(refund, ["refundDate", "businessDate", "createdAt"]) === today)
       .map((refund) => refund.branchId),
   ].filter(Boolean));

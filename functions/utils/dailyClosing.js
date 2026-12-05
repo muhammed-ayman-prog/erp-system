@@ -118,6 +118,7 @@ function sumSalesPayments(sales) {
 function sumRefundPayments(refundRows, legacyCancellationPayments = []) {
   const refunds = { total: 0, cash: 0, visa: 0, instapay: 0 };
   for (const refund of refundRows || []) {
+    if (refund?.status === "reversed" || refund?.isReversed === true) continue;
     const amount = getReturnAmount(refund);
     if (!Number.isFinite(amount) || amount < 0) throw new HttpsError("failed-precondition", "Invalid refund data found");
     // Exchange return lines are merchandise credits used inside an exchange,
@@ -157,11 +158,26 @@ function sumNonNegativeAmounts(rows, label) {
   }, 0));
 }
 
+function isTransactionReversedInvoice(sale) {
+  return sale?.transactionReversed === true;
+}
+
 function filterSalesCancelledOnDate(sales, cancelledSales, targetDate, getDateKey) {
   const cancelledOnTargetDate = new Set();
   for (const sale of cancelledSales || []) {
     const status = String(sale.status || "").toLowerCase();
-    if (!sale.id || !["cancelled", "canceled"].includes(status) || !sale.cancelledAt) continue;
+    if (!sale.id || !["cancelled", "canceled"].includes(status)) continue;
+    // A transaction reversal removes the original sale from its source business
+    // date, even when the owner performs the correction on a later open date.
+    if (isTransactionReversedInvoice(sale)) {
+      try {
+        if (getDateKey(sale) === targetDate) cancelledOnTargetDate.add(sale.id);
+      } catch {
+        // Keep the invoice visible when its source business date is ambiguous.
+      }
+      continue;
+    }
+    if (!sale.cancelledAt) continue;
     if (getDateKey({ createdAt: sale.cancelledAt }) === targetDate) {
       cancelledOnTargetDate.add(sale.id);
     }
@@ -219,6 +235,7 @@ function partitionRefundRowsForClosing(refundRows, cancelledSales, targetDate, g
   const cancellationRefunds = [];
 
   for (const refund of refundRows || []) {
+    if (refund?.status === "reversed" || refund?.isReversed === true) continue;
     if (isInvoiceCancellationRecord(refund)) {
       if (refund.invoiceDocId && sameDayCancelledInvoiceIds.has(refund.invoiceDocId)) {
         continue;
@@ -302,6 +319,7 @@ module.exports = {
   sumRefundPayments,
   sumNonNegativeAmounts,
   filterSalesCancelledOnDate,
+  isTransactionReversedInvoice,
   partitionRefundRowsForClosing,
   isInvoiceCancellationRecord,
   calculateClosingBalances,

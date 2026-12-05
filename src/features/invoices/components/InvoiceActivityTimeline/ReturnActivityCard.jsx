@@ -41,7 +41,7 @@ export default function ReturnActivityCard({
         >
           <RefreshCcw size={16} />
 
-          {t("invoices.refund")} #{index + 1}
+          {group.status === "reversed" ? t("invoices.reversedRefund") : t("invoices.refund")} #{index + 1}
         </div>
 
         <div

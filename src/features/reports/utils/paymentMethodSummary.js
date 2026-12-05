@@ -76,7 +76,12 @@ export function buildPaymentMethodsSummary(
   });
 
   (returns || [])
-    .filter((refund) => !isExchangeReturnRecord(refund) && !isInvoiceCancellation(refund))
+    .filter((refund) => (
+      !isExchangeReturnRecord(refund) &&
+      !isInvoiceCancellation(refund) &&
+      refund?.status !== "reversed" &&
+      refund?.isReversed !== true
+    ))
     .forEach((refund) => {
       const method = String(refund?.refundPaymentMethod || "cash").trim().toLowerCase();
       const amount = Number(getRefundAmount(refund));

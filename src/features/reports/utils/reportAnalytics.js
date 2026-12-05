@@ -301,17 +301,18 @@ function productKind(movement, product) {
 export function aggregateUsage(stock, productsById, range, kind, salesById) {
   const usage = new Map();
   stock.forEach((movement) => {
+    if (movement?.isReversed === true || movement?.excludeFromConsumption === true) return;
     if (!movementDateIsInRange(movement, range, salesById)) return;
     const movementType = String(movement?.movementType || movement?.movementSource || movement?.source || "").toUpperCase();
     const direction = String(movement?.direction || "OUT").toUpperCase();
-    const isOutboundSale = movementType === "SALE" && direction !== "IN";
-    const isInboundReversal = ["REFUND", "INVOICE_CANCEL", "EXCHANGE_RETURN"].includes(movementType) && direction === "IN";
+    const isOutboundSale = (movementType === "SALE" || movementType === "TRANSACTION_REVERSAL") && direction !== "IN";
+    const isInboundReversal = ["REFUND", "INVOICE_CANCEL", "EXCHANGE_RETURN", "TRANSACTION_REVERSAL"].includes(movementType) && direction === "IN";
     if (!isOutboundSale && !isInboundReversal) return;
     const product = productsById.get(movement.productId) || {};
     if (productKind(movement, product) !== kind) return;
     // Ready-made perfume returns are finished SKUs, not empty-container returns.
     // This legacy usage model therefore never nets inbound reversals against containers.
-    if (isInboundReversal && kind === "container") return;
+    if (isInboundReversal && kind === "container" && !["INVOICE_CANCEL", "TRANSACTION_REVERSAL"].includes(movementType)) return;
     const quantity = Math.max(0, Number(movement.quantity || 0) || 0);
     if (!quantity) return;
     const productId = String(movement.productId || "unknown");
@@ -361,10 +362,12 @@ export function buildReportsModel(data, range) {
   const currentSales = allSales.filter((sale) => !isCancelled(sale) && !isExchangeReplacementSale(sale) && dateInRange(sale, range, ["businessDate", "saleDate", "createdAt"]));
   const previousSales = allSales.filter((sale) => !isCancelled(sale) && !isExchangeReplacementSale(sale) && dateInRange(sale, previousRange, ["businessDate", "saleDate", "createdAt"]));
   const currentReturns = allReturns
+    .filter((row) => row?.status !== "reversed" && row?.isReversed !== true)
     .filter((row) => !isInvoiceCancellationRecord(row) && !isExchangeReturnRecord(row))
     .filter((row) => !row.status || row.status !== "sold")
     .filter((row) => dateInRange(row, range, ["refundDate", "createdAt"]));
   const previousReturns = allReturns
+    .filter((row) => row?.status !== "reversed" && row?.isReversed !== true)
     .filter((row) => !isInvoiceCancellationRecord(row) && !isExchangeReturnRecord(row))
     .filter((row) => !row.status || row.status !== "sold")
     .filter((row) => dateInRange(row, previousRange, ["refundDate", "createdAt"]));

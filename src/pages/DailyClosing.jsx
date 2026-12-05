@@ -749,6 +749,10 @@ const sameDayCancelledInvoiceIds = useMemo(() => {
   sales.forEach((sale) => {
     if (!sale.id || !isCancelledInvoice(sale)) return;
     if (!isSaleOnSelectedDate(sale, selectedBusinessDate)) return;
+    if (sale.transactionReversed === true) {
+      ids.add(sale.id);
+      return;
+    }
     if (!sale.cancelledAt || !isSelectedBusinessDay(sale.cancelledAt, selectedBusinessDate)) return;
     ids.add(sale.id);
   });
@@ -767,6 +771,7 @@ const todaySales = useMemo(() => {
 // separate cash reconciliation line, never merchandise returns.
 const todayRefunds = useMemo(() => {
   return refunds.filter((item) =>
+    item.status !== "reversed" && item.isReversed !== true &&
     !isInvoiceCancellationRecord(item) &&
     !isExchangeReturnRecord(item) &&
     isSelectedBusinessDay(item.refundDate, selectedBusinessDate)
@@ -775,6 +780,7 @@ const todayRefunds = useMemo(() => {
 
 const todayCancellationRefunds = useMemo(() => {
   return refunds.filter((item) =>
+    item.status !== "reversed" && item.isReversed !== true &&
     isInvoiceCancellationRecord(item) &&
     isSelectedBusinessDay(item.refundDate, selectedBusinessDate) &&
     !sameDayCancelledInvoiceIds.has(item.invoiceDocId)

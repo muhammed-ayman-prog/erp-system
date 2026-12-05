@@ -130,6 +130,7 @@ export default function useInvoiceReturns(selectedInvoice) {
           returnId: id,
           performedByName: item.performedByName,
           refundDate: item.refundDate,
+          status: item.status || "returned",
           items: [],
         };
       }

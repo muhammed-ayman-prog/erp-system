@@ -197,6 +197,7 @@ export default function CustomerProfile() {
           ...returnDocument.data(),
         })));
         setReturns(rows
+          .filter((row) => row?.status !== "reversed" && row?.isReversed !== true)
           .filter((row) => !isInvoiceCancellationRecord(row))
           .filter((row) => !row.type || row.type === "refund" || row.type === "exchange")
           .sort((a, b) => recordSortTime(b, ["refundDate", "createdAt"]) - recordSortTime(a, ["refundDate", "createdAt"])));
@@ -254,6 +255,7 @@ export default function CustomerProfile() {
     [filteredSales],
   );
   const filteredReturns = useMemo(() => returns.filter((refund) => (
+    refund?.status !== "reversed" && refund?.isReversed !== true &&
     isDateInRange(refund.businessDate || refund.refundDate || refund.createdAt, fromDate, toDate)
   )), [returns, fromDate, toDate]);
 

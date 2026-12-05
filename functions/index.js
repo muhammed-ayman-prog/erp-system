@@ -9,7 +9,7 @@ const { withLog } = require("./utils/withLog");
 const { logAction } = require("./utils/log");
 const { normalizeUserEmail, isValidUserEmail, isInternalApsEmail } = require("./utils/userEmail");
 const { requireActiveCaller, requireRoles, assertBranchAccess, assertPasswordChangeAllowed, assertPasswordResetSessionFresh, validatePositiveAmount, validateText } = require("./utils/authorization");
-const { calculateClosingBalances, sumRefundPayments, filterSalesCancelledOnDate, partitionRefundRowsForClosing, isInvoiceCancellationRecord } = require("./utils/dailyClosing");
+const { calculateClosingBalances, sumRefundPayments, filterSalesCancelledOnDate, isTransactionReversedInvoice, partitionRefundRowsForClosing, isInvoiceCancellationRecord } = require("./utils/dailyClosing");
 const branches = require("./branches");
 const audit = require("./audit");
 const { getBusinessDateKey, getRecordBusinessDate: resolveRecordBusinessDate } = require("./utils/businessDate");
@@ -1746,6 +1746,9 @@ exports.createDailyClosing = onCall(
       // cancellation timestamp independently from the original sale date.
       const legacyCancellationPayments = [];
       for (const sale of cancelledSales) {
+        // A transaction reversal is a bookkeeping correction, not a cash refund.
+        // Its source sale and refund rows are both removed from operational totals.
+        if (isTransactionReversedInvoice(sale)) continue;
         if (cancellationRefundInvoiceIds.has(sale.id)) continue;
         if (!sale.cancelledAt) {
           throw new HttpsError("failed-precondition", `Cancelled invoice ${sale.invoiceNumber || sale.id} has no cancellation timestamp; reconcile before closing`);
@@ -2053,6 +2056,7 @@ const sales = require("./sales");
 exports.createSale = sales.createSale;
 exports.cancelInvoice = sales.cancelInvoice;
 exports.partialRefund = sales.partialRefund;
+exports.reverseSaleRefund = sales.reverseSaleRefund;
 exports.exchangeInvoice = sales.exchangeInvoice;
 
 // POS customer lookup. Return only the customer's display name and precomputed

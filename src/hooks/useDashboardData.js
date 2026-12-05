@@ -122,6 +122,7 @@ const effectiveBranch = getEffectiveBranchId(user, selectedBranch);
           };
         });
         const returnsActivity = returnsRows
+          .filter((item) => item?.status !== "reversed" && item?.isReversed !== true)
           .filter((item) => !isInvoiceCancellationRecord(item))
           .map((item) => ({
             type: item.returnType === "partial" ? "partialReturn" : "return",

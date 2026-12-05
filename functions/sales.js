@@ -2,6 +2,7 @@ const { onCall, HttpsError } = require("firebase-functions/v2/https");
 const admin = require("firebase-admin");
 const { FieldValue, Timestamp } = require("firebase-admin/firestore");
 const { randomUUID } = require("crypto");
+const { getReturnAmount } = require("./utils/returnAmount");
 const { withLog } = require("./utils/withLog");
 const { requireRoles, assertBranchAccess } = require("./utils/authorization");
 const { loadSaleCatalog, applyCanonicalPricing } = require("./utils/salesPricing");
@@ -27,6 +28,10 @@ const {
 } = require("./utils/exchange");
 
 const db = () => admin.firestore();
+const {
+  calculateStockReversal,
+  isFullyRefundedInvoice,
+} = require("./utils/transactionReversal");
 const MANAGEMENT_ROLES = ["owner", "supervisor", "branch_manager", "assistant_manager"];
 const SALES_ROLES = [...MANAGEMENT_ROLES, "sales"];
 const PAYMENT_METHODS = new Set(["cash", "visa", "instapay"]);
@@ -1071,6 +1076,502 @@ exports.cancelInvoice = onCall(
     }
   )
 );
+
+
+/**
+ * Reverses a completed invoice together with its complete mistaken refund
+ * chain. This intentionally does not delete source documents: operational
+ * records are marked reversed and offsetting stock movements are appended.
+ *
+ * Supported scope: ordinary full-refund sale invoices whose returned items
+ * are still available. Exchange chains and partial refunds are rejected rather
+ * than guessed.
+ */
+exports.reverseSaleRefund = onCall(
+  withLog(
+    { action: "REVERSE_SALE_REFUND", module: "Sales", severity: "warning" },
+    async (request) => {
+      const { uid, caller } = await requireRoles(request, ["owner"]);
+      const invoiceId = requiredString(request.data?.invoiceId, "invoice ID", 150);
+      if (invoiceId.includes("/")) throw new HttpsError("invalid-argument", "Invalid invoice ID");
+      const reason = requiredString(request.data?.reason, "reversal reason", 500);
+      const saleRef = db().collection("sales").doc(invoiceId);
+      // A deterministic reversal document makes the operation idempotent.
+      const reversalRef = db().collection("transactionReversals").doc(invoiceId);
+      const operationBusinessDate = getBusinessDateKey(new Date());
+
+      const result = await db().runTransaction(async (transaction) => {
+        const [saleSnap, existingReversalSnap] = await Promise.all([
+          transaction.get(saleRef),
+          transaction.get(reversalRef),
+        ]);
+
+        if (!saleSnap.exists) throw new HttpsError("not-found", "INVOICE_NOT_FOUND");
+        if (existingReversalSnap.exists) throw new HttpsError("already-exists", "TRANSACTION_ALREADY_REVERSED");
+
+        const invoice = saleSnap.data() || {};
+        const branchId = invoice.branchId;
+        validateConcreteBranch(branchId);
+        assertBranchAccess(caller, branchId);
+
+        if (invoice.status !== "completed" || invoice.transactionReversed === true) {
+          throw new HttpsError("failed-precondition", "Only an active completed invoice can be reversed");
+        }
+        if (
+          invoice.isExchangeReplacement === true ||
+          invoice.hasExchange === true ||
+          invoice.exchangeId ||
+          invoice.exchangeRootInvoiceId ||
+          String(invoice.saleType || "").toUpperCase().includes("EXCHANGE")
+        ) {
+          throw new HttpsError("failed-precondition", "Exchange transactions must be reversed as a complete exchange chain");
+        }
+
+        const returnsQuery = db().collection("returns").where("invoiceDocId", "==", invoiceId);
+        const stockQuery = db().collection("stock").where("invoiceDocId", "==", invoiceId);
+        const customerRef = invoice.customerId
+          ? db().collection("customers").doc(String(invoice.customerId))
+          : null;
+        const customerSalesQuery = customerRef
+          ? db().collection("sales").where("customerId", "==", String(invoice.customerId)).limit(500)
+          : null;
+
+        const [returnsSnap, stockSnap, customerSnap, customerSalesSnap] = await Promise.all([
+          transaction.get(returnsQuery),
+          transaction.get(stockQuery),
+          customerRef ? transaction.get(customerRef) : Promise.resolve(null),
+          customerSalesQuery ? transaction.get(customerSalesQuery) : Promise.resolve(null),
+        ]);
+
+        if (returnsSnap.empty) {
+          throw new HttpsError("failed-precondition", "INVOICE_HAS_NO_REFUND_TO_REVERSE");
+        }
+        if (returnsSnap.size > 250 || stockSnap.size > 250) {
+          throw new HttpsError("failed-precondition", "TRANSACTION_TOO_LARGE_TO_REVERSE_SAFELY");
+        }
+        if (customerSalesSnap && customerSalesSnap.size >= 500) {
+          throw new HttpsError("failed-precondition", "CUSTOMER_HISTORY_TOO_LARGE_TO_REVERSE_SAFELY");
+        }
+
+        const returnRows = returnsSnap.docs.map((doc) => ({ id: doc.id, ref: doc.ref, ...doc.data() }));
+        if (returnRows.some((row) => (
+          row.status === "reversed" ||
+          row.isReversed === true ||
+          row.isInvoiceCancellation === true ||
+          String(row.category || "").toLowerCase() === "cancellation" ||
+          String(row.type || "").toLowerCase() !== "refund" ||
+          row.branchId !== branchId
+        ))) {
+          throw new HttpsError("failed-precondition", "REFUND_HISTORY_CONTAINS_UNSUPPORTED_OR_REVERSED_RECORDS");
+        }
+
+        if (!isFullyRefundedInvoice(invoice, returnRows)) {
+          throw new HttpsError("failed-precondition", "ONLY_FULLY_REFUNDED_INVOICES_CAN_BE_REVERSED");
+        }
+
+        const refundTotal = roundMoney(returnRows.reduce((sum, row) => sum + getReturnAmount(row), 0));
+        if (!Number.isFinite(refundTotal) || refundTotal <= 0) {
+          throw new HttpsError("failed-precondition", "INVALID_REFUND_TOTAL");
+        }
+
+        const returnedItemIds = [...new Set(returnRows.flatMap((row) => (
+          Array.isArray(row.returnedItemIds) ? row.returnedItemIds : []
+        )).map((id) => String(id || "").trim()).filter(Boolean))];
+        if (returnedItemIds.length > 250) {
+          throw new HttpsError("failed-precondition", "TOO_MANY_RETURNED_ITEMS_TO_REVERSE");
+        }
+
+        const returnedItemRefs = returnedItemIds.map((id) => ({
+          id,
+          ref: db().collection("returned_items").doc(id),
+        }));
+        const returnedItemSnaps = await Promise.all(
+          returnedItemRefs.map((entry) => transaction.get(entry.ref))
+        );
+        const returnedItems = returnedItemRefs.map((entry, index) => {
+          const snap = returnedItemSnaps[index];
+          if (!snap.exists) throw new HttpsError("failed-precondition", "RETURNED_ITEM_NOT_FOUND");
+          const data = snap.data() || {};
+          if (
+            data.status !== "available" ||
+            data.branchId !== branchId ||
+            data.invoiceDocId !== invoiceId ||
+            data.soldInvoiceId
+          ) {
+            throw new HttpsError("failed-precondition", "RETURNED_ITEM_IS_NOT_AVAILABLE_FOR_REVERSAL");
+          }
+          return { ...entry, data };
+        });
+
+        const stockMovements = stockSnap.docs.map((doc) => ({ id: doc.id, ...doc.data() }));
+        if (!stockMovements.length) {
+          throw new HttpsError("failed-precondition", "INVOICE_STOCK_LEDGER_MISSING");
+        }
+        if (stockMovements.some((movement) => (
+          movement.branchId !== branchId ||
+          movement.transactionReversalId ||
+          movement.movementType === "TRANSACTION_REVERSAL" ||
+          movement.isReversed === true
+        ))) {
+          throw new HttpsError("failed-precondition", "STOCK_LEDGER_CONTAINS_UNSUPPORTED_OR_REVERSED_MOVEMENTS");
+        }
+
+        let stockReversal;
+        try {
+          stockReversal = calculateStockReversal(stockMovements);
+        } catch (error) {
+          throw new HttpsError("failed-precondition", error.message || "INVALID_STOCK_LEDGER");
+        }
+
+        const inventoryRefs = stockReversal.map((entry) => ({
+          ...entry,
+          ref: db().collection("inventory").doc(`${branchId}_${entry.productId}`),
+        }));
+        const inventorySnaps = await Promise.all(
+          inventoryRefs.map((entry) => transaction.get(entry.ref))
+        );
+        const inventoryEntries = inventoryRefs.map((entry, index) => {
+          const snap = inventorySnaps[index];
+          if (!snap.exists) throw new HttpsError("failed-precondition", `INVENTORY_ITEM_NOT_FOUND:${entry.productId}`);
+          const before = asNumber(snap.data()?.quantity, NaN);
+          if (!Number.isFinite(before) || before < 0) {
+            throw new HttpsError("failed-precondition", `INVALID_INVENTORY_QUANTITY:${entry.productId}`);
+          }
+          const after = before + entry.delta;
+          if (after < -0.000001) {
+            throw new HttpsError("failed-precondition", `INSUFFICIENT_STOCK_TO_REVERSE:${entry.productId}`);
+          }
+          return { ...entry, before, after: Math.max(0, after) };
+        });
+
+        const saleFinancialRef = db().collection("saleFinancials").doc(invoiceId);
+        const saleFinancialSnap = await transaction.get(saleFinancialRef);
+        const returnFinancialRefs = returnRows.map((row) => ({
+          id: row.id,
+          ref: db().collection("returnFinancials").doc(row.id),
+        }));
+        const returnFinancialSnaps = await Promise.all(
+          returnFinancialRefs.map((entry) => transaction.get(entry.ref))
+        );
+        const returnedItemCostRefs = returnedItems.map((entry) => ({
+          id: entry.id,
+          ref: db().collection("returnedItemCosts").doc(entry.id),
+        }));
+        const returnedItemCostSnaps = await Promise.all(
+          returnedItemCostRefs.map((entry) => transaction.get(entry.ref))
+        );
+        const stockFinancialRefs = stockMovements.map((movement) => ({
+          id: movement.id,
+          ref: db().collection("stockFinancials").doc(movement.id),
+        }));
+        const stockFinancialSnaps = await Promise.all(
+          stockFinancialRefs.map((entry) => transaction.get(entry.ref))
+        );
+
+        const businessDates = new Set([operationBusinessDate]);
+        if (invoice.businessDate) businessDates.add(String(invoice.businessDate));
+        else businessDates.add(getBusinessDateKey(invoice.saleDate?.toDate?.() || invoice.createdAt?.toDate?.() || new Date()));
+        for (const row of returnRows) {
+          if (row.businessDate) businessDates.add(String(row.businessDate));
+          else businessDates.add(operationBusinessDate);
+        }
+        await assertBusinessDatesOpenInTransaction(
+          transaction,
+          db(),
+          branchId,
+          [...businessDates]
+        );
+
+        const now = FieldValue.serverTimestamp();
+        const reversalId = reversalRef.id;
+        const reversalStockRows = inventoryEntries.map((entry) => {
+          const ref = db().collection("stock").doc();
+          return {
+            ref,
+            data: {
+              productId: entry.productId,
+              productName: entry.productName,
+              quantity: Math.abs(entry.delta),
+              before: entry.before,
+              after: entry.after,
+              type: "reversal",
+              direction: entry.delta > 0 ? "IN" : "OUT",
+              movementType: "TRANSACTION_REVERSAL",
+              movementSource: "TRANSACTION_REVERSAL",
+              source: "TRANSACTION_REVERSAL",
+              productType: entry.productType,
+              unit: entry.unit,
+              branchId,
+              branchName: invoice.branchName || "",
+              invoiceDocId: invoiceId,
+              invoiceId: invoice.invoiceNumber || invoiceId,
+              transactionReversalId: reversalId,
+              reversesStockMovementIds: entry.movementIds.filter(Boolean),
+              isReversalMovement: true,
+              excludeFromConsumption: true,
+              employeeId: uid,
+              employeeName: caller.name || caller.displayName || caller.email || "",
+              businessDate: operationBusinessDate,
+              createdAt: now,
+            },
+          };
+        });
+
+        const maxWrites =
+          inventoryEntries.length +
+          reversalStockRows.length * 2 +
+          stockMovements.length +
+          returnedItems.length +
+          returnRows.length +
+          returnFinancialRefs.length +
+          returnedItemCostRefs.length +
+          stockFinancialRefs.length +
+          (saleFinancialSnap.exists ? 1 : 0) +
+          (customerSnap?.exists ? 1 : 0) + 2;
+        if (maxWrites > 450) {
+          throw new HttpsError("failed-precondition", "TRANSACTION_TOO_LARGE_TO_REVERSE_SAFELY");
+        }
+
+        // No writes have occurred before this point. Commit every reversal effect
+        // atomically so an inventory or financial failure leaves the source intact.
+        for (const entry of inventoryEntries) {
+          transaction.update(entry.ref, {
+            quantity: entry.after,
+            updatedAt: now,
+          });
+        }
+
+        for (const movement of stockSnap.docs) {
+          transaction.update(movement.ref, {
+            status: "reversed",
+            isReversed: true,
+            transactionReversalId: reversalId,
+            reversedAt: now,
+            reversedBy: uid,
+          });
+        }
+
+        for (const row of reversalStockRows) {
+          transaction.set(row.ref, row.data);
+          transaction.set(db().collection("stockFinancials").doc(row.ref.id), {
+            stockLogId: row.ref.id,
+            branchId,
+            invoiceDocId: invoiceId,
+            invoiceNumber: invoice.invoiceNumber || invoiceId,
+            unitCost: 0,
+            totalCost: 0,
+            transactionReversalId: reversalId,
+            createdAt: now,
+            version: 1,
+          });
+        }
+
+        for (const entry of returnedItems) {
+          transaction.update(entry.ref, {
+            status: "reversed",
+            isReversed: true,
+            transactionReversalId: reversalId,
+            reversedAt: now,
+            reversedBy: uid,
+          });
+        }
+
+        for (const row of returnRows) {
+          transaction.update(row.ref, {
+            status: "reversed",
+            isReversed: true,
+            transactionReversalId: reversalId,
+            reversedAt: now,
+            reversedBy: uid,
+            reversalReason: reason,
+          });
+        }
+
+        if (saleFinancialSnap.exists) {
+          transaction.update(saleFinancialRef, {
+            status: "reversed",
+            isReversed: true,
+            transactionReversalId: reversalId,
+            reversedAt: now,
+            reversedBy: uid,
+          });
+        }
+
+        returnFinancialRefs.forEach((entry, index) => {
+          if (returnFinancialSnaps[index].exists) {
+            transaction.update(entry.ref, {
+              status: "reversed",
+              isReversed: true,
+              transactionReversalId: reversalId,
+              reversedAt: now,
+              reversedBy: uid,
+            });
+          }
+        });
+
+        returnedItemCostRefs.forEach((entry, index) => {
+          if (returnedItemCostSnaps[index].exists) {
+            transaction.update(entry.ref, {
+              status: "reversed",
+              isReversed: true,
+              transactionReversalId: reversalId,
+              reversedAt: now,
+              reversedBy: uid,
+            });
+          }
+        });
+
+        stockFinancialRefs.forEach((entry, index) => {
+          if (stockFinancialSnaps[index].exists) {
+            transaction.update(entry.ref, {
+              status: "reversed",
+              isReversed: true,
+              transactionReversalId: reversalId,
+              reversedAt: now,
+              reversedBy: uid,
+            });
+          }
+        });
+
+        const originalPayments = Array.isArray(invoice.payments) ? invoice.payments : [];
+        const resetPayments = originalPayments.map((payment) => ({
+          ...payment,
+          refundedAmount: 0,
+          refundedGrossAmount: 0,
+          refundedDiscountAmount: 0,
+          refundedQty: 0,
+          refundedMl: 0,
+        }));
+
+        transaction.update(saleRef, {
+          status: "cancelled",
+          transactionReversed: true,
+          transactionReversalId: reversalId,
+          reversedAt: now,
+          reversedBy: uid,
+          reversedByName: caller.name || caller.displayName || caller.email || "",
+          cancelledAt: now,
+          cancelledBy: uid,
+          cancelledByName: caller.name || caller.displayName || caller.email || "",
+          cancelReason: reason,
+          hasRefund: false,
+          refundedQty: 0,
+          refundedMl: 0,
+          refundedAmount: 0,
+          refundedGrossAmount: 0,
+          refundedDiscountAmount: 0,
+          returnedTotal: 0,
+          newTotal: 0,
+          payments: resetPayments,
+          lastRefundDate: null,
+          lastRefundBy: null,
+          lastRefundByName: null,
+        });
+
+        let customerStatsReversed = false;
+        if (customerRef && customerSnap?.exists) {
+          const customer = customerSnap.data() || {};
+          const currentTotalRefunded = asNumber(customer.totalRefunded, 0);
+          if (currentTotalRefunded + 0.01 < refundTotal) {
+            throw new HttpsError("failed-precondition", "CUSTOMER_REFUNDED_TOTAL_DOES_NOT_RECONCILE");
+          }
+          const activeCustomerSales = (customerSalesSnap?.docs || [])
+            .filter((doc) => doc.id !== invoiceId)
+            .map((doc) => ({ ...doc.data(), id: doc.id }))
+            .filter((sale) => !["cancelled", "canceled", "void", "deleted"].includes(String(sale.status || "").toLowerCase()))
+            .sort((a, b) => {
+              const time = (value) => {
+                if (value?.toMillis) return value.toMillis();
+                if (value?.seconds) return value.seconds * 1000;
+                const parsed = new Date(value || 0).getTime();
+                return Number.isFinite(parsed) ? parsed : 0;
+              };
+              return time(b.saleDate || b.createdAt) - time(a.saleDate || a.createdAt);
+            });
+          transaction.update(customerRef, {
+            totalRefunded: roundMoney(Math.max(0, currentTotalRefunded - refundTotal)),
+            ordersCount: Math.max(0, asNumber(customer.ordersCount, 0) - 1),
+            lastPurchase: activeCustomerSales[0]
+              ? (activeCustomerSales[0].saleDate || activeCustomerSales[0].createdAt || null)
+              : null,
+          });
+          customerStatsReversed = true;
+        }
+
+        transaction.create(reversalRef, {
+          reversalId,
+          sourceType: "sale_with_full_refund",
+          sourceInvoiceId: invoiceId,
+          sourceInvoiceNumber: invoice.invoiceNumber || invoiceId,
+          branchId,
+          branchName: invoice.branchName || "",
+          businessDate: operationBusinessDate,
+          sourceBusinessDate: invoice.businessDate || null,
+          refundIds: returnRows.map((row) => row.id),
+          returnedItemIds,
+          stockMovementIds: stockMovements.map((movement) => movement.id),
+          reversalStockMovementIds: reversalStockRows.map((row) => row.ref.id),
+          inventoryChanges: inventoryEntries.map((entry) => ({
+            productId: entry.productId,
+            productName: entry.productName,
+            unit: entry.unit,
+            before: entry.before,
+            after: entry.after,
+            delta: entry.delta,
+          })),
+          reversedSaleAmount: asNumber(invoice.total),
+          reversedRefundAmount: refundTotal,
+          customerStatsReversed,
+          reason,
+          performedBy: uid,
+          performedByName: caller.name || caller.displayName || caller.email || "",
+          status: "completed",
+          createdAt: now,
+        });
+
+        return {
+          branchId,
+          branchName: invoice.branchName || "",
+          invoiceNumber: invoice.invoiceNumber || invoiceId,
+          refundTotal,
+          returnedItemsCount: returnedItems.length,
+          inventoryChanges: inventoryEntries.map((entry) => ({
+            productId: entry.productId,
+            productName: entry.productName,
+            unit: entry.unit,
+            before: entry.before,
+            after: entry.after,
+            delta: entry.delta,
+          })),
+          customerStatsReversed,
+        };
+      });
+
+      return {
+        success: true,
+        branchId: result.branchId,
+        branchName: result.branchName,
+        targetId: invoiceId,
+        targetName: result.invoiceNumber,
+        before: { status: "completed", refundAmount: result.refundTotal },
+        after: { status: "cancelled", transactionReversed: true, refundAmount: 0 },
+        reversal: {
+          refundAmountReversed: result.refundTotal,
+          returnedItemsRemoved: result.returnedItemsCount,
+          inventoryChanges: result.inventoryChanges,
+        },
+        logDetails: {
+          invoiceNumber: result.invoiceNumber,
+          refundAmountReversed: result.refundTotal,
+          returnedItemsRemoved: result.returnedItemsCount,
+          customerStatsReversed: result.customerStatsReversed,
+          reason,
+        },
+      };
+    }
+  )
+);
+
 
 function getOilCompositionKey(item) {
   const type = String(item.containerType || item.container || "").toLowerCase().trim();

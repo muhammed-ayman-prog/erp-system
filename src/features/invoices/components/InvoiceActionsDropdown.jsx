@@ -20,6 +20,8 @@ export default function InvoiceActionsDropdown(props) {
     canRefund = true,
     canExchange = false,
     canCancel = true,
+    canReverse = false,
+    setShowReverseModal,
     setAction,
     setShowConfirm,
     handlePrint,
@@ -48,6 +50,17 @@ export default function InvoiceActionsDropdown(props) {
             label: t("invoices.exchange"),
             color: "primary",
             icon: <Repeat2 size={16} />,
+          },
+        ]
+      : []),
+
+    ...(selectedInvoice?.status !== "cancelled" && canReverse
+      ? [
+          {
+            key: "reverse",
+            label: t("invoices.reverseTransaction"),
+            color: "danger",
+            icon: <RotateCcw size={16} />,
           },
         ]
       : []),
@@ -94,6 +107,10 @@ export default function InvoiceActionsDropdown(props) {
       case "cancel":
         setAction("cancel");
         setShowConfirm(true);
+        break;
+
+      case "reverse":
+        setShowReverseModal?.(true);
         break;
 
       case "print":

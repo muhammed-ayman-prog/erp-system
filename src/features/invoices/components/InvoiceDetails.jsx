@@ -30,6 +30,8 @@ export default function InvoiceDetails(props) {
     setShowRefundPopup,
     setShowExchangePopup,
     canExchange,
+    canReverse = false,
+    setShowReverseModal,
     exchangeHistory,
     linkedInvoices,
     previousReturns,
@@ -74,6 +76,14 @@ export default function InvoiceDetails(props) {
   const canCancelInvoice = Boolean(canExchange) && !hasReturnActivity && !isExchangeReplacement;
   const canRefundInvoice = Boolean(canExchange) && hasAvailableItems;
   const canExchangeInvoice = Boolean(canExchange) && hasAvailableItems;
+  const isFullyRefundedForReverse = Number(selectedInvoice?.total || 0) > 0 &&
+    Number(selectedInvoice?.refundedAmount || selectedInvoice?.returnedTotal || 0) >= Number(selectedInvoice?.total || 0) - 0.01;
+  const canReverseInvoice = Boolean(canReverse) &&
+    selectedInvoice?.status === "completed" &&
+    selectedInvoice?.hasRefund === true &&
+    isFullyRefundedForReverse &&
+    !isExchangeReplacement &&
+    selectedInvoice?.hasExchange !== true;
   const hasExchangeContext =
     isExchangeReplacement ||
     (exchangeHistory || []).some((exchange) => String(exchange?.sourceInvoiceId || "") === String(selectedInvoice?.id || ""));
@@ -151,6 +161,8 @@ export default function InvoiceDetails(props) {
               canRefund={canRefundInvoice}
               canExchange={canExchangeInvoice}
               canCancel={canCancelInvoice}
+              canReverse={canReverseInvoice}
+              setShowReverseModal={setShowReverseModal}
               setAction={setAction}
               setShowConfirm={
                 setShowConfirm

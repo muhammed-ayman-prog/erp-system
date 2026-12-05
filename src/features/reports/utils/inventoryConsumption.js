@@ -110,8 +110,9 @@ function summarizeTotals(rows, unit) {
 }
 
 /**
- * Reports only quantities sold, returned as the same raw inventory SKU, or wasted.
- * Returned ready products / returned_items never become raw-oil returns.
+ * Reports quantities sold, ordinary raw-oil returns, transaction reversals and waste.
+ * Returned ready products / returned_items never become raw-oil returns; a transaction
+ * reversal offsets the exact stock movements from the original sale, including bottles.
  * Adjustments and inter-branch transfers are inventory movements, not usage, so
  * they are intentionally not accepted by or shown in this calculation.
  */
@@ -123,14 +124,16 @@ export function buildInventoryConsumption({ stock = [], products = [], branches 
   const rows = new Map();
 
   (stock || []).forEach((movement) => {
+    if (movement?.isReversed === true || movement?.excludeFromConsumption === true) return;
     const movementType = String(
       movement?.movementType || movement?.movementSource || movement?.source || movement?.type || ""
     ).toUpperCase();
     const direction = String(movement?.direction || "OUT").toUpperCase();
     const isSale = movementType === "SALE" && direction !== "IN";
     const isWaste = (movementType === "WASTE" || String(movement?.type || "").toLowerCase() === "waste") && direction !== "IN";
-    const isRestock = ["REFUND", "INVOICE_CANCEL", "EXCHANGE_RETURN"].includes(movementType) && direction === "IN";
-    if (!isSale && !isWaste && !isRestock) return;
+    const isRestock = ["REFUND", "INVOICE_CANCEL", "EXCHANGE_RETURN", "TRANSACTION_REVERSAL"].includes(movementType) && direction === "IN";
+    const isReversalOut = movementType === "TRANSACTION_REVERSAL" && direction === "OUT";
+    if (!isSale && !isWaste && !isRestock && !isReversalOut) return;
 
     const productId = String(movement?.productId || "");
     if (!productId) return;
@@ -138,11 +141,11 @@ export function buildInventoryConsumption({ stock = [], products = [], branches 
     const kind = productKind(movement, product);
     if (!['oil', 'container'].includes(kind)) return;
 
-    // A finished perfume is returned as one ready product. Its oil and bottle
-    // are part of that finished SKU, so only a return movement tied directly
-    // to a raw-oil catalogue SKU may offset oil sales. Container returns are
-    // never counted in this report.
-    if (isRestock && kind !== "oil") return;
+    // Ordinary merchandise refunds only offset raw-oil sales when the returned
+    // stock movement is itself a raw-oil SKU. A transaction reversal is different:
+    // it neutralizes the exact original stock ledger and must also offset container
+    // usage when it restores the container consumed by a mistaken sale.
+    if (isRestock && kind !== "oil" && movementType !== "TRANSACTION_REVERSAL") return;
 
     const quantity = Math.abs(Number(movement?.quantity) || 0);
     if (!quantity) return;
@@ -163,6 +166,7 @@ export function buildInventoryConsumption({ stock = [], products = [], branches 
     if (isSale) row.salesOut += quantity;
     else if (isWaste) row.wasteOut += quantity;
     else if (isRestock) row.returnedToStock += quantity;
+    else if (isReversalOut) row.returnedToStock -= quantity;
   });
 
   const finalized = [...rows.values()]

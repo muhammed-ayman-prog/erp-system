@@ -33,9 +33,11 @@ import AppFilterBar from "../../components/ui/AppFilterBar";
   import InvoiceTable from "./components/InvoiceTable";
   import RefundModal from "./components/RefundModal";
   import CancelModal from "./components/CancelModal";
+import ReverseTransactionModal from "./components/ReverseTransactionModal";
   import ExchangeModal from "./components/ExchangeModal";
   import InvoiceDetails from "./components/InvoiceDetails";
   import handleCancel from "./services/cancelInvoice";
+import { reverseSaleRefund } from "./services/reverseSaleRefund";
   import useInvoiceFilters from "./hooks/useInvoiceFilters";
   import useFinancialTotals from "./hooks/useFinancialTotals";
   import useInvoiceReturns from "./hooks/useInvoiceReturns";
@@ -202,6 +204,9 @@ const { exchanges, loadingExchanges } = useExchanges({
     // Exchange state
     const [showRefundPopup, setShowRefundPopup] = useState(false);
     const [showExchangePopup, setShowExchangePopup] = useState(false);
+    const [showReverseModal, setShowReverseModal] = useState(false);
+    const [reverseReason, setReverseReason] = useState("");
+    const [reversing, setReversing] = useState(false);
     const [selectedSeller, setSelectedSeller] = useState("all");
 
     const [invoiceStatusFilter, setInvoiceStatusFilter] = useState("all");
@@ -526,7 +531,59 @@ const combinedRows = useMemo(() => {
   liveReturns,
   exchangeHistory,
   linkedInvoices,
-} = useInvoiceReturns(selectedInvoice);
+ } = useInvoiceReturns(selectedInvoice);
+
+const handleReverseTransaction = async () => {
+  if (!selectedInvoice?.id || !reverseReason.trim() || reversing) return;
+  setReversing(true);
+  try {
+    await reverseSaleRefund({
+      invoiceId: selectedInvoice.id,
+      reason: reverseReason.trim(),
+    });
+
+    const markInvoiceReversed = (invoice) => ({
+      ...invoice,
+      status: "cancelled",
+      transactionReversed: true,
+      hasRefund: false,
+      refundedQty: 0,
+      refundedMl: 0,
+      refundedAmount: 0,
+      refundedGrossAmount: 0,
+      refundedDiscountAmount: 0,
+      returnedTotal: 0,
+      newTotal: 0,
+      payments: (invoice.payments || []).map((payment) => ({
+        ...payment,
+        refundedAmount: 0,
+        refundedGrossAmount: 0,
+        refundedDiscountAmount: 0,
+        refundedQty: 0,
+        refundedMl: 0,
+      })),
+    });
+
+    setInvoices((previous) => previous.map((invoice) =>
+      invoice.id === selectedInvoice.id ? markInvoiceReversed(invoice) : invoice
+    ));
+    setSelectedInvoice((previous) => previous ? markInvoiceReversed(previous) : previous);
+    setPreviousReturns((previous) => previous.map((row) => ({
+      ...row,
+      status: "reversed",
+      isReversed: true,
+    })));
+
+    toast.success(t("invoices.reverseSuccess"));
+    setShowReverseModal(false);
+    setReverseReason("");
+  } catch (error) {
+    console.error("Transaction reversal failed:", error);
+    toast.error(error || t("common.error"));
+  } finally {
+    setReversing(false);
+  }
+};
 const {
   loading,
 
@@ -884,6 +941,8 @@ const handleSelectInvoiceRow = async (row) => {
                   setShowRefundPopup={setShowRefundPopup}
                   setShowExchangePopup={setShowExchangePopup}
                   canExchange={["owner", "supervisor", "branch_manager", "assistant_manager"].includes(String(user?.role || "").toLowerCase())}
+                  canReverse={String(user?.role || "").toLowerCase() === "owner"}
+                  setShowReverseModal={setShowReverseModal}
                   setShowConfirm={setShowConfirm}
                   formatDateTime={formatDateTime}
                   formatDate={formatDate}
@@ -945,6 +1004,23 @@ const handleSelectInvoiceRow = async (row) => {
           confirmAction={confirmAction}
           theme={theme}
           t={t}
+        />
+        <ReverseTransactionModal
+          open={showReverseModal}
+          invoice={selectedInvoice}
+          reason={reverseReason}
+          setReason={setReverseReason}
+          loading={reversing}
+          onClose={() => {
+            if (!reversing) {
+              setShowReverseModal(false);
+              setReverseReason("");
+            }
+          }}
+          onConfirm={handleReverseTransaction}
+          theme={theme}
+          t={t}
+          lang={lang}
         />
       </div>
     );

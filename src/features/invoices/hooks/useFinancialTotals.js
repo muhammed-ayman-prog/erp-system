@@ -29,7 +29,11 @@ export default function useFinancialTotals({
     const exchangeSales = sales.filter(isExchangeReplacementSale);
     const exchangeReturns = returns.filter(isExchangeReturnRecord);
     const ordinarySales = sales.filter((sale) => !isExchangeReplacementSale(sale));
-    const ordinaryReturns = returns.filter((refund) => !isExchangeReturnRecord(refund));
+    const ordinaryReturns = returns.filter((refund) => (
+      !isExchangeReturnRecord(refund) &&
+      refund?.status !== "reversed" &&
+      refund?.isReversed !== true
+    ));
 
     // Prefer the canonical `exchanges` collection. The linked sale/return rows
     // are operational records and can be independently filtered by invoice UI

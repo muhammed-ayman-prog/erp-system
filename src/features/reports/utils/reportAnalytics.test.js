@@ -117,3 +117,25 @@ test("report summary uses the same total sales, net sales and ordinary invoice c
   assert.equal(model.summary.exchangeCount, 1);
   assert.equal(model.summary.averageInvoice, 600);
 });
+
+test("reports exclude reversed sale and refund records from financial totals", () => {
+  const model = buildReportsModel({
+    branches: [{ id: "REHAB", name: "El Rehab" }],
+    products: [],
+    sales: [
+      { id: "wrong-sale", branchId: "REHAB", branchName: "El Rehab", status: "cancelled", transactionReversed: true, businessDate: "2026-12-05", total: 1250, payments: [{ method: "visa", amount: 1250 }] },
+      { id: "valid-sale", branchId: "REHAB", branchName: "El Rehab", status: "completed", businessDate: "2026-12-05", total: 800, payments: [{ method: "cash", amount: 800 }] },
+    ],
+    returns: [
+      { id: "wrong-refund", branchId: "REHAB", status: "reversed", isReversed: true, businessDate: "2026-12-05", amount: 1250, refundPaymentMethod: "visa" },
+    ],
+    exchanges: [], expenses: [], loans: [], bonuses: [], branchDailyTargets: [], purchases: [],
+    stock: [], inventory: [], adjustments: [], dailyClosings: [], monthlyTargets: [], monthlyEmployeeTargets: [], logs: [],
+  }, { from: "2026-12-05", to: "2026-12-05" });
+
+  assert.equal(model.summary.grossSales, 800);
+  assert.equal(model.summary.returns, 0);
+  assert.equal(model.summary.netSales, 800);
+  assert.equal(model.summary.invoices, 1);
+  assert.equal(model.records.returns.length, 0);
+});
