@@ -1,3 +1,4 @@
+import { formatInteger } from "../utils/numberFormat";
 import { createElement, useEffect, useMemo, useState } from "react";
 import { motion, useReducedMotion } from "framer-motion";
 import { useNavigate } from "react-router-dom";
@@ -58,10 +59,7 @@ const BRAND = {
 };
 
 const formatMoney = (value, lang) => {
-  const amount = Number(value || 0);
-  return new Intl.NumberFormat(lang === "ar" ? "ar-EG" : "en-US", {
-    maximumFractionDigits: 2,
-  }).format(amount);
+  return formatInteger(Number(value || 0), lang);
 };
 
 export default function Home() {
@@ -740,15 +738,15 @@ export default function Home() {
         <OverviewCard
           icon={Receipt}
           label={tt("فواتير اليوم", "Today's invoices")}
-          value={salesLoading ? "—" : todayOrders.toLocaleString(lang === "ar" ? "ar-EG" : "en-US")}
-          note={`${todayExchanges.toLocaleString(lang === "ar" ? "ar-EG" : "en-US")} ${tt("عمليات استبدال منفصلة", "separate exchange operations")}`}
+          value={salesLoading ? "—" : formatInteger(todayOrders, lang)}
+          note={`${formatInteger(todayExchanges, lang)} ${tt("عمليات استبدال منفصلة", "separate exchange operations")}`}
           tone="blue"
           reduceMotion={reduceMotion}
         />
         <OverviewCard
           icon={Activity}
           label={tt("الاختصارات المتاحة", "Available shortcuts")}
-          value={availableShortcuts.toLocaleString(lang === "ar" ? "ar-EG" : "en-US")}
+          value={formatInteger(availableShortcuts, lang)}
           note={tt("حسب صلاحيات حسابك", "Based on your account permissions")}
           tone="green"
           reduceMotion={reduceMotion}

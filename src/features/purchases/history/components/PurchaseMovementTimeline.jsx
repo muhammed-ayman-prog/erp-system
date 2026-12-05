@@ -1,3 +1,4 @@
+import { formatInteger } from "../../../../utils/numberFormat";
 import { useMemo, useState } from "react";
 import {
   ArrowDownRight,
@@ -24,7 +25,7 @@ function hasRecordedNumber(value) {
 
 function formatNumber(value, locale) {
   if (!hasRecordedNumber(value)) return "—";
-  return new Intl.NumberFormat(locale, { maximumFractionDigits: 2 }).format(Number(value));
+  return formatInteger(Number(value), locale);
 }
 
 function getTimestamp(value) {

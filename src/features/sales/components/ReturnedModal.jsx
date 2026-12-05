@@ -1,3 +1,4 @@
+import { formatInteger } from "../../../utils/numberFormat";
 import { X } from "lucide-react";
 import AppModal from "../../../components/ui/AppModal";
 import { localizeProductCategory } from "../../../utils/productLabels";
@@ -216,7 +217,7 @@ export default function ReturnedModal({
                             </span>
 
                             <strong>
-                              {quantity} {t("common.ml")}
+                              {formatInteger(quantity, lang)} {t("common.ml")}
                             </strong>
                           </div>
                         );
@@ -233,7 +234,7 @@ export default function ReturnedModal({
                     marginBottom: "10px"
                   }}
                 >
-                  {item.price} {t("common.currency")}
+                  {formatInteger(item.price, lang)} {t("common.currency")}
                 </div>
 
                 {/* Add To Cart */}

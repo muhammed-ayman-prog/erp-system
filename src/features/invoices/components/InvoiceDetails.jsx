@@ -70,8 +70,9 @@ export default function InvoiceDetails(props) {
     Number(selectedInvoice?.exchangedMl || 0) > 0 ||
     Number(selectedInvoice?.exchangedAmount || 0) > 0;
   const isExchangeReplacement = selectedInvoice?.saleType === "EXCHANGE_REPLACEMENT" || selectedInvoice?.isExchangeReplacement === true;
-  const canCancelInvoice = !hasReturnActivity && !isExchangeReplacement;
-  const canRefundInvoice = hasAvailableItems;
+  // Keep visible actions aligned with cancelInvoice/partialRefund callable role guards.
+  const canCancelInvoice = Boolean(canExchange) && !hasReturnActivity && !isExchangeReplacement;
+  const canRefundInvoice = Boolean(canExchange) && hasAvailableItems;
   const canExchangeInvoice = Boolean(canExchange) && hasAvailableItems;
   const hasExchangeContext =
     isExchangeReplacement ||

@@ -1,3 +1,4 @@
+import { formatInteger } from "../../utils/numberFormat";
   import AsyncActionButton from "../../components/ui/AsyncActionButton";
 import { useEffect, useState, useMemo } from "react";
 import { useSearchParams } from "react-router-dom";
@@ -2263,7 +2264,7 @@ after: changedAfter
         }}
       >
         {t("operations.available")}:{" "}
-        {availableQty}
+        {formatInteger(availableQty, lang)}
       </div>
 
       {/* Quantity */}
@@ -2505,7 +2506,7 @@ after: changedAfter
         }}
       >
         {t("operations.available")}:{" "}
-        {adjustAvailableQty}
+        {formatInteger(adjustAvailableQty, lang)}
       </div>
 
       {/* Adjustment Type */}
@@ -2861,7 +2862,7 @@ after: changedAfter
               )}
 
               <p style={{ marginBottom: "8px" }}>
-                <strong>{t("common.qty")}:</strong> {selectedActivity.qty}
+                <strong>{t("common.qty")}:</strong> {formatInteger(selectedActivity.qty, lang)}
               </p>
 
               <p style={{ marginBottom: "8px" }}>

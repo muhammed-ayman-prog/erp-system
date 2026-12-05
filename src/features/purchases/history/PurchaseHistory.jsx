@@ -1,3 +1,4 @@
+import { formatInteger } from "../../../utils/numberFormat";
 import { useCallback, useMemo, useState } from "react";
 import { ClipboardList, History, Package, TrendingUp } from "lucide-react";
 
@@ -70,7 +71,7 @@ export default function PurchaseHistory() {
           })}
         </div>
         {activeView === "history" && !loading && !error && (
-          <span style={{ fontSize: 12, color: theme.colors.textSecondary }}>{purchases.length.toLocaleString(lang === "ar" ? "ar-EG" : "en-US")} {t("stockEntry.invoicesCount")}</span>
+          <span style={{ fontSize: 12, color: theme.colors.textSecondary }}>{formatInteger(purchases.length, lang)} {t("stockEntry.invoicesCount")}</span>
         )}
       </div>
 
@@ -88,15 +89,15 @@ export default function PurchaseHistory() {
           <div className="purchase-history-stat-grid" style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 12 }}>
             <div style={{ minWidth: 0, display: "flex", alignItems: "center", gap: 12, padding: 15, border: `1px solid ${theme.colors.border}`, borderRadius: 15, background: theme.colors.card }}>
               <div style={{ width: 40, height: 40, display: "grid", placeItems: "center", flexShrink: 0, borderRadius: 12, color: theme.colors.primary, background: theme.colors.primarySoft }}><ClipboardList size={19} /></div>
-              <div style={{ minWidth: 0 }}><span style={{ display: "block", fontSize: 11, color: theme.colors.textSecondary }}>{t("stockEntry.invoicesCount")}</span><strong style={{ display: "block", marginTop: 4, color: theme.colors.text, fontSize: 20 }}>{purchases.length.toLocaleString(lang === "ar" ? "ar-EG" : "en-US")}</strong></div>
+              <div style={{ minWidth: 0 }}><span style={{ display: "block", fontSize: 11, color: theme.colors.textSecondary }}>{t("stockEntry.invoicesCount")}</span><strong style={{ display: "block", marginTop: 4, color: theme.colors.text, fontSize: 20 }}>{formatInteger(purchases.length, lang)}</strong></div>
             </div>
             <div style={{ minWidth: 0, display: "flex", alignItems: "center", gap: 12, padding: 15, border: `1px solid ${theme.colors.border}`, borderRadius: 15, background: theme.colors.card }}>
               <div style={{ width: 40, height: 40, display: "grid", placeItems: "center", flexShrink: 0, borderRadius: 12, color: theme.colors.primary, background: theme.colors.primarySoft }}><Package size={19} /></div>
-              <div style={{ minWidth: 0 }}><span style={{ display: "block", fontSize: 11, color: theme.colors.textSecondary }}>{t("stockEntry.items")}</span><strong style={{ display: "block", marginTop: 4, color: theme.colors.text, fontSize: 20 }}>{totalLines.toLocaleString(lang === "ar" ? "ar-EG" : "en-US")}</strong></div>
+              <div style={{ minWidth: 0 }}><span style={{ display: "block", fontSize: 11, color: theme.colors.textSecondary }}>{t("stockEntry.items")}</span><strong style={{ display: "block", marginTop: 4, color: theme.colors.text, fontSize: 20 }}>{formatInteger(totalLines, lang)}</strong></div>
             </div>
             <div style={{ minWidth: 0, display: "flex", alignItems: "center", gap: 12, padding: 15, border: `1px solid ${theme.colors.border}`, borderRadius: 15, background: theme.colors.card }}>
               <div style={{ width: 40, height: 40, display: "grid", placeItems: "center", flexShrink: 0, borderRadius: 12, color: theme.colors.success, background: theme.colors.successSoft }}><TrendingUp size={19} /></div>
-              <div style={{ minWidth: 0 }}><span style={{ display: "block", fontSize: 11, color: theme.colors.textSecondary }}>{t("stockEntry.totalQuantity")}</span><strong style={{ display: "block", marginTop: 4, color: theme.colors.success, fontSize: 20 }}>{totalQuantity.toLocaleString(lang === "ar" ? "ar-EG" : "en-US")}</strong></div>
+              <div style={{ minWidth: 0 }}><span style={{ display: "block", fontSize: 11, color: theme.colors.textSecondary }}>{t("stockEntry.totalQuantity")}</span><strong style={{ display: "block", marginTop: 4, color: theme.colors.success, fontSize: 20 }}>{formatInteger(totalQuantity, lang)}</strong></div>
             </div>
           </div>
 

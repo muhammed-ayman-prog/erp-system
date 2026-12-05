@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { formatInteger } from "../../../utils/numberFormat";
 import {
   ArrowLeftRight,
   ArrowRight,
@@ -100,10 +101,22 @@ export default function TransferRequestsPanel({
   const [statusFilter, setStatusFilter] = useState("all");
   const [isExpanded, setIsExpanded] = useState(() => Boolean(focusRequestId));
 
+  // Reset the panel view when a different focused request arrives or the
+  // subscribed request count changes. A guarded render-time state adjustment
+  // avoids cascading state updates from an effect.
+  const focusResetKey = focusRequestId ? `${focusRequestId}:${requests.length}` : "";
+  const [lastFocusResetKey, setLastFocusResetKey] = useState(focusResetKey);
+
+  if (focusResetKey !== lastFocusResetKey) {
+    setLastFocusResetKey(focusResetKey);
+    if (focusResetKey) {
+      setIsExpanded(true);
+      setStatusFilter("all");
+    }
+  }
+
   useEffect(() => {
     if (!focusRequestId) return undefined;
-    setIsExpanded(true);
-    setStatusFilter("all");
     const timeoutId = window.setTimeout(() => {
       document.getElementById(`transfer-request-${focusRequestId}`)?.scrollIntoView({
         behavior: "smooth",
@@ -140,17 +153,15 @@ export default function TransferRequestsPanel({
       request.requestedByRole === "branch_manager"
     ));
 
-  const sortedRequests = useMemo(() => {
+  const sortedRequests = [...requests].sort((a, b) => {
     const statusOrder = { pending: 0, approved: 1, rejected: 2 };
-    return [...requests].sort((a, b) => {
-      const statusDifference = (statusOrder[a.status] ?? 3) - (statusOrder[b.status] ?? 3);
-      if (statusDifference) return statusDifference;
+    const statusDifference = (statusOrder[a.status] ?? 3) - (statusOrder[b.status] ?? 3);
+    if (statusDifference) return statusDifference;
 
-      const dateA = a.createdAt?.toDate ? a.createdAt.toDate() : new Date(a.createdAt || a.requestedAt || 0);
-      const dateB = b.createdAt?.toDate ? b.createdAt.toDate() : new Date(b.createdAt || b.requestedAt || 0);
-      return dateB - dateA;
-    });
-  }, [requests]);
+    const dateA = a.createdAt?.toDate ? a.createdAt.toDate() : new Date(a.createdAt || a.requestedAt || 0);
+    const dateB = b.createdAt?.toDate ? b.createdAt.toDate() : new Date(b.createdAt || b.requestedAt || 0);
+    return dateB - dateA;
+  });
 
   const visibleRequests = sortedRequests.filter((request) => {
     const requestStatus = request.status || "pending";
@@ -259,7 +270,7 @@ export default function TransferRequestsPanel({
                 }}
               >
                 <ClipboardList size={14} />
-                {requests.length} {isArabic ? "طلب" : "requests"}
+                {formatInteger(requests.length, lang)} {isArabic ? "طلب" : "requests"}
               </span>
               <span
                 style={{
@@ -276,7 +287,7 @@ export default function TransferRequestsPanel({
                 }}
               >
                 <Clock3 size={14} />
-                {pendingCount} {t("operations.pending")}
+                {formatInteger(pendingCount, lang)} {t("operations.pending")}
               </span>
               <span
                 aria-hidden="true"
@@ -350,7 +361,7 @@ export default function TransferRequestsPanel({
                     fontVariantNumeric: "tabular-nums",
                   }}
                 >
-                  {filter.count}
+                  {formatInteger(filter.count, lang)}
                 </span>
               </button>
             );
@@ -433,7 +444,7 @@ export default function TransferRequestsPanel({
                             {productName}
                           </strong>
                           <span style={{ padding: "3px 8px", borderRadius: 999, background: "#F2F4F7", color: "#344054", fontWeight: 700, fontSize: 11, whiteSpace: "nowrap" }}>
-                            × {request.qty}
+                            × {formatInteger(request.qty, lang)}
                           </span>
                         </div>
                         <div style={{ marginTop: 3, color: "#667085", fontSize: 11 }}>

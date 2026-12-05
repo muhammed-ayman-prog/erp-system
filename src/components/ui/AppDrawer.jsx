@@ -1,4 +1,5 @@
 import { theme } from "../../theme";
+import useIsMobile from "../../hooks/useIsMobile";
 
 export default function AppDrawer({
   open,
@@ -8,13 +9,11 @@ export default function AppDrawer({
   width = "360px",
   scrollable = true,
 }) {
+  const isMobile = useIsMobile();
+
   if (!open) {
     return null;
   }
-
-  const isMobile =
-    window.innerWidth < 768;
-
 
   return (
     <div

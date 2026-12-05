@@ -9,6 +9,7 @@ import {
   groupOils,
 } from "../../../utils/productGroups";
 
+import { formatInteger } from "../../../utils/numberFormat";
 import { theme } from "../../../theme";
 import { useTranslate } from "../../../useTranslate";
 
@@ -34,7 +35,7 @@ export default function ProductsManagement({
   setEditingProduct,
   setEditProductData,
 }) {
-  const { tt } = useTranslate();
+  const { tt, lang } = useTranslate();
 
   const renderProductRow = (product) => (
     <ProductRow
@@ -56,7 +57,7 @@ export default function ProductsManagement({
       packaging: tt("التغليف", "Packaging"),
     };
 
-    return `${titles[groupName] || groupName} (${count})`;
+    return `${titles[groupName] || groupName} (${formatInteger(count, lang)})`;
   };
 
   const getContainerGroupTitle = (groupName, count) => {
@@ -66,7 +67,7 @@ export default function ProductsManagement({
       sample: tt("عينات", "Samples"),
     };
 
-    return `${titles[groupName] || groupName} (${count})`;
+    return `${titles[groupName] || groupName} (${formatInteger(count, lang)})`;
   };
 
   const getOilGroupTitle = (groupName, count) => {
@@ -78,7 +79,7 @@ export default function ProductsManagement({
       Musk: tt("مسك", "Musks"),
     };
 
-    return `${titles[groupName] || groupName} (${count})`;
+    return `${titles[groupName] || groupName} (${formatInteger(count, lang)})`;
   };
 
   return (

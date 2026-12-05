@@ -1,4 +1,6 @@
 import { theme } from "../../theme";
+import { useTranslate } from "../../useTranslate";
+import { formatInteger } from "../../utils/numberFormat";
 import AppCard from "./AppCard";
 import AppSkeleton from "./AppSkeleton";
 
@@ -24,6 +26,7 @@ export default function AppTable({
 
   onRowClick,
 }) {
+  const { lang } = useTranslate();
   const padding = compact ? "10px 14px" : "16px 18px";
 
   if (loading) {
@@ -204,12 +207,21 @@ export default function AppTable({
                         `1px solid ${theme.colors.border}`,
                     }}
                   >
-                    {renderCell
-                      ? renderCell(
-                          row,
-                          col
-                        )
-                      : row[col.key]}
+                    {(() => {
+                      const cellValue = renderCell
+                        ? renderCell(row, col)
+                        : row[col.key];
+                      const identifierColumn = /(?:^|_)(?:id|code|sku|barcode|phone|mobile|serial|reference|invoice)(?:$|_)/i.test(String(col.key || "")) ||
+                        /(?:id|code|sku|barcode|phone|mobile|serial|reference|invoice)/i.test(String(col.key || ""));
+                      const numericValue = typeof cellValue === "number"
+                        ? cellValue
+                        : typeof cellValue === "string" && cellValue.trim() && /^-?\d+(?:\.\d+)?$/.test(cellValue.trim())
+                          ? Number(cellValue)
+                          : null;
+                      return !identifierColumn && numericValue !== null && Number.isFinite(numericValue)
+                        ? formatInteger(numericValue, lang)
+                        : cellValue;
+                    })()}
                   </td>
 
                 ))}

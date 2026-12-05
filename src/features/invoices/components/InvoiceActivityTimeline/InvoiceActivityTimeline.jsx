@@ -1,3 +1,4 @@
+import { formatInteger } from "../../../../utils/numberFormat";
 import { useState } from "react";
 import { ChevronDown, History } from "lucide-react";
 
@@ -64,7 +65,7 @@ export default function InvoiceActivityTimeline({
               {t("invoices.activityHistory")}
             </div>
             <div style={{ fontSize: 11, color: theme.colors.textSecondary, marginTop: 3 }}>
-              {activityCount} {activityCount === 1 ? t("invoices.activityOperation") : t("invoices.activityOperations")}
+              {formatInteger(activityCount, lang)} {activityCount === 1 ? t("invoices.activityOperation") : t("invoices.activityOperations")}
             </div>
           </div>
         </div>

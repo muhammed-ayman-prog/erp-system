@@ -1,3 +1,4 @@
+import { formatInteger } from "../../../utils/numberFormat";
 import { BarChart3 } from "lucide-react";
 import {
 
@@ -218,8 +219,7 @@ function DashboardCharts({
 
                 }}>
 
-                  {branch.total
-                    .toLocaleString(locale)}
+                  {formatInteger(branch.total, locale)}
 
                   {" "}{t("common.currency")}
 
@@ -349,8 +349,7 @@ function DashboardCharts({
 
                 }}>
 
-                  {branch.total
-                    .toLocaleString(locale)}
+                  {formatInteger(branch.total, locale)}
 
                   {" "}{t("common.currency")}
 

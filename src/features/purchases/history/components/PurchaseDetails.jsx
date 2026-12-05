@@ -1,3 +1,4 @@
+import { formatInteger } from "../../../../utils/numberFormat";
 import { useState } from "react";
 import {
   ArrowDownRight,
@@ -166,18 +167,18 @@ export default function PurchaseDetails({ purchase, productsMap = {}, onPurchase
       <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 10 }}>
         <div style={{ padding: 15, borderRadius: 15, background: theme.colors.cardSoft, border: `1px solid ${theme.colors.border}` }}>
           <div style={{ color: theme.colors.textSecondary, fontSize: 12, fontWeight: 650 }}>{t("purchaseHistory.totalItems")}</div>
-          <div style={{ color: theme.colors.text, fontSize: 23, fontWeight: 900, marginTop: 5 }}>{items.length.toLocaleString(locale)}</div>
+          <div style={{ color: theme.colors.text, fontSize: 23, fontWeight: 900, marginTop: 5 }}>{formatInteger(items.length, locale)}</div>
         </div>
         <div style={{ padding: 15, borderRadius: 15, background: theme.colors.primarySoft, border: `1px solid ${theme.colors.primaryBorder}` }}>
           <div style={{ color: theme.colors.textSecondary, fontSize: 12, fontWeight: 650 }}>{t("purchaseHistory.totalQuantity")}</div>
-          <div style={{ color: theme.colors.primary, fontSize: 23, fontWeight: 900, marginTop: 5 }}>{totalQuantity.toLocaleString(locale)}</div>
+          <div style={{ color: theme.colors.primary, fontSize: 23, fontWeight: 900, marginTop: 5 }}>{formatInteger(totalQuantity, locale)}</div>
         </div>
       </div>
 
       <section style={{ display: "grid", gap: 10 }}>
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
           <h3 style={{ margin: 0, fontSize: 15, fontWeight: 850, color: theme.colors.text }}>{t("stockEntry.invoiceItems")}</h3>
-          <span style={{ fontSize: 12, color: theme.colors.textSecondary }}>{items.length.toLocaleString(locale)} {t("stockEntry.items")}</span>
+          <span style={{ fontSize: 12, color: theme.colors.textSecondary }}>{formatInteger(items.length, locale)} {t("stockEntry.items")}</span>
         </div>
         <div style={{ border: `1px solid ${theme.colors.border}`, borderRadius: 14, overflow: "hidden", background: theme.colors.card }}>
           <div className="purchase-invoice-items-head" style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) 110px", gap: 12, padding: "11px 14px", background: theme.colors.cardSoft, color: theme.colors.textSecondary, fontSize: 11, fontWeight: 800 }}>
@@ -190,7 +191,7 @@ export default function PurchaseDetails({ purchase, productsMap = {}, onPurchase
                 <strong style={{ display: "block", color: theme.colors.text, fontSize: 13, overflowWrap: "anywhere" }}>{productsMap[item.productId]?.name || item.name || item.productId || "—"}</strong>
                 <span style={{ display: "block", marginTop: 3, color: theme.colors.textSecondary, fontSize: 10 }}>{item.productId}</span>
               </div>
-              <strong style={{ textAlign: "center", fontSize: 14, color: theme.colors.text }}>{Number(item.quantity || 0).toLocaleString(locale)}</strong>
+              <strong style={{ textAlign: "center", fontSize: 14, color: theme.colors.text }}>{formatInteger(Number(item.quantity || 0), locale)}</strong>
             </div>
           ))}
         </div>
@@ -219,9 +220,9 @@ export default function PurchaseDetails({ purchase, productsMap = {}, onPurchase
                 <span style={{ color: theme.colors.textSecondary, fontSize: 11, whiteSpace: "nowrap" }}>{formatTimestamp(entry.createdAt, locale)}</span>
               </div>
               <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", fontSize: 12, color: theme.colors.textSecondary }}>
-                <span>{t("purchaseHistory.quantityBefore")}: <strong style={{ color: theme.colors.text }}>{Number(details.oldQuantity || 0).toLocaleString(locale)}</strong></span>
+                <span>{t("purchaseHistory.quantityBefore")}: <strong style={{ color: theme.colors.text }}>{formatInteger(Number(details.oldQuantity || 0), locale)}</strong></span>
                 <span aria-hidden="true">→</span>
-                <span>{t("purchaseHistory.quantityAfter")}: <strong style={{ color: theme.colors.text }}>{Number(details.newQuantity || 0).toLocaleString(locale)}</strong></span>
+                <span>{t("purchaseHistory.quantityAfter")}: <strong style={{ color: theme.colors.text }}>{formatInteger(Number(details.newQuantity || 0), locale)}</strong></span>
                 <span>{t("common.user")}: <strong style={{ color: theme.colors.text }}>{entry.performedByName || "—"}</strong></span>
               </div>
             </article>
@@ -249,7 +250,7 @@ export default function PurchaseDetails({ purchase, productsMap = {}, onPurchase
               <div style={{ minWidth: 0, display: "grid", gap: 5 }}>
                 <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }}>
                   <strong style={{ color: theme.colors.text, fontSize: 13 }}>{productName}</strong>
-                  <strong style={{ color: presentation.color, fontSize: 13 }}>{presentation.sign}{Math.abs(Number(movement.quantity || 0)).toLocaleString(locale)}</strong>
+                  <strong style={{ color: presentation.color, fontSize: 13 }}>{presentation.sign}{formatInteger(Math.abs(Number(movement.quantity || 0)), locale)}</strong>
                 </div>
                 <div style={{ color: theme.colors.textSecondary, fontSize: 11 }}>{presentation.label} · {movement.branchName || purchase.branchName || "—"} · {formatTimestamp(movement.createdAt, locale)}</div>
                 <div style={{ color: theme.colors.textSecondary, fontSize: 11 }}>{t("purchaseMovement.beforeQuantity")}: {movement.before ?? "—"} · {t("purchaseMovement.afterQuantity")}: {movement.after ?? "—"} · {t("common.user")}: {movement.userName || "—"}</div>

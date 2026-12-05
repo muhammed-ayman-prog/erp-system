@@ -1,3 +1,4 @@
+import { formatInteger } from "../../../../utils/numberFormat";
 import {
   ShoppingBasket,
   Trash2,
@@ -19,9 +20,7 @@ export default function CartHeader({
   const { t, lang } = useTranslate();
 
 
-  const formattedItems = Number(
-    totalItems || 0
-  ).toLocaleString(lang === "ar" ? "ar-EG" : "en-US");
+  const formattedItems = formatInteger(totalItems || 0, lang);
 
 
   return (

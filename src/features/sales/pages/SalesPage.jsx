@@ -704,6 +704,7 @@ return (
     theme={theme}
     t={t}
     tt={tt}
+    lang={lang}
     search={search}
     customCategories={customSalesCategories}
   />

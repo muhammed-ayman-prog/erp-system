@@ -74,6 +74,10 @@ const CLEAR_COLLECTIONS = [
   "branchDailyTargets",
   "customers",
   "dailyClosings",
+  // Reset the trusted backend gate state together with closing records.
+  "businessDayLocks",
+  "businessDayLockShards",
+  "exchangeRequests",
   "expenses",
   "loans",
   "logs",

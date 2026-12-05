@@ -1,3 +1,4 @@
+import { formatInteger } from "../../../utils/numberFormat";
 import { motion } from "framer-motion";
 import { card } from "../styles";
 import { useTranslate } from "../../../useTranslate";
@@ -38,7 +39,7 @@ function TopOilsCard({ oils }) {
               <span>{localizeUnknownValue(oil.name, t)}</span>
 
               <strong>
-                {oil.total.toLocaleString(lang === "ar" ? "ar-EG" : "en-US")} {t("common.ml")}
+                {formatInteger(oil.total, lang)} {t("common.ml")}
               </strong>
             </div>
 
@@ -61,7 +62,7 @@ function TopOilsCard({ oils }) {
               color: "var(--aps-brand-600)",
               marginTop: 2
             }}>
-              {percent.toFixed(1)}%
+              {formatInteger(percent, lang)}%
             </div>
           </div>
         );

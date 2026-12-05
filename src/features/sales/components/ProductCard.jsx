@@ -1,3 +1,4 @@
+import { formatInteger } from "../../../utils/numberFormat";
 import {
   memo,
   useCallback,
@@ -8,6 +9,7 @@ import { ArrowRight } from "lucide-react";
 
 import AppCard from "../../../components/ui/AppCard";
 import AppNumber from "../../../components/ui/AppNumber";
+import { useTranslate } from "../../../useTranslate";
 
 function ProductCard({
   p,
@@ -16,6 +18,7 @@ function ProductCard({
   theme,
   t,
 }) {
+  const { lang } = useTranslate();
   const quantity =
     Number(p.quantity) || 0;
 
@@ -172,7 +175,7 @@ function ProductCard({
             : theme.colors.text,
         }}
       >
-        {quantity}
+        {formatInteger(quantity, lang)}
       </span>
 
     </div>

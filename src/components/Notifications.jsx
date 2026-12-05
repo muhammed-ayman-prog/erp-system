@@ -1,3 +1,4 @@
+import { formatInteger } from "../utils/numberFormat";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowLeftRight,
@@ -381,7 +382,7 @@ export default function Notifications() {
         <Bell size={18} strokeWidth={1.9} aria-hidden="true" />
         {unreadCount > 0 && (
           <span
-            aria-label={isArabic ? `${unreadCount} إشعار غير مقروء` : `${unreadCount} unread notifications`}
+            aria-label={isArabic ? `${formatInteger(unreadCount, lang)} إشعار غير مقروء` : `${formatInteger(unreadCount, lang)} unread notifications`}
             style={{
               position: "absolute",
               top: -5,
@@ -402,7 +403,7 @@ export default function Notifications() {
               fontVariantNumeric: "tabular-nums",
             }}
           >
-            {unreadCount > 99 ? "99+" : unreadCount}
+            {formatInteger(unreadCount, lang)}
           </span>
         )}
       </button>
@@ -444,7 +445,7 @@ export default function Notifications() {
                 {isArabic ? "الإشعارات" : "Notifications"}
               </strong>
               <span style={{ display: "block", marginTop: 3, color: "var(--aps-text-muted)", fontSize: 11 }}>
-                {isArabic ? `${unreadCount} غير مقروء` : `${unreadCount} unread`}
+                {isArabic ? `${formatInteger(unreadCount, lang)} غير مقروء` : `${formatInteger(unreadCount, lang)} unread`}
               </span>
             </div>
             <div style={{ display: "flex", alignItems: "center", gap: 6, flex: "0 0 auto" }}>

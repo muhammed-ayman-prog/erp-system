@@ -1,3 +1,4 @@
+import { formatInteger } from "../../utils/numberFormat";
 import {
   Area,
   AreaChart,
@@ -52,7 +53,7 @@ export default function DashboardTrendChart({
           minTickGap={26}
         />
         <YAxis
-          tickFormatter={(value) => new Intl.NumberFormat(locale, { notation: "compact", maximumFractionDigits: 1 }).format(value)}
+          tickFormatter={(value) => formatInteger(value, locale)}
           tick={{ fill: "var(--aps-text-muted)", fontSize: 10 }}
           axisLine={false}
           tickLine={false}

@@ -1,3 +1,4 @@
+import { formatInteger } from "../../../utils/numberFormat";
 import { X } from "lucide-react";
 import { useTranslate } from "../../../useTranslate";
 export default function
@@ -5,7 +6,7 @@ CriticalItemModal({
   selectedCriticalItem,
   setSelectedCriticalItem
 }) {
-  const { t } = useTranslate();
+  const { t, lang } = useTranslate();
 
   if (!selectedCriticalItem)
     return null;
@@ -81,7 +82,7 @@ CriticalItemModal({
                       ? "var(--aps-danger)"
                       : "var(--aps-brand-500)"
                 }}>
-                  {b.qty}
+                  {formatInteger(b.qty, lang)}
                 </strong>
               </div>
           ))}

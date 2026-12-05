@@ -1,3 +1,4 @@
+import { formatInteger } from "../../../utils/numberFormat";
 import { localizeProductCategory } from "../../../utils/productLabels";
 import AppCard from "../../../components/ui/AppCard";
 import AppInput from "../../../components/ui/AppInput";
@@ -440,7 +441,7 @@ export default function LogsSection({
                           }}
                         >
                           {t("common.qty")}:{" "}
-                          {item.qty}
+                          {formatInteger(item.qty, lang)}
                         </p>
 
                         <p>

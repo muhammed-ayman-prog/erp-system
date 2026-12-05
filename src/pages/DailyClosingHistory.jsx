@@ -1,3 +1,4 @@
+import { formatInteger } from "../utils/numberFormat";
 import { currencyLabel } from "../utils/localeLabels";
 import AsyncActionButton from "../components/ui/AsyncActionButton";
 import {
@@ -39,6 +40,7 @@ import { useApp } from "../store/useApp";
 import { useTranslate } from "../useTranslate";
 import { theme } from "../theme";
 import { getEffectiveBranchId } from "../utils/branchAccess";
+import useIsMobile from "../hooks/useIsMobile";
 import { subscribeBranchScopedCollection } from "../constants/branches";
 import { businessDateKeyToUtcDate, normalizeBusinessDateKey } from "../utils/businessDay";
 
@@ -55,11 +57,7 @@ const cardStyle = {
   boxShadow: "0 8px 24px color-mix(in srgb, var(--aps-brand-800) 4.5%, transparent)",
 };
 
-const formatMoney = (num, lang = useApp.getState()?.lang || "en") => {
-  return `${new Intl.NumberFormat(lang === "ar" ? "ar-EG" : "en-US").format(
-    Number(num || 0)
-  )} ${currencyLabel(lang)}`;
-};
+const formatMoney = (num, lang = useApp.getState()?.lang || "en") => `${formatInteger(Number(num || 0), lang)} ${currencyLabel(lang)}`;
 
 const formatDate = (timestamp, lang) => {
   if (!timestamp) return "-";
@@ -155,10 +153,7 @@ export default function DailyClosingHistory() {
 
   const isOwner = user?.role === "owner";
   const branchToUse = getEffectiveBranchId(user, selectedBranch);
-
-  const isMobile =
-    typeof window !== "undefined" &&
-    window.matchMedia("(max-width: 768px)").matches;
+  const isMobile = useIsMobile();
 
   const [loadedScope, setLoadedScope] = useState("");
   const loading = Boolean(branchToUse) && loadedScope !== branchToUse;
@@ -420,7 +415,7 @@ export default function DailyClosingHistory() {
         >
           <CalendarDays size={17} />
           <span>
-            {stats.total} {lang === "ar" ? "يومية" : "closings"}
+            {formatInteger(stats.total, lang)} {lang === "ar" ? "يومية" : "closings"}
           </span>
         </div>
       </div>
@@ -521,7 +516,7 @@ export default function DailyClosingHistory() {
               whiteSpace: "nowrap",
             }}
           >
-            {filteredData.length} {lang === "ar" ? "نتيجة" : "results"}
+            {formatInteger(filteredData.length, lang)} {lang === "ar" ? "نتيجة" : "results"}
           </div>
         </div>
 
@@ -733,7 +728,7 @@ export default function DailyClosingHistory() {
                 fontWeight: 800,
               }}
             >
-              {filteredData.length} {lang === "ar" ? "سجل" : "records"}
+              {formatInteger(filteredData.length, lang)} {lang === "ar" ? "سجل" : "records"}
             </div>
           </div>
 
@@ -1209,7 +1204,7 @@ export default function DailyClosingHistory() {
 
 function StatCard({ title, value, icon, color }) {
   const { lang } = useTranslate();
-  const displayValue = typeof value === "number" ? value.toLocaleString(lang === "ar" ? "ar-EG" : "en-US") : value;
+  const displayValue = typeof value === "number" ? formatInteger(value, lang) : value;
   return (
     <div
       style={{
@@ -1481,7 +1476,7 @@ function BreakdownCard({ title, value, color, icon, lang, isMoney = true }) {
           overflowWrap: "anywhere",
         }}
       >
-        {isMoney ? formatMoney(value, lang) : Number(value || 0)}
+        {isMoney ? formatMoney(value, lang) : formatInteger(Number(value || 0), lang)}
       </div>
     </div>
   );

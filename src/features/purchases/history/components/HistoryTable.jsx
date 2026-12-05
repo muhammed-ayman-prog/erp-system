@@ -1,3 +1,4 @@
+import { formatInteger } from "../../../../utils/numberFormat";
 import { CalendarDays, ChevronLeft, ChevronRight, Eye, Package, Store, UserRound } from "lucide-react";
 
 import { theme } from "../../../../theme";
@@ -81,8 +82,8 @@ export default function HistoryTable({ purchases = [], onSelectPurchase }) {
                     <td style={{ padding: "15px", color: theme.colors.text, fontSize: 12, whiteSpace: "nowrap" }}>
                       <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}><Store size={13} color={theme.colors.textSecondary} />{purchase.branchName || purchase.branchId || "—"}</span>
                     </td>
-                    <td style={{ padding: "15px", color: theme.colors.text, fontSize: 12, fontWeight: 750 }}>{itemCount.toLocaleString(locale)}</td>
-                    <td style={{ padding: "15px", color: theme.colors.primary, fontSize: 13, fontWeight: 900 }}>{quantity.toLocaleString(locale)}</td>
+                    <td style={{ padding: "15px", color: theme.colors.text, fontSize: 12, fontWeight: 750 }}>{formatInteger(itemCount, locale)}</td>
+                    <td style={{ padding: "15px", color: theme.colors.primary, fontSize: 13, fontWeight: 900 }}>{formatInteger(quantity, locale)}</td>
                     <td style={{ padding: "15px", color: theme.colors.textSecondary, fontSize: 12, whiteSpace: "nowrap" }}>
                       <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}><UserRound size={13} />{purchase.userName || "—"}</span>
                     </td>
@@ -121,8 +122,8 @@ export default function HistoryTable({ purchases = [], onSelectPurchase }) {
               </div>
               <div style={{ color: theme.colors.textSecondary, fontSize: 12 }}>{t("common.branch")}: <strong style={{ color: theme.colors.text }}>{purchase.branchName || purchase.branchId || "—"}</strong></div>
               <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 8, paddingTop: 10, borderTop: `1px solid ${theme.colors.border}` }}>
-                <div><span style={{ display: "block", fontSize: 10, color: theme.colors.textSecondary }}>{t("stockEntry.items")}</span><strong style={{ display: "block", marginTop: 4, fontSize: 14 }}>{itemCount.toLocaleString(locale)}</strong></div>
-                <div><span style={{ display: "block", fontSize: 10, color: theme.colors.textSecondary }}>{t("stockEntry.totalQuantity")}</span><strong style={{ display: "block", marginTop: 4, fontSize: 14, color: theme.colors.primary }}>{quantity.toLocaleString(locale)}</strong></div>
+                <div><span style={{ display: "block", fontSize: 10, color: theme.colors.textSecondary }}>{t("stockEntry.items")}</span><strong style={{ display: "block", marginTop: 4, fontSize: 14 }}>{formatInteger(itemCount, locale)}</strong></div>
+                <div><span style={{ display: "block", fontSize: 10, color: theme.colors.textSecondary }}>{t("stockEntry.totalQuantity")}</span><strong style={{ display: "block", marginTop: 4, fontSize: 14, color: theme.colors.primary }}>{formatInteger(quantity, locale)}</strong></div>
                 <div><span style={{ display: "block", fontSize: 10, color: theme.colors.textSecondary }}>{t("common.user")}</span><strong style={{ display: "block", marginTop: 4, fontSize: 11 }}>{purchase.userName || "—"}</strong></div>
               </div>
               <span style={{ display: "flex", justifyContent: "center", alignItems: "center", gap: 6, fontSize: 12, fontWeight: 800, color: theme.colors.primary }}><Eye size={15} />{t("stockEntry.openInvoice")} <DirectionIcon size={15} /></span>

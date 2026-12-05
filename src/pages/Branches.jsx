@@ -1,3 +1,4 @@
+import { formatInteger } from "../utils/numberFormat";
 import { localizedAlert as alert, localizedConfirm } from "../utils/localizedDialogs";
 import AsyncActionButton from "../components/ui/AsyncActionButton";
 import { Fragment, useEffect, useMemo, useState } from "react";
@@ -92,7 +93,7 @@ function getCompletion(branch) {
 }
 
 function formatCount(value, lang) {
-  return Number(value || 0).toLocaleString(lang === "ar" ? "ar-EG" : "en-US");
+  return formatInteger(value || 0, lang);
 }
 
 export default function Branches() {
@@ -472,7 +473,7 @@ export default function Branches() {
     return (
       <div className="brx-completion">
         <div className="brx-completion-meta">
-          <span>{score}%</span>
+          <span>{formatInteger(score, lang)}%</span>
           <span>{score === 100 ? copy.complete : copy.needsInfo}</span>
         </div>
         <div className="brx-progress-track">
@@ -506,8 +507,8 @@ export default function Branches() {
               >
                 <TabIcon size={15} />
                 {tab.label}
-                {tab.id === "team" && <span className="brx-tab-count">{employees.length}</span>}
-                {tab.id === "accounts" && <span className="brx-tab-count">{branchUsers.length}</span>}
+                {tab.id === "team" && <span className="brx-tab-count">{formatCount(employees.length, lang)}</span>}
+                {tab.id === "accounts" && <span className="brx-tab-count">{formatCount(branchUsers.length, lang)}</span>}
               </button>
             );
           })}
@@ -547,7 +548,7 @@ export default function Branches() {
 
         {detailsTab === "team" && (
           <section className="brx-detail-section">
-            <div className="brx-section-heading"><BriefcaseBusiness size={16} />{copy.employees}<span className="brx-heading-count">{employees.length}</span></div>
+            <div className="brx-section-heading"><BriefcaseBusiness size={16} />{copy.employees}<span className="brx-heading-count">{formatCount(employees.length, lang)}</span></div>
             {employees.length ? (
               <div className="brx-people-grid">
                 {employees.map((employee, index) => (
@@ -569,7 +570,7 @@ export default function Branches() {
 
         {detailsTab === "accounts" && (
           <section className="brx-detail-section">
-            <div className="brx-section-heading"><ShieldCheck size={16} />{copy.registeredUsers}<span className="brx-heading-count">{branchUsers.length}</span></div>
+            <div className="brx-section-heading"><ShieldCheck size={16} />{copy.registeredUsers}<span className="brx-heading-count">{formatCount(branchUsers.length, lang)}</span></div>
             {branchUsers.length ? (
               <div className="brx-accounts-list">
                 {branchUsers.map((account) => (

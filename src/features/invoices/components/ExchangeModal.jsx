@@ -1,3 +1,4 @@
+import { formatInteger } from "../../../utils/numberFormat";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { httpsCallable } from "firebase/functions";
@@ -178,10 +179,7 @@ function currency(lang) {
 }
 
 function money(value, lang) {
-  return number(value).toLocaleString(lang === "ar" ? "ar-EG" : "en-US", {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  });
+  return formatInteger(number(value), lang);
 }
 
 function ExchangeModal({
@@ -741,7 +739,7 @@ function ExchangeModal({
                   <div style={{ display: "flex", alignItems: "center", gap: 9, fontWeight: 800 }}>
                     <ArrowDownLeft color={appTheme.colors.warning} size={18} /> {t("invoices.exchangeReturnItems")}
                   </div>
-                  <span style={{ fontSize: 11, color: appTheme.colors.textSecondary }}>{selectedReturnLines.length} {t("invoices.exchangeSelected")}</span>
+                  <span style={{ fontSize: 11, color: appTheme.colors.textSecondary }}>{formatInteger(selectedReturnLines.length, lang)} {t("invoices.exchangeSelected")}</span>
                 </div>
                 <p style={{ margin: "6px 0 0", fontSize: 12, color: appTheme.colors.textSecondary, lineHeight: 1.6 }}>{t("invoices.exchangeReturnHint")}</p>
                 <div style={{ marginTop: 11 }}>
@@ -807,7 +805,7 @@ function ExchangeModal({
                   <div style={{ display: "flex", alignItems: "center", gap: 9, fontWeight: 800 }}>
                     <ArrowUpRight color={appTheme.colors.success} size={18} /> {t("invoices.exchangeReplacementItems")}
                   </div>
-                  <span style={{ fontSize: 11, color: appTheme.colors.textSecondary }}>{replacementCart.length} {t("invoices.exchangeSelected")}</span>
+                  <span style={{ fontSize: 11, color: appTheme.colors.textSecondary }}>{formatInteger(replacementCart.length, lang)} {t("invoices.exchangeSelected")}</span>
                 </div>
                 <p style={{ margin: "6px 0 0", fontSize: 12, color: appTheme.colors.textSecondary, lineHeight: 1.6 }}>{t("invoices.exchangeReplacementHint")}</p>
                 <div style={{ marginTop: 11 }}>
@@ -835,7 +833,7 @@ function ExchangeModal({
                           <span style={{ fontSize: 12, fontWeight: 750, lineHeight: 1.45 }}>{product.name}</span>
                           <span style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6, fontSize: 10, color: appTheme.colors.textSecondary }}>
                             <span>{localizeProductCategory(product.category || product.subCategory || "", t)}</span>
-                            <span style={{ color: stock > 0 ? appTheme.colors.success : appTheme.colors.danger }}>{stock}</span>
+                            <span style={{ color: stock > 0 ? appTheme.colors.success : appTheme.colors.danger }}>{formatInteger(stock, lang)}</span>
                           </span>
                           <span style={{ fontSize: 10, color: appTheme.colors.primary, fontWeight: 750 }}>{ready ? `${money(price, lang)} ${currency(lang)}` : t("invoices.exchangeChooseSize")}</span>
                         </button>
@@ -849,7 +847,7 @@ function ExchangeModal({
               <div style={{ borderTop: `1px solid ${appTheme.colors.border}`, padding: 13 }}>
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 9 }}>
                   <strong style={{ fontSize: 13 }}>{t("invoices.exchangeCartTitle")}</strong>
-                  <span style={{ fontSize: 11, color: appTheme.colors.textSecondary }}>{replacementCart.length} {t("invoices.exchangeItemsCount")}</span>
+                  <span style={{ fontSize: 11, color: appTheme.colors.textSecondary }}>{formatInteger(replacementCart.length, lang)} {t("invoices.exchangeItemsCount")}</span>
                 </div>
                 {replacementCart.length ? (
                   <div style={{ display: "flex", flexDirection: "column", gap: 8, maxHeight: 250, overflowY: "auto" }}>
@@ -949,7 +947,7 @@ function ExchangeModal({
                 {isOwner ? (
                   <input type="number" min="0" max={replacementTotals.maxInvoiceDiscount} step="0.01" value={invoiceDiscountInput} onChange={(event) => setInvoiceDiscountInput(event.target.value)} placeholder="0" disabled={submitting || replacementCart.length === 0} style={{ width: "100%", marginTop: 4, height: 30, border: `1px solid ${appTheme.colors.border}`, borderRadius: 7, background: appTheme.colors.background, color: appTheme.colors.text, padding: "0 7px", direction: "ltr" }} />
                 ) : (
-                  <div style={{ marginTop: 5, fontWeight: 800, direction: "ltr", textAlign: lang === "ar" ? "right" : "left" }}>0.00 {currency(lang)}</div>
+                  <div style={{ marginTop: 5, fontWeight: 800, direction: "ltr", textAlign: lang === "ar" ? "right" : "left" }}>{money(0, lang)} {currency(lang)}</div>
                 )}
               </div>
             </div>
@@ -1015,7 +1013,7 @@ function ExchangeModal({
         <footer style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, padding: isMobile ? "11px 12px" : "14px 20px", borderTop: `1px solid ${appTheme.colors.border}`, background: appTheme.colors.card }}>
           <div style={{ fontSize: 11, color: appTheme.colors.textSecondary, minWidth: 0 }}>
             {exchangeHistory.length > 0
-              ? `${t("invoices.exchangePreviousCount")}: ${exchangeHistory.length}`
+              ? `${t("invoices.exchangePreviousCount")}: ${formatInteger(exchangeHistory.length, lang)}`
               : t("invoices.exchangeFirstTime")}
           </div>
           <div style={{ display: "flex", alignItems: "center", gap: 8, flexShrink: 0 }}>

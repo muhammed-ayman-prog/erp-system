@@ -1,3 +1,4 @@
+import { formatInteger } from "../../../utils/numberFormat";
 import { useMemo } from "react";
 
 import AppBadge from "../../../components/ui/AppBadge";
@@ -310,7 +311,7 @@ export default function InvoiceTable(props) {
                     }}
                   >
                     {isReturn ? "-" : ""}
-                    {Math.abs(Number(displayTotal)).toLocaleString(lang === "ar" ? "ar-EG" : "en-US")} {t("common.currency")}
+                    {formatInteger(Math.abs(Number(displayTotal)), lang)} {t("common.currency")}
                     {s.rowType === "exchangeReplacement" && (
                       <div
                         style={{
@@ -364,7 +365,7 @@ export default function InvoiceTable(props) {
         </AppButton>
 
         <span style={{ fontSize: "13px" }}>
-          {t("common.page")} {page} / {totalPages}
+          {t("common.page")} {formatInteger(page, lang)} / {formatInteger(totalPages, lang)}
         </span>
 
         <AppButton

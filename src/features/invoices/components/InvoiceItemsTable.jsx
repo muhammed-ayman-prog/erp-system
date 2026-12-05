@@ -1,3 +1,4 @@
+import { formatInteger } from "../../../utils/numberFormat";
 
 import { useState } from "react";
 import {
@@ -37,9 +38,7 @@ export default function InvoiceItemsTable({
   }
 
   const formatNumber = (value) =>
-    Number(value || 0).toLocaleString(
-      lang === "ar" ? "ar-EG" : "en-US"
-    );
+    formatInteger(value || 0, lang);
 
   const toggleExpanded = (key) => {
     setExpandedItems((previous) => {
@@ -338,8 +337,8 @@ export default function InvoiceItemsTable({
                     <Droplets size={15} />
 
                     {lang === "ar"
-                      ? `تفاصيل الزيوت المستخدمة (${normalizedOilComponents.length})`
-                      : `Oil Details (${normalizedOilComponents.length})`}
+                      ? `تفاصيل الزيوت المستخدمة (${formatInteger(normalizedOilComponents.length, lang)})`
+                      : `Oil Details (${formatInteger(normalizedOilComponents.length, lang)})`}
                   </span>
 
                   <ChevronDown

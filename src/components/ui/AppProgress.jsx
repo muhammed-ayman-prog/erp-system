@@ -1,4 +1,6 @@
 import { theme } from "../../theme";
+import { useTranslate } from "../../useTranslate";
+import { formatInteger } from "../../utils/numberFormat";
 
 export default function AppProgress({
   value = 0,
@@ -19,6 +21,7 @@ export default function AppProgress({
 
   style = {},
 }) {
+  const { lang } = useTranslate();
   const progress = Math.min(
     100,
     Math.max(
@@ -40,7 +43,7 @@ export default function AppProgress({
       >
         <div
           style={{
-            width: `${progress}%`,
+            width: `${formatInteger(progress, lang)}%`,
             height: "100%",
             background: striped
               ? `repeating-linear-gradient(
@@ -71,7 +74,7 @@ export default function AppProgress({
             textAlign: "right",
           }}
         >
-          {progress}%
+          {formatInteger(progress, lang)}%
         </div>
       )}
     </div>

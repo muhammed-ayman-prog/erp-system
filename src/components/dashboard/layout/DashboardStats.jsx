@@ -69,7 +69,7 @@ function DashboardStats({
 
 <StatCard
   title={t("dashboard.avgMargin")}
-  value={`${(data.avgMargin || 0).toFixed(1)}%`}
+  value={`${(data.avgMargin || 0).toFixed(0)}%`}
 />
 
 <StatCard

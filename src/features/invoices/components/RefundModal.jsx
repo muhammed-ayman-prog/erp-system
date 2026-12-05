@@ -1,3 +1,4 @@
+import { formatInteger } from "../../../utils/numberFormat";
 import AsyncActionButton from "../../../components/ui/AsyncActionButton";
 import { createPortal } from "react-dom";
 import toast from "../../../utils/localizedToast";
@@ -270,10 +271,7 @@ export default function RefundModal(props) {
     isFullyRefunded
   );
   const formatMoney = (value) =>
-    toNumber(value).toLocaleString(lang === "ar" ? "ar-EG" : "en-EG", {
-      minimumFractionDigits: 2,
-      maximumFractionDigits: 2,
-    });
+    formatInteger(toNumber(value), lang);
   const currencyLabel = lang === "ar" ? "ج.م" : "EGP";
 
   return (

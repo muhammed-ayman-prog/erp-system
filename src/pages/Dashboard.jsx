@@ -1,3 +1,4 @@
+import { formatInteger } from "../utils/numberFormat";
 import { lazy, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import {
@@ -105,12 +106,12 @@ function formatDate(value, locale) {
 }
 
 function formatMoney(value, locale, currency) {
-  const formatted = new Intl.NumberFormat(locale, { maximumFractionDigits: 0 }).format(Number(value) || 0);
+  const formatted = formatInteger(Number(value) || 0, locale);
   return `${formatted} ${currency}`;
 }
 
-function formatNumber(value, locale, digits = 0) {
-  return new Intl.NumberFormat(locale, { maximumFractionDigits: digits, minimumFractionDigits: digits }).format(Number(value) || 0);
+function formatNumber(value, locale) {
+  return formatInteger(Number(value) || 0, locale);
 }
 
 function getGrowth(current, previous) {
@@ -612,6 +613,7 @@ function Dashboard() {
       discountSummary,
       financialInsights: buildFinancialInsights(model.records, dashboard.data.branches),
       wasteInsights: buildWasteInsights(model.records.waste, dashboard.data.products, dashboard.data.branches),
+      inventoryConsumption: model.inventoryConsumption,
       previousExpenseAmount,
       previousWasteInsights: buildWasteInsights(previousWasteRows, dashboard.data.products, dashboard.data.branches),
       reorderSuggestions: buildReorderSuggestions(inventoryModel.coverageRows),
@@ -852,7 +854,7 @@ function Dashboard() {
         {canSeeExpenses && <MetricCard icon={Wallet} tone="danger" label={t("dashboard.executive.expenses")} value={sourceFailed("expenses") ? "—" : formatMoney(currentModel.summary.expenses, locale, currency)} note={t("dashboard.executive.expensesNote")} />}
       </section>
 
-      {(canSeeWaste || canSeeExpenses) && (
+      {(canSeeWaste || canSeeExpenses || (canSeeInventory && user?.role === "owner")) && (
         <>
           <SectionHeading icon={Receipt} title={t("dashboard.executive.operationsOverview")} description={t("dashboard.executive.operationsOverviewDescription")} />
           <section className="aps-exec-operations-grid">
@@ -900,6 +902,39 @@ function Dashboard() {
                     <p className="aps-exec-discount-note">{t("dashboard.executive.wasteQuantityNote")}</p>
                   </>
                 ) : <EmptyState>{t("dashboard.executive.wasteDataUnavailable")}</EmptyState>}
+              </AppCard>
+            )}
+
+            {canSeeInventory && user?.role === "owner" && (
+              <AppCard className="aps-exec-panel aps-exec-waste-panel" padding="lg">
+                <SectionHeading
+                  icon={Package}
+                  title={isArabic ? "استهلاك الزيوت والكونتينرز" : "Oil & container consumption"}
+                  description={isArabic ? "كمية الزيت والعبوات المباعة أو المهـدرة خلال الفترة المحددة." : "Oil and containers sold or wasted during the selected period."}
+                  action={<Link to="/reports" className="aps-exec-inline-link">{isArabic ? "التقرير التفصيلي" : "Detailed report"}</Link>}
+                />
+                {!sourceFailed("stock") && !sourceFailed("products") ? (
+                  <>
+                    <div className="aps-exec-waste-summary">
+                      <div><span>{isArabic ? "إجمالي الزيت المستهلك" : "Total oil consumption"}</span><strong>{formatNumber(currentModel.inventoryConsumption.oilSummary.operationalConsumption, locale)} <small>ML</small></strong></div>
+                      <div><span>{isArabic ? "إجمالي الكونتينرز المستهلكة" : "Total containers consumed"}</span><strong>{formatNumber(currentModel.inventoryConsumption.containerSummary.operationalConsumption, locale)} <small>PCS</small></strong></div>
+                    </div>
+                    <div className="aps-exec-waste-detail-grid">
+                      <div className="aps-exec-operation-list-block">
+                        <strong>{isArabic ? "تفصيل استهلاك الزيت" : "Oil consumption breakdown"}</strong>
+                        <div className="aps-exec-operation-row"><span>{isArabic ? "الزيت المباع" : "Oil sold"}</span><b>{formatNumber(currentModel.inventoryConsumption.oilSummary.salesOut, locale)} ML</b></div>
+                        <div className="aps-exec-operation-row"><span>{isArabic ? "مرتجع زيت خام" : "Raw oil returned"}</span><b>{formatNumber(currentModel.inventoryConsumption.oilSummary.returnedToStock, locale)} ML</b></div>
+                        <div className="aps-exec-operation-row"><span>{isArabic ? "هالك الزيت" : "Oil waste"}</span><b>{formatNumber(currentModel.inventoryConsumption.oilSummary.wasteOut, locale)} ML</b></div>
+                      </div>
+                      <div className="aps-exec-operation-list-block">
+                        <strong>{isArabic ? "تفصيل استهلاك الكونتينرز" : "Container consumption breakdown"}</strong>
+                        <div className="aps-exec-operation-row"><span>{isArabic ? "العبوات المباعة" : "Containers sold"}</span><b>{formatNumber(currentModel.inventoryConsumption.containerSummary.salesOut, locale)} PCS</b></div>
+                        <div className="aps-exec-operation-row"><span>{isArabic ? "هالك العبوات" : "Container waste"}</span><b>{formatNumber(currentModel.inventoryConsumption.containerSummary.wasteOut, locale)} PCS</b></div>
+                      </div>
+                    </div>
+                    <p className="aps-exec-discount-note">{isArabic ? "مرتجع العطر أو المنتج الجاهز يرجع كمخزون منتج جاهز، ولا يُخصم كمرتجع زيت خام." : "A returned perfume or ready product is restored as a finished item and is not deducted as a raw-oil return."}</p>
+                  </>
+                ) : <EmptyState>{isArabic ? "بيانات الاستهلاك غير مكتملة للصلاحيات أو الفترة المحددة." : "Consumption data is incomplete for the selected scope or period."}</EmptyState>}
               </AppCard>
             )}
 

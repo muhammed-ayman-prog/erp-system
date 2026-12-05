@@ -1,3 +1,5 @@
+import { useTranslate } from "../../../../useTranslate";
+import { formatInteger } from "../../../../utils/numberFormat";
 export default function PopupOptionsGrid({
   productsWithStock,
   containerType,
@@ -13,6 +15,7 @@ export default function PopupOptionsGrid({
   theme,
   t
 }) {
+  const { lang } = useTranslate();
 
   return (
 
@@ -105,9 +108,9 @@ export default function PopupOptionsGrid({
 
               ? `${t(
                   "products.low"
-                )} (${stock})`
+                )} (${formatInteger(stock, lang)})`
 
-              : `${stock} ${t(
+              : `${formatInteger(stock, lang)} ${t(
                   "products.available"
                 )}`;
 

@@ -1,3 +1,4 @@
+import { formatInteger } from "../../../utils/numberFormat";
 
 import {
   UserRound,
@@ -43,9 +44,7 @@ export default function InvoiceInfoCards({
   };
 
   const formatPaymentAmount = (amount) =>
-    `${Number(amount || 0).toLocaleString(
-      lang === "ar" ? "ar-EG" : "en-US"
-    )} ${lang === "ar" ? "ج.م" : "EGP"}`;
+    `${formatInteger(amount || 0, lang)} ${lang === "ar" ? "ج.م" : "EGP"}`;
 
   const cards = [
     {

@@ -1,3 +1,4 @@
+import { formatInteger } from "../../../../utils/numberFormat";
 export default function PopupPrice({
   price,
   lang,
@@ -11,11 +12,7 @@ export default function PopupPrice({
 
       :{" "}
 
-      {(price || 0).toLocaleString(
-        lang === "ar"
-          ? "ar-EG"
-          : "en-US"
-      )}
+      {formatInteger(price || 0, lang)}
 
       {" "}{t("common.currency")}
 

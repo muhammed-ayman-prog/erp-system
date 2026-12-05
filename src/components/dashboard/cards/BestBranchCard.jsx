@@ -1,3 +1,4 @@
+import { formatInteger } from "../../../utils/numberFormat";
 import { motion } from "framer-motion";
 import { card } from "../styles";
 import { useTranslate } from "../../../useTranslate";
@@ -43,8 +44,7 @@ function BestBranchCard({
         marginTop: 5,
         fontSize: 14
       }}>
-        {(branch.total || 0)
-          .toLocaleString(lang === "ar" ? "ar-EG" : "en-US")} {t("common.currency")}
+        {formatInteger(branch.total || 0, lang)} {t("common.currency")}
       </div>
 
       {/* Progress Bar */}
@@ -77,8 +77,7 @@ function BestBranchCard({
         color: "var(--aps-brand-600)"
       }}>
 
-        {(percent || 0)
-          .toFixed(1)}%
+        {formatInteger(percent || 0, lang)}%
 
         {" "}
         {t("dashboard.ofTotalSales")}

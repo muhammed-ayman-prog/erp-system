@@ -1,3 +1,4 @@
+import { formatInteger } from "../utils/numberFormat";
 import { useEffect, useMemo, useState } from "react";
 import { collection, onSnapshot } from "firebase/firestore";
 import {
@@ -120,7 +121,7 @@ export default function Customers() {
         </div>
         <div className="aps-customers-total-pill">
           <Users size={17} />
-          <strong>{customers.length.toLocaleString(lang === "ar" ? "ar-EG" : "en-US")}</strong>
+          <strong>{formatInteger(customers.length, lang)}</strong>
           <span>{tt("عميل", "customers")}</span>
         </div>
       </header>
@@ -130,28 +131,28 @@ export default function Customers() {
           <span className="aps-customer-overview-icon"><Crown size={18} /></span>
           <div>
             <span>{t("customer.vip")}</span>
-            <strong>{tierCounts.vip.toLocaleString(lang === "ar" ? "ar-EG" : "en-US")}</strong>
+            <strong>{formatInteger(tierCounts.vip, lang)}</strong>
           </div>
         </article>
         <article className="aps-customer-overview-card">
           <span className="aps-customer-overview-icon"><Sparkles size={18} /></span>
           <div>
             <span>{t("customer.elite")}</span>
-            <strong>{tierCounts.elite.toLocaleString(lang === "ar" ? "ar-EG" : "en-US")}</strong>
+            <strong>{formatInteger(tierCounts.elite, lang)}</strong>
           </div>
         </article>
         <article className="aps-customer-overview-card">
           <span className="aps-customer-overview-icon"><Sparkles size={18} /></span>
           <div>
             <span>{tt("العملاء الدائمون", "Loyal customers")}</span>
-            <strong>{tierCounts.loyal.toLocaleString(lang === "ar" ? "ar-EG" : "en-US")}</strong>
+            <strong>{formatInteger(tierCounts.loyal, lang)}</strong>
           </div>
         </article>
         <article className="aps-customer-overview-card">
           <span className="aps-customer-overview-icon"><Users size={18} /></span>
           <div>
             <span>{tt("عملاء جدد", "New customers")}</span>
-            <strong>{tierCounts.new.toLocaleString(lang === "ar" ? "ar-EG" : "en-US")}</strong>
+            <strong>{formatInteger(tierCounts.new, lang)}</strong>
           </div>
         </article>
       </section>
@@ -203,7 +204,7 @@ export default function Customers() {
             ))}
           </div>
           <span className="aps-customers-result-count">
-            {filteredCustomers.length.toLocaleString(lang === "ar" ? "ar-EG" : "en-US")} {tt("نتيجة", "results")}
+            {formatInteger(filteredCustomers.length, lang)} {tt("نتيجة", "results")}
           </span>
         </div>
 
@@ -257,11 +258,11 @@ export default function Customers() {
                   <div className="aps-customer-card-metrics">
                     <div>
                       <span>{t("customer.totalSpent")}</span>
-                      <strong>{(Number(customer.totalSpent) || 0).toLocaleString(lang === "ar" ? "ar-EG" : "en-US")} <small>{t("common.currency")}</small></strong>
+                      <strong>{formatInteger(Number(customer.totalSpent) || 0, lang)} <small>{t("common.currency")}</small></strong>
                     </div>
                     <div>
                       <span>{t("customer.orders")}</span>
-                      <strong>{(Number(customer.ordersCount) || 0).toLocaleString(lang === "ar" ? "ar-EG" : "en-US")}</strong>
+                      <strong>{formatInteger(Number(customer.ordersCount) || 0, lang)}</strong>
                     </div>
                   </div>
 
@@ -271,7 +272,7 @@ export default function Customers() {
                   </div>
                   <div className="aps-customer-card-refunded">
                     <span><RotateCcw size={12} />{t("customer.refunded")}</span>
-                    <strong>{(Number(customer.totalRefunded) || 0).toLocaleString(lang === "ar" ? "ar-EG" : "en-US")} {t("common.currency")}</strong>
+                    <strong>{formatInteger(Number(customer.totalRefunded) || 0, lang)} {t("common.currency")}</strong>
                   </div>
                 </button>
               );

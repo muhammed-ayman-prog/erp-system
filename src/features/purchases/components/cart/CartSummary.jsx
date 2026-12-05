@@ -1,3 +1,4 @@
+import { formatInteger } from "../../../../utils/numberFormat";
 import AppCard from "../../../../components/ui/AppCard";
 
 import { theme } from "../../../../theme";
@@ -10,14 +11,10 @@ export default function CartSummary({
   const { t, lang } = useTranslate();
 
 
-  const items = Number(
-    totalItems || 0
-  ).toLocaleString(lang === "ar" ? "ar-EG" : "en-US");
+  const items = formatInteger(totalItems || 0, lang);
 
 
-  const quantity = Number(
-    totalQuantity || 0
-  ).toLocaleString(lang === "ar" ? "ar-EG" : "en-US");
+  const quantity = formatInteger(totalQuantity || 0, lang);
 
 
   return (

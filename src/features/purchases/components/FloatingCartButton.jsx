@@ -1,11 +1,14 @@
+import { formatInteger } from "../../../utils/numberFormat";
 import { PackagePlus } from "lucide-react";
 
 import { theme } from "../../../theme";
 import { usePurchaseContext } from "../context/usePurchaseContext";
 import { useTranslate } from "../../../useTranslate";
+import useIsMobile from "../../../hooks/useIsMobile";
 
 export default function FloatingCartButton() {
   const { lang } = useTranslate();
+  const isMobile = useIsMobile();
   const {
     cartItems,
     totalQuantity,
@@ -17,11 +20,7 @@ export default function FloatingCartButton() {
     return null;
   }
 
-  const isMobile = window.innerWidth < 768;
-
-  const formattedQuantity = Number(
-    totalQuantity || 0
-  ).toLocaleString(lang === "ar" ? "ar-EG" : "en-US");
+  const formattedQuantity = formatInteger(totalQuantity || 0, lang);
 
   return (
     <button

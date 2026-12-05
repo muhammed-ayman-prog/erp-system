@@ -1,3 +1,4 @@
+import { formatInteger } from "../../../../utils/numberFormat";
 import { ArrowDownLeft, ArrowUpRight, CalendarDays, Repeat2, User } from "lucide-react";
 
 import AppCard from "../../../../components/ui/AppCard";
@@ -9,10 +10,7 @@ const asNumber = (value) => {
 };
 
 function money(value, lang) {
-  return asNumber(value).toLocaleString(lang === "ar" ? "ar-EG" : "en-US", {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  });
+  return formatInteger(asNumber(value), lang);
 }
 
 export default function ExchangeActivityCard({ exchange, formatDateTime, theme, t, lang = "en" }) {
@@ -53,7 +51,7 @@ export default function ExchangeActivityCard({ exchange, formatDateTime, theme, 
             <div key={`${item.sourceLineId || item.sourceItemIndex || index}-${index}`} style={{ display: "flex", justifyContent: "space-between", gap: 8, paddingTop: 6, marginTop: 6, borderTop: `1px solid ${theme.colors.border}`, fontSize: 11 }}>
               <span style={{ minWidth: 0 }}>
                 <strong style={{ display: "block", color: theme.colors.text }}>{item.productName || "-"}</strong>
-                <span style={{ color: theme.colors.textSecondary }}>{item.quantity} · {[item.containerType, item.size].filter(Boolean).join(" / ")}</span>
+                <span style={{ color: theme.colors.textSecondary }}>{formatInteger(item.quantity, lang)} · {[item.containerType, item.size].filter(Boolean).join(" / ")}</span>
               </span>
               <strong style={{ color: theme.colors.warning, whiteSpace: "nowrap" }}>{money(item.amount, lang)} {currency}</strong>
             </div>
@@ -68,7 +66,7 @@ export default function ExchangeActivityCard({ exchange, formatDateTime, theme, 
             <div key={item.saleLineId || index} style={{ display: "flex", justifyContent: "space-between", gap: 8, paddingTop: 6, marginTop: 6, borderTop: `1px solid ${theme.colors.border}`, fontSize: 11 }}>
               <span style={{ minWidth: 0 }}>
                 <strong style={{ display: "block", color: theme.colors.text }}>{item.productName || "-"}</strong>
-                <span style={{ color: theme.colors.textSecondary }}>{item.quantity} · {[item.containerType, item.size].filter(Boolean).join(" / ")}</span>
+                <span style={{ color: theme.colors.textSecondary }}>{formatInteger(item.quantity, lang)} · {[item.containerType, item.size].filter(Boolean).join(" / ")}</span>
               </span>
               {asNumber(item.unitDiscount) > 0 && (
                 <span style={{ color: theme.colors.textSecondary, whiteSpace: "nowrap" }}>{t("invoices.exchangeItemDiscount")}: {money(item.unitDiscount, lang)}</span>

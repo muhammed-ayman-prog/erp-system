@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { formatInteger } from "../../../utils/numberFormat";
 import { CalendarDays, Pencil, Users, UserRound, Wallet, Ban, LockKeyhole } from "lucide-react";
 
 import AppBadge from "../../../components/ui/AppBadge";
@@ -147,13 +148,13 @@ export default function UnifiedBonusesTable({
         style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}
       >
         <button type="button" aria-pressed={filter === "all"} onClick={() => setFilter("all")} style={filterButtonStyle(filter === "all")}>
-          {t("common.all")} ({allRows.length})
+          {t("common.all")} ({formatInteger(allRows.length, lang)})
         </button>
         <button type="button" aria-pressed={filter === "employee"} onClick={() => setFilter("employee")} style={filterButtonStyle(filter === "employee")}>
-          {t("expenses.employeeBonusType")} ({employeeCount})
+          {t("expenses.employeeBonusType")} ({formatInteger(employeeCount, lang)})
         </button>
         <button type="button" aria-pressed={filter === "branch"} onClick={() => setFilter("branch")} style={filterButtonStyle(filter === "branch")}>
-          {t("expenses.branchBonusType")} ({branchCount})
+          {t("expenses.branchBonusType")} ({formatInteger(branchCount, lang)})
         </button>
       </div>
 

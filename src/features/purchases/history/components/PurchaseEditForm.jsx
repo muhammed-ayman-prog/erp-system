@@ -1,3 +1,4 @@
+import { formatInteger } from "../../../../utils/numberFormat";
 import { useMemo, useState } from "react";
 import { Minus, Plus, Search, Trash2, X } from "lucide-react";
 
@@ -182,7 +183,7 @@ export default function PurchaseEditForm({ purchase, productsMap = {}, onCancel,
 
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
         <strong style={{ color: theme.colors.text }}>{t("stockEntry.itemsInInvoice")}</strong>
-        <span style={{ color: theme.colors.textSecondary, fontSize: 12 }}>{draft.length.toLocaleString(locale)} {t("stockEntry.items")}</span>
+        <span style={{ color: theme.colors.textSecondary, fontSize: 12 }}>{formatInteger(draft.length, locale)} {t("stockEntry.items")}</span>
       </div>
 
       <div style={{ display: "grid", gap: 9 }}>
@@ -225,7 +226,7 @@ export default function PurchaseEditForm({ purchase, productsMap = {}, onCancel,
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap", padding: 14, borderRadius: 14, background: theme.colors.cardSoft }}>
         <div>
           <div style={{ fontSize: 12, color: theme.colors.textSecondary }}>{t("stockEntry.totalQuantity")}</div>
-          <strong style={{ display: "block", marginTop: 3, fontSize: 22, color: theme.colors.primary }}>{totalQuantity.toLocaleString(locale)}</strong>
+          <strong style={{ display: "block", marginTop: 3, fontSize: 22, color: theme.colors.primary }}>{formatInteger(totalQuantity, locale)}</strong>
         </div>
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
           <AppButton variant="secondary" disabled={saving} onClick={onCancel}>{t("common.cancel")}</AppButton>

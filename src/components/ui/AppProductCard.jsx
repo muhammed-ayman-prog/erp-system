@@ -1,3 +1,4 @@
+import { formatInteger } from "../../utils/numberFormat";
 import AppCard from "./AppCard";
 import AppBadge from "./AppBadge";
 
@@ -464,7 +465,7 @@ export default function AppProductCard({
             letterSpacing: "0.5px",
           }}
         >
-          {Number(quantity).toLocaleString(lang === "ar" ? "ar-EG" : "en-US")}
+          {formatInteger(Number(quantity), lang)}
         </div>
       </div>
     </AppCard>

@@ -1,3 +1,4 @@
+import { formatInteger } from "../../../utils/numberFormat";
 import { motion } from "framer-motion";
 import { card } from "../styles";
 import { memo } from "react";
@@ -166,7 +167,7 @@ function ActivityFeed({ data }) {
 
             }}>
 
-              {Number(item.amount || 0) < 0 ? "-" : ""}{Math.abs(Number(item.amount || 0)).toLocaleString(lang === "ar" ? "ar-EG" : "en-US")}
+              {Number(item.amount || 0) < 0 ? "-" : ""}{formatInteger(Math.abs(Number(item.amount || 0)), lang)}
 
               {" "}{t("common.currency")}
 

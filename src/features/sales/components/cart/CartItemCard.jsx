@@ -1,3 +1,4 @@
+import { formatInteger } from "../../../../utils/numberFormat";
 import { useState } from "react";
 import { currencyLabel, volumeUnitLabel } from "../../../../utils/localeLabels";
 import { localizeProductCategory } from "../../../../utils/productLabels";
@@ -181,16 +182,12 @@ export default function CartItemCard({
             color: theme.colors.primary
           }}
         >
-          {
+          {formatInteger(
             item.containerType === "oil"
-              ? (
-                  (item.pricePerMl || 0) *
-                  (item.selectedMl ?? item.oilQty)
-                ).toLocaleString(lang === "ar" ? "ar-EG" : "en-US")
-              : (
-                  (item.price || 0) * (item.qty || 1)
-                ).toLocaleString(lang === "ar" ? "ar-EG" : "en-US")
-          } {currencyLabel(lang)}
+              ? (item.pricePerMl || 0) * (item.selectedMl ?? item.oilQty)
+              : (item.price || 0) * (item.qty || 1),
+            lang
+          )} {currencyLabel(lang)}
         </div>
       </div>
 
@@ -205,7 +202,7 @@ export default function CartItemCard({
 
         {item.containerType === "oil" && (
           <div>
-            {item.selectedMl ?? item.oilQty} {volumeUnitLabel(lang)}
+            {formatInteger(item.selectedMl ?? item.oilQty, lang)} {volumeUnitLabel(lang)}
           </div>
         )}
       </div>
@@ -247,11 +244,7 @@ export default function CartItemCard({
               </span>
 
               <strong>
-                {Number(
-                  component.quantityML ??
-                  component.oilQty ??
-                  0
-                 )} {volumeUnitLabel(lang)}
+                {formatInteger(Number(component.quantityML ?? component.oilQty ?? 0), lang)} {volumeUnitLabel(lang)}
               </strong>
             </div>
           ))}
@@ -330,7 +323,7 @@ export default function CartItemCard({
       {Number(item.unitDiscount) > 0 && (
         <div style={{ display: "flex", justifyContent: "space-between", fontSize: "11px", color: "var(--aps-success)" }}>
           <span>{lang === "ar" ? "إجمالي خصم السطر" : "Line discount total"}</span>
-          <strong>{(Number(item.unitDiscount) * (item.containerType === "oil" ? 1 : Number(item.qty || 1))).toLocaleString(lang === "ar" ? "ar-EG" : "en-US")} {currencyLabel(lang)}</strong>
+          <strong>{formatInteger(Number(item.unitDiscount) * (item.containerType === "oil" ? 1 : Number(item.qty || 1)), lang)} {currencyLabel(lang)}</strong>
         </div>
       )}
 
@@ -361,8 +354,8 @@ export default function CartItemCard({
 
           <span>
             {item.containerType === "oil"
-              ? `${item.selectedMl ?? item.oilQty} ${volumeUnitLabel(lang)}`
-              : item.qty}
+              ? `${formatInteger(item.selectedMl ?? item.oilQty, lang)} ${volumeUnitLabel(lang)}`
+              : formatInteger(item.qty, lang)}
           </span>
 
           <button

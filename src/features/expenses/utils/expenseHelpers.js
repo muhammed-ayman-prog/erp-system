@@ -1,10 +1,8 @@
+import { formatInteger } from "../../../utils/numberFormat";
 import { useApp } from "../../../store/useApp";
 
 export function formatMoney(num, language = useApp.getState()?.lang || "en") {
-  const locale = language === "ar" ? "ar-EG" : "en-US";
-  return new Intl.NumberFormat(locale, {
-    maximumFractionDigits: 2,
-  }).format(num || 0);
+  return formatInteger(num || 0, language);
 }
 
 export function sortItems(

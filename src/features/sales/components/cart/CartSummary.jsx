@@ -1,12 +1,10 @@
+import { formatInteger } from "../../../../utils/numberFormat";
 import { useCartContext } from "../../context/useCartContext";
 import { useSalesContext } from "../../context/useSalesContext";
 
 const roundMoney = (value) => Math.round((Number(value || 0) + Number.EPSILON) * 100) / 100;
 
-const money = (value, lang) => Number(value || 0).toLocaleString(
-  lang === "ar" ? "ar-EG" : "en-EG",
-  { minimumFractionDigits: 0, maximumFractionDigits: 2 }
-);
+const money = (value, lang) => formatInteger(value, lang);
 
 export default function CartSummary() {
   const { subtotal, itemDiscountTotal, total } = useCartContext();

@@ -80,6 +80,10 @@ function headerLabel(key, isArabic) {
   return String(key).replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/^./, (letter) => letter.toUpperCase());
 }
 
+function isIdentifierField(key = "") {
+  return /(^id$|id$|code$|phone|mobile|barcode|sku|serial|invoice(?:number|no|code)$|account(?:number|no|code)$|date|time|year|month|zip|postal)/i.test(String(key));
+}
+
 function formatPdfValue(value, key, isArabic) {
   if (value === null || value === undefined || value === "") return "—";
   if (value instanceof Date) {
@@ -97,7 +101,8 @@ function formatPdfValue(value, key, isArabic) {
     try { return JSON.stringify(value); } catch { return "—"; }
   }
   if (typeof value === "number" && Number.isFinite(value)) {
-    return new Intl.NumberFormat(isArabic ? "ar-EG" : "en-US", { maximumFractionDigits: 2 }).format(value);
+    if (isIdentifierField(key)) return String(value);
+    return new Intl.NumberFormat(isArabic ? "ar-EG" : "en-US", { minimumFractionDigits: 0, maximumFractionDigits: 0 }).format(Math.abs(value) < 0.5 ? 0 : value);
   }
   return String(value);
 }

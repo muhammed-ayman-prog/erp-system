@@ -1,3 +1,4 @@
+import { formatInteger } from "../../../utils/numberFormat";
 import AsyncActionButton from "../../../components/ui/AsyncActionButton";
 import { useEffect, useMemo, useState } from "react";
 import {
@@ -86,10 +87,7 @@ export default function TargetEditorModal({
     [employees]
   );
 
-  const formatNumber = (value, maximumFractionDigits = 0) => new Intl.NumberFormat(
-    isArabic ? "ar-EG" : "en-US",
-    { maximumFractionDigits }
-  ).format(value);
+  const formatNumber = (value) => formatInteger(value, isArabic ? "ar" : "en");
 
   const submit = () => {
     return onSave({

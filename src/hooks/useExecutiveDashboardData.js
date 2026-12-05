@@ -22,6 +22,7 @@ const EMPTY_DATA = {
   stock: [],
   inventory: [],
   adjustments: [],
+  transfers: [],
   dailyClosings: [],
   monthlyTargets: [],
   monthlyEmployeeTargets: [],
@@ -112,6 +113,7 @@ export default function useExecutiveDashboardData() {
         ...(canViewExpenses ? ["expenses", "loans", "bonuses", "branchDailyTargets"] : []),
         ...(canViewPurchases ? ["purchases"] : []),
         ...(canViewInventory ? ["inventory"] : []),
+        ...(canViewInventory && user.role === "owner" ? ["adjustments"] : []),
         ...(canViewStockMovements ? ["stock"] : []),
         ...(canViewTargets && user.role !== "sales" ? ["monthlyTargets", "monthlyEmployeeTargets"] : []),
         ...(canViewClosings ? ["dailyClosings"] : []),
@@ -143,6 +145,25 @@ export default function useExecutiveDashboardData() {
             return { key: name, value: [], error };
           }
         }),
+        ...(canViewInventory && user.role === "owner" ? [
+          (async () => {
+            try {
+              const allScope = effectiveBranch === "all" || effectiveBranch === ALL_ASSIGNED_BRANCHES;
+              const transferCollection = collection(db, "transfers");
+              if (allScope) {
+                const snapshot = await getDocs(transferCollection);
+                return { key: "transfers", value: snapshot.docs.map((document) => ({ id: document.id, ...document.data() })) };
+              }
+              const snapshots = await Promise.all([
+                getDocs(query(transferCollection, where("fromBranch", "==", effectiveBranch))),
+                getDocs(query(transferCollection, where("toBranch", "==", effectiveBranch))),
+              ]);
+              return { key: "transfers", value: dedupeRows(snapshots) };
+            } catch (error) {
+              return { key: "transfers", value: [], error };
+            }
+          })(),
+        ] : []),
         ...(canViewTargets && user.role === "sales" ? [
           (async () => {
             try {

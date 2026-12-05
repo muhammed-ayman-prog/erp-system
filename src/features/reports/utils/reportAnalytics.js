@@ -4,6 +4,7 @@ import { getReturnAmount } from "../../../utils/returnAmount.js";
 import { isInvoiceCancellationRecord } from "../../../utils/invoiceCancellation.js";
 import { isExchangeReplacementSale, isExchangeReturnRecord, getExchangeSettlementAmounts, EXCHANGE_PAYMENT_METHODS } from "../../../utils/exchangeRecords.js";
 import { buildPaymentMethodsSummary as buildPaymentMethodsByTender } from "./paymentMethodSummary.js";
+import { buildInventoryConsumption } from "./inventoryConsumption.js";
 import { getBusinessDateKey, normalizeBusinessDateKey, getBusinessHourIndex } from "../../../utils/businessDay.js";
 import { calculateAverageInvoice } from "./invoiceMetrics.js";
 import { isArchivedProduct } from "../../../utils/pricingVisibility.js";
@@ -281,19 +282,23 @@ function movementDateIsInRange(movement, range, salesById) {
 }
 
 function productKind(movement, product) {
-  const explicit = String(movement?.productType || "").toUpperCase();
+  // The products collection is the canonical source of product classification.
+  // Some legacy sale movements mark a perfume line as CONTAINER because its
+  // cart metadata describes packaging; the product catalogue must win.
+  const catalogType = String(product?.type || product?.productType || "").toLowerCase().trim();
+  if (catalogType === "oil") return "oil";
+  if (catalogType === "container") return "container";
+  if (["product", "original", "ready", "cream", "مخمريه", "مخمريّة", "مخمرية"].includes(catalogType)) return "ready";
+
+  // Fall back to movement metadata only when the catalogue has no recognized type.
+  const explicit = String(movement?.productType || "").toUpperCase().trim();
   if (explicit === "RAW_OIL") return "oil";
-  if (explicit === "CONTAINER") return "container";
   if (explicit === "READY_PRODUCT") return "ready";
-  const legacyType = String(product?.type || product?.productType || "").toLowerCase();
-  if (legacyType === "oil") return "oil";
-  if (legacyType === "container") return "container";
-  // Legacy ready products are persisted as "product" or "original".
-  if (["product", "original"].includes(legacyType)) return "ready";
+  if (explicit === "CONTAINER") return "container";
   return "other";
 }
 
-function aggregateUsage(stock, productsById, range, kind, salesById) {
+export function aggregateUsage(stock, productsById, range, kind, salesById) {
   const usage = new Map();
   stock.forEach((movement) => {
     if (!movementDateIsInRange(movement, range, salesById)) return;
@@ -304,6 +309,9 @@ function aggregateUsage(stock, productsById, range, kind, salesById) {
     if (!isOutboundSale && !isInboundReversal) return;
     const product = productsById.get(movement.productId) || {};
     if (productKind(movement, product) !== kind) return;
+    // Ready-made perfume returns are finished SKUs, not empty-container returns.
+    // This legacy usage model therefore never nets inbound reversals against containers.
+    if (isInboundReversal && kind === "container") return;
     const quantity = Math.max(0, Number(movement.quantity || 0) || 0);
     if (!quantity) return;
     const productId = String(movement.productId || "unknown");
@@ -314,7 +322,9 @@ function aggregateUsage(stock, productsById, range, kind, salesById) {
         branchId: movement.branchId || "",
         branchName: movement.branchName || "—",
         productId,
-        productName: movement.productName || product.name || product.productName || productId,
+        // A sale movement can carry the fragrance label although productId
+        // points to a bottle SKU. Prefer the catalogue name for accurate grouping.
+        productName: product.name || product.productName || movement.productName || productId,
         quantity: 0,
         outQuantity: 0,
         returnedQuantity: 0,
@@ -436,6 +446,12 @@ export function buildReportsModel(data, range) {
   const closingRows = (data.dailyClosings || []).filter((row) => dateInRange(row, range, ["businessDate", "date", "createdAt"]));
   const currentStockRows = data.stock || [];
   const currentMovements = currentStockRows.filter((row) => movementDateIsInRange(row, range, salesById));
+  const transferRows = (data.transfers || []).filter((row) => row.reversed !== true && dateInRange(row, range, ["businessDate", "transferDate", "createdAt"]));
+  const inventoryConsumption = buildInventoryConsumption({
+    stock: currentMovements,
+    products: data.products || [],
+    branches,
+  });
 
   const branchesById = new Map(branches.map((branch) => [branch.id, branch]));
   const branchRows = branches.map((branch) => {
@@ -744,6 +760,8 @@ export function buildReportsModel(data, range) {
       adjustmentQuantity,
       oilUsageTotal,
       containerUsageTotal,
+      oilOperationalConsumption: inventoryConsumption.oilSummary.operationalConsumption,
+      containerOperationalConsumption: inventoryConsumption.containerSummary.operationalConsumption,
       wasteMovements: wasteRows.length,
     },
     branchRows,
@@ -758,6 +776,7 @@ export function buildReportsModel(data, range) {
     containerUsage,
     containerTopRows,
     oilUsage,
+    inventoryConsumption,
     coverageRows,
     records: {
       sales: currentSales,
@@ -773,6 +792,7 @@ export function buildReportsModel(data, range) {
       stock: currentMovements,
       waste: wasteRows,
       adjustments: adjustmentRows,
+      transfers: transferRows,
       dailyClosings: closingRows,
       logs: currentLogs,
     },

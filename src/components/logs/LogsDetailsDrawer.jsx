@@ -1,3 +1,4 @@
+import { formatInteger } from "../../utils/numberFormat";
 import { X } from "lucide-react";
 import getChangedFields
   from "../../utils/logs/getChangedFields";
@@ -504,7 +505,7 @@ function InvoiceItemsTable({
   items = []
 }) {
 
-  const { t } =
+  const { t, lang } =
     useTranslate();
 
   if (!items.length)
@@ -558,19 +559,19 @@ function InvoiceItemsTable({
                 </td>
 
                 <td style={tdStyle}>
-                  {item.qty}
+                  {formatInteger(item.qty, lang)}
                 </td>
 
                 <td style={tdStyle}>
-                  {item.total}
+                  {formatInteger(item.total, lang)}
                 </td>
 
                 <td style={tdStyle}>
-                  {item.totalCost}
+                  {formatInteger(item.totalCost, lang)}
                 </td>
 
                 <td style={tdStyle}>
-                  {item.totalProfit}
+                  {formatInteger(item.totalProfit, lang)}
                 </td>
               </tr>
 
@@ -741,6 +742,11 @@ function getAuditValueLabel(value, t) {
 
 function formatValue(value, t, lang = "en", fieldKey = "") {
   if (value === null || value === undefined) return "-";
+
+  if (typeof value === "number" && Number.isFinite(value)) {
+    const isIdentifier = /(^id$|id$|code$|phone|mobile|barcode|sku|serial|invoice(?:number|no|code)$|account(?:number|no|code)$|date|time|year|month|zip|postal)/i.test(String(fieldKey));
+    return isIdentifier ? String(value) : formatInteger(value, lang);
+  }
 
   if (typeof value === "boolean") {
     const translated = t(value ? "common.yes" : "common.no");

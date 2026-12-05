@@ -1,3 +1,4 @@
+import { formatInteger } from "../../../utils/numberFormat";
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
@@ -237,7 +238,7 @@ export default function ProductPopup() {
                 transition: "0.15s ease",
               }}
             >
-              {amount.toLocaleString(lang === "ar" ? "ar-EG" : "en-US")}
+              {formatInteger(amount, lang)}
             </button>
           );
         })}

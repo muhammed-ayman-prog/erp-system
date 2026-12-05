@@ -85,7 +85,7 @@ const AR_HEADERS = {
   netUsage: "صافي الاستخدام",
   total: "الإجمالي",
   totalCost: "إجمالي التكلفة",
-  totalSales: "إجمالي المبيعات",
+  totalSales: "إجمالي المبيعات شامل فرق الاستبدال",
   amount: "القيمة",
   price: "السعر",
   unitCost: "تكلفة الوحدة",
@@ -121,6 +121,31 @@ const AR_HEADERS = {
   rank: "الترتيب",
   oil: "الزيت",
   container: "العبوة",
+  // APS_REPORT_EXCEL_HEADERS_PATCH: explicit labels for report export fields.
+  ordinarySales: "المبيعات العادية",
+  exchangeCount: "عدد عمليات الاستبدال",
+  exchangeNetSales: "صافي فرق الاستبدال",
+  exchangeCashIn: "فرق الاستبدال المحصّل",
+  exchangeCashOut: "فرق الاستبدال المردود",
+  bonuses: "إجمالي الحوافز",
+  employeeBonuses: "حوافز الموظفين",
+  branchDailyBonuses: "حافز الفرع اليومي",
+  method: "طريقة الدفع",
+  exchangeCollected: "فرق الاستبدال المحصّل",
+  exchangeRefunded: "فرق الاستبدال المردود",
+  ordinaryRefunds: "المرتجعات العادية",
+  totalCollected: "إجمالي التحصيل",
+  totalRefunded: "إجمالي المردود",
+  net: "الصافي",
+  clockHour: "الساعة الفعلية",
+  products: "عدد الزيوت",
+  soldML: "المباع (مل)",
+  rawOilReturnedML: "مرتجع الزيت الخام (مل)",
+  wasteML: "الهالك (مل)",
+  totalUsedML: "إجمالي الاستخدام (مل)",
+  soldPCS: "المباع (قطعة)",
+  wastePCS: "هالك العبوات (قطعة)",
+  totalUsedPCS: "إجمالي الاستخدام (قطعة)",
 };
 
 const EN_HEADERS = {
@@ -153,6 +178,32 @@ const EN_HEADERS = {
   invoiceDocId: "Invoice Document ID",
   referenceId: "Reference ID",
   cancellationDetails: "Cancellation Details",
+  // APS_REPORT_EXCEL_HEADERS_PATCH: explicit labels for report export fields.
+  ordinarySales: "Ordinary Sales",
+  totalSales: "Total Sales Including Exchange Difference",
+  exchangeCount: "Exchange Operations",
+  exchangeNetSales: "Net Exchange Difference",
+  exchangeCashIn: "Exchange Difference Collected",
+  exchangeCashOut: "Exchange Difference Refunded",
+  bonuses: "Total Bonuses",
+  employeeBonuses: "Employee Bonuses",
+  branchDailyBonuses: "Branch Daily Bonus",
+  method: "Payment Method",
+  exchangeCollected: "Exchange Collected",
+  exchangeRefunded: "Exchange Refunded",
+  ordinaryRefunds: "Ordinary Refunds",
+  totalCollected: "Total Collected",
+  totalRefunded: "Total Refunded",
+  net: "Net",
+  clockHour: "Clock Hour",
+  products: "Oil Items",
+  soldML: "Sold (ML)",
+  rawOilReturnedML: "Raw Oil Returned (ML)",
+  wasteML: "Oil Waste (ML)",
+  totalUsedML: "Total Oil Used (ML)",
+  soldPCS: "Sold (PCS)",
+  wastePCS: "Container Waste (PCS)",
+  totalUsedPCS: "Total Containers Used (PCS)",
 };
 
 const MONEY_FIELDS = new Set([
@@ -208,7 +259,7 @@ function currentLanguage(explicitLanguage) {
 function headerLabel(key, lang) {
   const dictionary = lang === "ar" ? AR_HEADERS : EN_HEADERS;
   if (dictionary[key]) return dictionary[key];
-  if (lang === "ar") return "بيانات";
+  if (lang === "ar") return `حقل غير مترجم (${String(key)})`;
   return String(key)
     .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
     .replace(/^./, (letter) => letter.toUpperCase());
@@ -301,18 +352,18 @@ function normalizeExportValue(value, key, row, lang) {
   return normalizeCellValue(value, key, lang);
 }
 
+function isIdentifierField(key = "") {
+  return /(^id$|id$|code$|phone|mobile|barcode|sku|serial|invoice(?:number|no|code)$|account(?:number|no|code)$|date|time|year|month|zip|postal)/i.test(String(key));
+}
+
 function numberFormatForKey(key) {
-  if (PERCENT_FIELDS.has(key)) return '0.0"%";[Red]-0.0"%";-';
-  if (MONEY_FIELDS.has(key)) return '#,##0.00;[Red](#,##0.00);-';
-  // Coverage days are operational guidance; one decimal is sufficient and
-  // keeps the worksheet consistent with the PDF report.
-  if (key === "coverageDays") return "#,##0.0;[Red](#,##0.0);-";
-  // Fixed two-decimal quantities avoid a dangling decimal separator for
-  // whole-number quantities in Excel and keep all quantity columns consistent.
-  if (QUANTITY_FIELDS.has(key)) return "#,##0.00;[Red](#,##0.00);-";
-  if (INTEGER_FIELDS.has(key)) return "#,##0;[Red](#,##0);-";
   if (key === "createdAt") return "dd-mmm-yyyy hh:mm";
   if (DATE_FIELDS.has(key)) return "dd-mmm-yyyy";
+  if (isIdentifierField(key)) return undefined;
+  if (PERCENT_FIELDS.has(key)) return '0"%";[Red]-0"%";-';
+  if (MONEY_FIELDS.has(key)) return '#,##0;[Red](#,##0);-';
+  if (QUANTITY_FIELDS.has(key) || key === "coverageDays") return "#,##0;[Red](#,##0);-";
+  if (INTEGER_FIELDS.has(key)) return "#,##0;[Red](#,##0);-";
   return undefined;
 }
 
@@ -412,7 +463,7 @@ export function addJsonWorksheet(workbook, name, data, options = {}) {
         cell.alignment = { horizontal: isArabic ? "right" : "left", vertical: "middle", wrapText: true };
         cell.border = { bottom: { style: "hair", color: { argb: COLORS.border } } };
         if (rowNumber % 2 === 0) cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: COLORS.stripe } };
-        if (typeof cell.value === "number") cell.numFmt = "#,##0.00;[Red](#,##0.00);-";
+        if (typeof cell.value === "number") cell.numFmt = "#,##0;[Red](#,##0);-";
       });
     });
     return worksheet;
@@ -476,6 +527,10 @@ export function addJsonWorksheet(workbook, name, data, options = {}) {
         wrapText: true,
       };
       cell.border = { bottom: { style: "hair", color: { argb: COLORS.border } } };
+      const columnKey = columns[cell.col - 1];
+      if (typeof cell.value === "number" && !cell.numFmt && !isIdentifierField(columnKey)) {
+        cell.numFmt = "#,##0;[Red](#,##0);-";
+      }
       if (rowNumber % 2 === 0) {
         cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: COLORS.stripe } };
       }

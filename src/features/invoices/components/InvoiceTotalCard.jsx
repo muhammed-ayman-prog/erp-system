@@ -1,3 +1,4 @@
+import { formatInteger } from "../../../utils/numberFormat";
 
 import { theme } from "../../../theme";
 
@@ -33,9 +34,7 @@ export default function InvoiceTotalCard({
   );
 
   const formatMoney = (amount) =>
-    `${Number(amount || 0).toLocaleString(
-      lang === "ar" ? "ar-EG" : "en-US"
-    )} ${lang === "ar" ? "ج.م" : "EGP"}`;
+    `${formatInteger(amount || 0, lang)} ${lang === "ar" ? "ج.م" : "EGP"}`;
 
   const isArabic = lang === "ar";
 

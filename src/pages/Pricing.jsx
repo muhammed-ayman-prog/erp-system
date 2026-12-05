@@ -1,3 +1,4 @@
+import { formatInteger } from "../utils/numberFormat";
 import { localizeProductCategory } from "../utils/productLabels";
 import { getActiveMuskPricingTypes, isArchivedProduct, shouldShowPricingRecord } from "../utils/pricingVisibility";
 import AsyncActionButton from "../components/ui/AsyncActionButton";
@@ -492,7 +493,7 @@ export default function Pricing() {
         <span className="pricing-section__heading">
           <span className="pricing-section__icon">{icon}</span>
           <span>{title}</span>
-          <span className="pricing-count">{count}</span>
+          <span className="pricing-count">{formatInteger(count, lang)}</span>
         </span>
         <ChevronDown className={expanded ? "is-expanded" : ""} size={19} />
       </button>
@@ -516,7 +517,7 @@ export default function Pricing() {
         >
           <span>{icon}{title}</span>
           <span className="pricing-subsection__meta">
-            <span>{filteredRows.length}</span>
+            <span>{formatInteger(filteredRows.length, lang)}</span>
             <ChevronDown className={expanded ? "is-expanded" : ""} size={16} />
           </span>
         </button>
@@ -590,15 +591,15 @@ export default function Pricing() {
       <div className="pricing-stats">
         <article className="pricing-stat">
           <span className="pricing-stat__icon"><CircleDollarSign size={18} /></span>
-          <div><span>{tt("سجلات التسعير", "Pricing records")}</span><strong>{pricing.length}</strong></div>
+          <div><span>{tt("سجلات التسعير", "Pricing records")}</span><strong>{formatInteger(pricing.length, lang)}</strong></div>
         </article>
         <article className="pricing-stat">
           <span className="pricing-stat__icon"><Package size={18} /></span>
-          <div><span>{tt("المنتجات الجاهزة", "Ready products")}</span><strong>{readySellableCount}</strong></div>
+          <div><span>{tt("المنتجات الجاهزة", "Ready products")}</span><strong>{formatInteger(readySellableCount, lang)}</strong></div>
         </article>
         <article className={`pricing-stat ${hasPendingChanges ? "pricing-stat--pending" : ""}`}>
           <span className="pricing-stat__icon"><Settings2 size={18} /></span>
-          <div><span>{tt("تعديلات غير محفوظة", "Unsaved changes")}</span><strong>{hasPendingChanges}</strong></div>
+          <div><span>{tt("تعديلات غير محفوظة", "Unsaved changes")}</span><strong>{formatInteger(hasPendingChanges, lang)}</strong></div>
         </article>
       </div>
 

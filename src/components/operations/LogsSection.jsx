@@ -1,3 +1,4 @@
+import { formatInteger } from "../../utils/numberFormat";
 import {
   Activity,
   ArrowDownRight,
@@ -336,7 +337,7 @@ export default function LogsSection({
                           }}
                         >
                           {t("common.qty")}:{" "}
-                          {item.qty}
+                          {formatInteger(item.qty, locale)}
                         </p>
 
                         <p>

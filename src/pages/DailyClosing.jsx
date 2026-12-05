@@ -1,3 +1,4 @@
+import { formatInteger } from "../utils/numberFormat";
 import { getReturnAmount } from "../utils/returnAmount.js";
 
 import { currencyLabel } from "../utils/localeLabels";
@@ -45,6 +46,7 @@ import { useAuth } from "../store/useAuth";
 import { useApp } from "../store/useApp";
 
 import { useTranslate } from "../useTranslate";
+import useIsMobile from "../hooks/useIsMobile";
 
 import { theme } from "../theme";
 import toast from "../utils/localizedToast";
@@ -62,9 +64,7 @@ import { getExchangeSettlementAmounts, isExchangeReplacementSale, isExchangeRetu
 // HELPERS
 // ======================================================
 
-const formatMoney = (num, lang = useApp.getState()?.lang || "en") => {
-  return new Intl.NumberFormat(lang === "ar" ? "ar-EG" : "en-US").format(Number(num || 0));
-};
+const formatMoney = (num, lang = useApp.getState()?.lang || "en") => formatInteger(Number(num || 0), lang);
 
 const getBusinessDate = (date = new Date()) => getBusinessDateKey(date);
 
@@ -241,17 +241,7 @@ const {
 } = useTranslate();
 const langRef = useRef(lang);
 langRef.current = lang;
-
-const isMobile =
-
-  typeof window !==
-    "undefined"
-
-    &&
-
-  window.matchMedia(
-    "(max-width: 768px)"
-  ).matches;
+const isMobile = useIsMobile();
 
   const [loading, setLoading] =
     useState(true);
@@ -2845,9 +2835,7 @@ if (
                         </Td>
 
                         <Td>
-                          {
-                            item.quantity
-                          }
+                          {formatInteger(item.quantity, lang)}
                         </Td>
 
                         <Td
@@ -3076,7 +3064,7 @@ function StatCard({
           unicodeBidi: "isolate",
         }}
       >
-        {isMoney ? formatMoney(value, lang) : (typeof value === "number" ? value.toLocaleString(lang === "ar" ? "ar-EG" : "en-US") : value)}
+        {isMoney ? formatMoney(value, lang) : (typeof value === "number" ? formatInteger(value, lang) : value)}
       </div>
     </div>
   );

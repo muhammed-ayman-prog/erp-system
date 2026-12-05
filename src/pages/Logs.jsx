@@ -1,3 +1,4 @@
+import { formatInteger } from "../utils/numberFormat";
 import AsyncActionButton from "../components/ui/AsyncActionButton";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -169,8 +170,8 @@ export default function Logs() {
 
       <p style={{ margin: 0, color: "var(--aps-text-muted)", fontSize: "13px" }}>
         {isArabic
-          ? `تم تحميل ${logs.length} سجل. البحث والفلاتر تطبق على السجلات المحمّلة فقط؛ حمّل المزيد للوصول إلى السجلات الأقدم.`
-          : `${logs.length} records loaded. Search and filters apply to loaded records; load more to reach older entries.`}
+          ? `تم تحميل ${formatInteger(logs.length, lang)} سجل. البحث والفلاتر تطبق على السجلات المحمّلة فقط؛ حمّل المزيد للوصول إلى السجلات الأقدم.`
+          : `${formatInteger(logs.length, lang)} records loaded. Search and filters apply to loaded records; load more to reach older entries.`}
       </p>
 
       {loading ? (

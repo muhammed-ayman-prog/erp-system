@@ -1,3 +1,4 @@
+import { formatInteger } from "../../../utils/numberFormat";
 
 import { getBusinessDateKey, getRecordBusinessDate, normalizeBusinessDateKey } from "../../../utils/businessDay";
 import {
@@ -10,7 +11,7 @@ import { buildPaymentMethodsSummary } from "./paymentMethodSummary.js";
 
 
 const n = (value) => Number.isFinite(Number(value)) ? Number(value) : 0;
-const money = (value, lang) => `${new Intl.NumberFormat(lang === "ar" ? "ar-EG" : "en-US", { maximumFractionDigits: 2 }).format(n(value))} ${lang === "ar" ? "جنيه" : "EGP"}`;
+const money = (value, lang) => `${formatInteger(n(value), lang)} ${lang === "ar" ? "جنيه" : "EGP"}`;
 const fmtDate = (value) => value ? (normalizeBusinessDateKey(value) || getBusinessDateKey(value) || "—") : "—";
 const fmtRecordDate = (record, fields = ["createdAt"]) => getRecordBusinessDate(record, fields) || "—";
 const safeFilePart = (value) => String(value || "all-branches").replace(/[^a-zA-Z0-9_-]+/g, "-").slice(0, 60);
@@ -483,13 +484,13 @@ export async function exportMonthlyReportPDF(report, { lang = "ar", month, branc
     [t("فروق الاستبدال المحصلة", "Exchange differences collected"), money(paymentSummary.rows.reduce((sum, row) => sum + row.exchangeCollected, 0), lang)],
     [t("فروق الاستبدال المردودة", "Exchange differences refunded"), money(paymentSummary.rows.reduce((sum, row) => sum + row.exchangeRefunded, 0), lang)],
     [t("صافي التحصيل", "Net collected"), money(paymentSummary.net, lang)],
-    [t("الفواتير", "Invoices"), String(report.invoicesCount)],
+    [t("الفواتير", "Invoices"), formatInteger(report.invoicesCount, lang)],
     [t("متوسط الفاتورة", "Average invoice"), money(report.averageInvoice, lang)],
     [t("المصروفات", "Expenses"), money(report.expenseTotal, lang)],
     [t("السلف", "Loans"), money(report.loanTotal, lang)],
     [t("الحوافز", "Bonuses"), money(report.bonusTotal, lang)],
-    [t("القطع المباعة", "Net pieces sold"), String(report.soldPieces)],
-    [t("الزيوت بالمليلتر", "Net oil ml"), String(report.soldMl)],
+    [t("القطع المباعة", "Net pieces sold"), formatInteger(report.soldPieces, lang)],
+    [t("الزيوت بالمليلتر", "Net oil ml"), formatInteger(report.soldMl, lang)],
     [t("إجمالي فروق المدفوعات", "Absolute payment variances"), money(report.closingDifference, lang)],
     [t("تكلفة المشتريات", "Purchase cost"), t("غير متاحة في السجلات الحالية", "Not stored in current purchase records")],
     [t("صافي الربح", "Net profit"), t("غير محسوب لعدم اكتمال تكلفة الشراء والمرتجعات", "Not calculated; purchase and return costs are incomplete")],
@@ -513,7 +514,15 @@ export async function exportMonthlyReportPDF(report, { lang = "ar", month, branc
     autoTable(doc, {
       startY: 23,
       head: [head],
-      body: body.length ? body : [[t("لا توجد بيانات", "No data")]],
+      body: body.length
+        ? body.map((row) => row.map((value, index) => {
+            const heading = String(head[index] || "");
+            const identifierColumn = /(\b(invoice|exchange|purchase|product|source|replacement|transaction|request)\b|رقم|عملية الشراء|المنتج|التاريخ|date)/i.test(heading);
+            return typeof value === "number" && Number.isFinite(value) && !identifierColumn
+              ? formatInteger(value, lang)
+              : value;
+          }))
+        : [[t("لا توجد بيانات", "No data")]],
       theme: "grid",
       styles: { font, fontSize: 8, cellPadding: 2.5, halign: textAlign, textColor: [32, 40, 51], lineColor: [233, 228, 218], overflow: "linebreak" },
       headStyles: { fillColor: [122, 54, 9], textColor: [255, 255, 255], font, halign: textAlign },
@@ -531,8 +540,8 @@ export async function exportMonthlyReportPDF(report, { lang = "ar", month, branc
   addTable(t("أداء الفروع", "Branch Performance"), [t("الترتيب", "Rank"), t("الفرع", "Branch"), t("المبيعات", "Net sales"), t("الفواتير", "Invoices")], report.salesByBranch.map((row, index) => [index + 1, row.name, money(row.amount, lang), row.count]));
   addTable(t("ترتيب السيلز", "Sales Team Ranking"), [t("الترتيب", "Rank"), t("الموظف", "Employee"), t("الفرع", "Branch"), t("المبيعات", "Net sales"), t("الفواتير", "Invoices")], report.salesByEmployee.map((row, index) => [index + 1, row.name, row.branchName, money(row.amount, lang), row.count]));
   addTable(t("التارجت", "Target Achievement"), [t("النوع", "Type"), t("الاسم", "Name"), t("المحقق", "Actual"), t("التارجت", "Target"), t("التحقيق", "Achievement")], [
-    ...report.branchPerformance.map((row) => [t("فرع", "Branch"), row.name, money(row.actualAmount, lang), money(row.targetAmount, lang), row.amountAchievement == null ? "—" : `${row.amountAchievement.toFixed(1)}%`]),
-    ...report.employeePerformance.map((row) => [t("سيلز", "Salesperson"), `${row.name} · ${row.branchName}`, money(row.actualAmount, lang), money(row.targetAmount, lang), row.amountAchievement == null ? "—" : `${row.amountAchievement.toFixed(1)}%`]),
+    ...report.branchPerformance.map((row) => [t("فرع", "Branch"), row.name, money(row.actualAmount, lang), money(row.targetAmount, lang), row.amountAchievement == null ? "—" : `${formatInteger(row.amountAchievement, lang)}%`]),
+    ...report.employeePerformance.map((row) => [t("سيلز", "Salesperson"), `${row.name} · ${row.branchName}`, money(row.actualAmount, lang), money(row.targetAmount, lang), row.amountAchievement == null ? "—" : `${formatInteger(row.amountAchievement, lang)}%`]),
   ]);
   addTable(t("طرق الدفع وتسويات الاستبدال", "Payment methods and exchange settlements"), [t("طريقة الدفع", "Payment method"), t("مبيعات عادية", "Ordinary sales"), t("فرق محصل", "Exchange collected"), t("فرق مردود", "Exchange refunded"), t("مرتجعات عادية", "Ordinary refunds"), t("إجمالي التحصيل", "Total collected"), t("إجمالي المردود", "Total refunded"), t("الصافي", "Net")], paymentSummary.rows.map((row) => [row.method, money(row.ordinarySales, lang), money(row.exchangeCollected, lang), money(row.exchangeRefunded, lang), money(row.ordinaryRefunds, lang), money(row.totalCollected, lang), money(row.totalRefunded, lang), money(row.net, lang)]));
   addTable(t("سجل الاستبدالات", "Exchange Register"), [t("الاستبدال", "Exchange"), t("الفاتورة الأصلية", "Source invoice"), t("فاتورة البديل", "Replacement invoice"), t("طريقة التسوية", "Settlement method"), t("فرق محصل كاش", "Cash collected"), t("فرق محصل فيزا", "Visa collected"), t("فرق محصل إنستاباي", "InstaPay collected"), t("فرق مردود كاش", "Cash refunded"), t("فرق مردود فيزا", "Visa refunded"), t("فرق مردود إنستاباي", "InstaPay refunded")], exchangeRows.map((row) => {

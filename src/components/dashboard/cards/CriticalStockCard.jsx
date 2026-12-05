@@ -1,3 +1,4 @@
+import { formatInteger } from "../../../utils/numberFormat";
 import { useState } from "react";
 
 import { motion } from "framer-motion";
@@ -14,8 +15,7 @@ function CriticalStockCard({
   onSelect
 }) {
 
-  const { t } =
-    useTranslate();
+  const { t, lang } = useTranslate();
 
   const [open, setOpen] =
     useState(false);
@@ -179,7 +179,7 @@ function CriticalStockCard({
             fontSize: 13,
             color: "var(--aps-brand-600)"
           }}>
-            ({items.length})
+            ({formatInteger(items.length, lang)})
           </span>
         </span>
         <span style={{
@@ -248,7 +248,7 @@ function CriticalStockCard({
               fontSize: 16
             }}>
 
-              {item.lowestQty}
+              {formatInteger(item.lowestQty, lang)}
 
             </span>
 
@@ -292,7 +292,7 @@ function CriticalStockCard({
               }
             >
 
-              {item.branches?.length || 0}
+              {formatInteger(item.branches?.length || 0, lang)}
 
               {" "}
 
@@ -314,7 +314,7 @@ function CriticalStockCard({
             {t("dashboard.threshold")}:
             {" "}
 
-            {item.threshold}
+            {formatInteger(item.threshold, lang)}
 
             {" • "}
 

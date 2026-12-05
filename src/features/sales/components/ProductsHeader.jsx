@@ -1,3 +1,4 @@
+import { formatInteger } from "../../../utils/numberFormat";
 export default function ProductsHeader({
   mainTab,
   subTab,
@@ -5,6 +6,7 @@ export default function ProductsHeader({
   theme,
   t,
   tt,
+  lang = "en",
   search = "",
   customCategories = [],
 }) {
@@ -38,7 +40,7 @@ export default function ProductsHeader({
     <div className="products-header">
       <div className="products-header__title">{title}</div>
       <div className="products-header__meta" style={{ color: theme.colors.textSecondary }}>
-        {availableCount} {t("inventory.productsAvailable")}
+        {formatInteger(availableCount, lang)} {t("inventory.productsAvailable")}
       </div>
     </div>
   );

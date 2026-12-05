@@ -1,3 +1,4 @@
+import { formatInteger } from "../utils/numberFormat";
 import { isInvoiceCancellationRecord } from "../utils/invoiceCancellation";
 import { isExchangeReturnRecord } from "../utils/exchangeRecords.js";
 import { PackageSearch, ClipboardList } from "lucide-react";
@@ -470,7 +471,7 @@ onMouseLeave={(e) => {
     fontWeight: 600
   }}
 >
-  {r.quantity ?? "-"}
+  {r.quantity === null || r.quantity === undefined ? "-" : formatInteger(r.quantity, lang)}
 </td>
 
 <td
@@ -547,7 +548,7 @@ onMouseLeave={(e) => {
       fontWeight: 600
     }}
   >
-    {filtered.length} {t("common.records")} • {page} / {totalPages}
+    {formatInteger(filtered.length, lang)} {t("common.records")} • {formatInteger(page, lang)} / {formatInteger(totalPages, lang)}
   </span>
 
   <button
@@ -643,7 +644,7 @@ onMouseLeave={(e) => {
 
           <InfoRow
             label={t("common.qty")}
-            value={selectedReturn.quantity}
+            value={formatInteger(selectedReturn.quantity, lang)}
           />
 
           <InfoRow
@@ -753,7 +754,7 @@ const Card = ({
         color
       }}
     >
-      {Number(value).toLocaleString(lang === "ar" ? "ar-EG" : "en-US")}
+      {formatInteger(Number(value), lang)}
     </div>
   </div>
 );

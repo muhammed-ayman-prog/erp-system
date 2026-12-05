@@ -1,3 +1,4 @@
+import { formatInteger } from "../../../utils/numberFormat";
 import AppModal from "../../../components/ui/AppModal";
 import AppCard from "../../../components/ui/AppCard";
 import AppButton from "../../../components/ui/AppButton";
@@ -54,6 +55,7 @@ export default function ProductHistoryModal({
   const formatValue = (value) => {
     if (value === null || value === undefined || value === "") return "-";
     if (typeof value === "object") return JSON.stringify(value);
+    if (typeof value === "number") return formatInteger(value, lang);
     return String(value);
   };
 

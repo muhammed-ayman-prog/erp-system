@@ -1,3 +1,4 @@
+import { formatInteger } from "../../utils/numberFormat";
 import {
   ClipboardList,
   PackageX,
@@ -643,7 +644,7 @@ useEffect(() => {
           }
           subtitle={
             stats.topWasteType
-              ? `${stats.topWasteTypeCount} ${t(
+              ? `${formatInteger(stats.topWasteTypeCount, lang)} ${t(
                   "waste.operations"
                 )}`
               : t("waste.noWaste")
@@ -1233,7 +1234,7 @@ useEffect(() => {
 
       <AppSection
         title={t("waste.history")}
-        subtitle={`${filteredWasteOperations.length} / ${wasteOperations.length} ${t("waste.operations")}`}
+        subtitle={`${formatInteger(filteredWasteOperations.length, lang)} / ${formatInteger(wasteOperations.length, lang)} ${t("waste.operations")}`}
       >
         <AppFilterBar
   actions={
@@ -1402,12 +1403,12 @@ description={
                       <div style={{ fontWeight: 700 }}>
                         {operation.items.length === 1
                           ? getProductName(operation.items[0].productId)
-                          : `${operation.items.length} ${t("waste.operations")}`}
+                          : `${formatInteger(operation.items.length, lang)} ${t("waste.operations")}`}
                       </div>
 
                       <div>
                         <AppBadge color="danger">
-                          {operation.totalQuantity}
+                          {formatInteger(operation.totalQuantity, lang)}
                         </AppBadge>
                       </div>
 
@@ -1475,7 +1476,7 @@ description={
                         >
                           {operation.items.length === 1
                             ? getProductName(operation.items[0].productId)
-                            : `${operation.items.length} ${t("waste.operations")}`}
+                            : `${formatInteger(operation.items.length, lang)} ${t("waste.operations")}`}
                         </div>
                         <div
                           style={{
@@ -1491,7 +1492,7 @@ description={
                         color="danger"
                         icon={<PackageX size={13} />}
                       >
-                        {operation.totalQuantity}
+                        {formatInteger(operation.totalQuantity, lang)}
                       </AppBadge>
                     </div>
 
@@ -1513,7 +1514,7 @@ description={
                       ))}
 
                       <AppBadge color="secondary">
-                        {operation.items.length} {t("waste.addItem")}
+                        {formatInteger(operation.items.length, lang)} {t("waste.addItem")}
                       </AppBadge>
                     </div>
                   </AppCard>
@@ -1879,7 +1880,7 @@ description={
                   fontWeight: 800,
                 }}
               >
-                {selectedOperation.totalQuantity}
+                {formatInteger(selectedOperation.totalQuantity, lang)}
               </div>
             </div>
 
@@ -1906,7 +1907,7 @@ description={
                   fontWeight: 800,
                 }}
               >
-                {selectedOperation.items.length}
+                {formatInteger(selectedOperation.items.length, lang)}
               </div>
             </div>
           </div>
@@ -1959,7 +1960,7 @@ description={
                   </div>
 
                   <AppBadge color="danger">
-                    {item.quantity}
+                    {formatInteger(item.quantity, lang)}
                   </AppBadge>
                 </div>
 

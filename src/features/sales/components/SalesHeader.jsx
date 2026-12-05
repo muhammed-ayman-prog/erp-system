@@ -1,3 +1,4 @@
+import { formatInteger } from "../../../utils/numberFormat";
 import { LockKeyhole, FileText, Wallet, Trash2, Package } from "lucide-react";
 import PageHeader from "../../../components/ui/layout/PageHeader";
 import AppButton from "../../../components/ui/AppButton";
@@ -12,7 +13,7 @@ export default function SalesHeader({
   t,
   canViewWaste
 }) {
-  const { tt } = useTranslate();
+  const { tt, lang } = useTranslate();
   return (
     <PageHeader
       className="sales-page-header"
@@ -90,7 +91,7 @@ export default function SalesHeader({
           >
             {t("returns.title")}
             {" "}
-            ({returnedItems.length})
+            ({formatInteger(returnedItems.length, lang)})
           </AppButton>
         </>
       }

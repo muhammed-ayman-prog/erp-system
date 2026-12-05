@@ -1,3 +1,4 @@
+import { formatInteger } from "../../utils/numberFormat";
 import { createElement, useEffect, useMemo, useState } from "react";
 import {
   Award,
@@ -33,17 +34,12 @@ function getCurrentCairoMonth() {
 }
 
 function numberFormat(value, lang) {
-  return new Intl.NumberFormat(lang === "ar" ? "ar-EG" : "en-US", {
-    maximumFractionDigits: 2,
-  }).format(Number(value || 0));
+  return formatInteger(Number(value || 0), lang);
 }
 
 function percentFormat(value, lang) {
   if (value === null || value === undefined || !Number.isFinite(Number(value))) return "—";
-  return `${new Intl.NumberFormat(lang === "ar" ? "ar-EG" : "en-US", {
-    maximumFractionDigits: 1,
-    minimumFractionDigits: 1,
-  }).format(Number(value))}%`;
+  return `${formatInteger(Number(value), lang)}%`;
 }
 
 function dedupeRows(snapshots) {
@@ -486,8 +482,8 @@ export default function TargetsPage() {
         <span className="aps-target-readonly">
           <Building2 size={15} />
           {isSales
-            ? label(`${branches.length} فرع مرتبط بحسابك`, `${branches.length} branch(es) linked to your account`)
-            : label(`${branches.length} فروع ضمن نطاق العرض`, `${branches.length} branches in your scope`)}
+            ? label(`${formatInteger(branches.length, lang)} فرع مرتبط بحسابك`, `${formatInteger(branches.length, lang)} branch(es) linked to your account`)
+            : label(`${formatInteger(branches.length, lang)} فروع ضمن نطاق العرض`, `${formatInteger(branches.length, lang)} branches in your scope`)}
         </span>
       </div>
 

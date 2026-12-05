@@ -1,3 +1,4 @@
+import { formatInteger } from "../../../../utils/numberFormat";
 import AppBadge from "../../../../components/ui/AppBadge";
 import { useTranslate } from "../../../../useTranslate";
 import { localizeProductCategory } from "../../../../utils/productLabels";
@@ -52,7 +53,7 @@ export default function ReturnActivityItem({
         </div>
 
         <AppBadge variant="primary">
-          {`${item.quantity}${isOil ? ` ${t("common.ml")}` : ""}`}
+          {`${formatInteger(item.quantity, lang)}${isOil ? ` ${t("common.ml")}` : ""}`}
         </AppBadge>
       </div>
 
@@ -64,7 +65,7 @@ export default function ReturnActivityItem({
           color: theme.colors.primary,
         }}
       >
-          {refundAmount.toLocaleString(lang === "ar" ? "ar-EG" : "en-US")} {t("common.currency")}
+          {formatInteger(refundAmount, lang)} {t("common.currency")}
       </div>
     </div>
   );

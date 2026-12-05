@@ -1,3 +1,4 @@
+import { formatInteger } from "../../../utils/numberFormat";
 import { useState }
 from "react";
 
@@ -11,7 +12,7 @@ export default function
 DeadStockCard({
   items
 }) {
-  const { t } = useTranslate();
+  const { t, lang } = useTranslate();
 const [open, setOpen] =
   useState(false);
   if (
@@ -114,7 +115,7 @@ const [open, setOpen] =
             }}>
               {item.days === "Never"
                 ? t("dashboard.neverSold")
-                : `${item.days} ${t("common.days")}`}
+                : `${formatInteger(item.days, lang)} ${t("common.days")}`}
             </span>
 
           </div>
@@ -126,7 +127,7 @@ const [open, setOpen] =
           }}>
             {t("common.qty")}:
             {" "}
-            {item.qty}
+            {formatInteger(item.qty, lang)}
           </div>
 
         </div>

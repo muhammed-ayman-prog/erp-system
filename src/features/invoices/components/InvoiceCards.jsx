@@ -1,3 +1,4 @@
+import { formatInteger } from "../../../utils/numberFormat";
 import InvoiceStatsSection from "./InvoiceStatsSection";
 import { useTranslate } from "../../../useTranslate";
 import { buildInvoiceFinancialSummary } from "../utils/invoiceFinancialSummary";
@@ -12,7 +13,7 @@ export default function InvoiceCards({ totals, t }) {
   const { lang } = useTranslate();
   const locale = lang === "ar" ? "ar-EG" : "en-US";
   const summary = buildInvoiceFinancialSummary(totals);
-  const formatNumber = (value) => Number(value || 0).toLocaleString(locale);
+  const formatNumber = (value) => formatInteger(value || 0, locale);
   const formatMoney = (value) =>
     `${formatNumber(value)} ${t("common.currency")}`;
   const formatSignedMoney = (value) =>

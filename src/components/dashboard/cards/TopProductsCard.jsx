@@ -1,3 +1,4 @@
+import { formatInteger } from "../../../utils/numberFormat";
 import { motion } from "framer-motion";
 import { card } from "../styles";
 import { useTranslate } from "../../../useTranslate";
@@ -26,7 +27,7 @@ function TopProductsCard({ products }) {
               fontSize: 14
             }}>
               <span>{localizeUnknownValue(p.name, t)}</span>
-              <strong>{p.total.toLocaleString(lang === "ar" ? "ar-EG" : "en-US")} {t("dashboard.unitsSold")}</strong>
+              <strong>{formatInteger(p.total, lang)} {t("dashboard.unitsSold")}</strong>
             </div>
 
             {/* Progress */}
@@ -49,7 +50,7 @@ function TopProductsCard({ products }) {
               color: "var(--aps-brand-600)",
               marginTop: 2
             }}>
-              {percent.toFixed(1)}%
+              {formatInteger(percent, lang)}%
             </div>
           </div>
         );

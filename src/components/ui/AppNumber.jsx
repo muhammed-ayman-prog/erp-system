@@ -1,5 +1,6 @@
 import { useMemo } from "react";
 import { useTranslate } from "../../useTranslate";
+import { formatInteger } from "../../utils/numberFormat";
 
 export default function AppNumber({
   value = 0,
@@ -10,9 +11,6 @@ export default function AppNumber({
 
   suffix = "",
 
-  decimals = 0,
-
-  compact = false,
 
   negativeColor = false,
 
@@ -36,27 +34,7 @@ export default function AppNumber({
   const resolvedLocale = locale || (lang === "ar" ? "ar-EG" : "en-US");
   const number = Number(value) || 0;
 
-  const formatted = useMemo(() => {
-    const formatter = new Intl.NumberFormat(
-      resolvedLocale,
-      {
-        notation: compact
-          ? "compact"
-          : "standard",
-
-        maximumFractionDigits: decimals,
-
-        minimumFractionDigits: decimals,
-      }
-    );
-
-    return formatter.format(number);
-  }, [
-    number,
-    decimals,
-    compact,
-    resolvedLocale,
-  ]);
+  const formatted = useMemo(() => formatInteger(number, resolvedLocale), [number, resolvedLocale]);
 
   const textColor =
     negativeColor && number < 0

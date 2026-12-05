@@ -1,3 +1,4 @@
+import { formatInteger } from "../../../../utils/numberFormat";
 
 import {
   Banknote,
@@ -64,9 +65,7 @@ export default function PaymentMethods() {
   ) / 100;
 
   const formatMoney = (value) =>
-    Number(value || 0).toLocaleString(lang === "ar" ? "ar-EG" : "en-US", {
-      maximumFractionDigits: 2,
-    });
+    formatInteger(value, lang);
 
   const handleSplitToggle = (enabled) => {
     setIsSplitPayment(enabled);

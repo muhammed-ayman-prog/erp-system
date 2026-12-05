@@ -1,3 +1,4 @@
+import { formatInteger } from "../../../utils/numberFormat";
 import { useState }
 from "react";
 
@@ -11,7 +12,7 @@ export default function
 FastMovingCard({
   items
 }) {
-const { t } = useTranslate();
+const { t, lang } = useTranslate();
 const [open, setOpen] =
   useState(false);
   if (
@@ -196,7 +197,7 @@ const [open, setOpen] =
               <span style={{
                 fontWeight: "600"
               }}>
-                {item.qty} {t("dashboard.orders")}
+                {formatInteger(item.qty, lang)} {t("dashboard.orders")}
               </span>
 
             </div>

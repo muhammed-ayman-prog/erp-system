@@ -1,3 +1,4 @@
+import { formatInteger } from "../../../../utils/numberFormat";
 import { ShoppingCart } from "lucide-react";
 import {
   useCartContext
@@ -139,7 +140,7 @@ const {
 
         border: "2px solid var(--aps-surface)"
       }}>
-        {cartCount}
+        {formatInteger(cartCount, lang)}
       </div>
 
       <div style={{
@@ -148,12 +149,7 @@ const {
         marginTop: "2px"
       }}>
 
-        {(Number(total) || 0)
-          .toLocaleString(
-            lang === "ar"
-              ? "ar-EG"
-              : "en-US"
-          )} {lang === "ar" ? "ج.م" : "EGP"}
+        {formatInteger(Number(total) || 0, lang)} {lang === "ar" ? "ج.م" : "EGP"}
 
       </div>
 

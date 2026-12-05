@@ -1,3 +1,4 @@
+import { formatInteger } from "../../utils/numberFormat";
 import { AlertTriangle, CalendarDays, FileText } from "lucide-react";
 import { useTranslate } from "../../useTranslate";
 
@@ -23,7 +24,7 @@ export default function LogsStats({
           </span>
           <div className="aps-logs-stat-copy">
             <span>{title}</span>
-            <strong>{value.toLocaleString(lang === "ar" ? "ar-EG" : "en-US")}</strong>
+            <strong>{formatInteger(value, lang)}</strong>
           </div>
         </article>
       ))}

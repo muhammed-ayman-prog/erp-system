@@ -1,3 +1,4 @@
+import { formatInteger } from "../utils/numberFormat";
 import { localizeProductCategory } from "../utils/productLabels";
 import { Package, AlertTriangle, CircleX, Search } from "lucide-react";
 import {
@@ -18,10 +19,12 @@ import { getBranchScope, getEffectiveBranchId } from "../utils/branchAccess";
 import { getCustomProductCategories } from "../utils/productCategories";
 import { isArchivedProduct } from "../utils/pricingVisibility";
 import { getBusinessMonthKey, getRecordBusinessDate } from "../utils/businessDay";
+import useIsMobile from "../hooks/useIsMobile";
 
 const EMPTY_ROWS = [];
 export default function Inventory() {
   const { user } = useAuth();
+  const isMobile = useIsMobile();
   const { t, tt, lang } = useTranslate();
 const { selectedBranch } = useApp();
 const effectiveBranch = getEffectiveBranchId(user, selectedBranch);
@@ -398,7 +401,7 @@ color:
     : theme.colors.success
 
 }}>
-  {p.quantity}
+  {formatInteger(p.quantity, lang)}
 </span>
 {p.quantity === 0 && (
   <div style={{ color: theme.colors.danger, fontSize: "12px" }}>
@@ -416,10 +419,10 @@ color:
   fontSize: "12px",
   opacity: 0.7
 }}>
-  <div>{tt("رصيد بداية المدة:", "Opening:")} {stats.opening}</div>
-  <div>{tt("الوارد:", "In:")} {stats.inQty}</div>
-  <div>{tt("المنصرف:", "Out:")} {stats.outQty}</div>
-  <div>{tt("رصيد نهاية المدة:", "Closing:")} {stats.closing}</div>
+  <div>{tt("رصيد بداية المدة:", "Opening:")} {formatInteger(stats.opening, lang)}</div>
+  <div>{tt("الوارد:", "In:")} {formatInteger(stats.inQty, lang)}</div>
+  <div>{tt("المنصرف:", "Out:")} {formatInteger(stats.outQty, lang)}</div>
+  <div>{tt("رصيد نهاية المدة:", "Closing:")} {formatInteger(stats.closing, lang)}</div>
 </div>
 
 
@@ -591,7 +594,6 @@ useEffect(() => {
     document.head.removeChild(style);
   };
 }, []);
-const isMobile = window.innerWidth < 768;
 return (
   <div style={{ padding: isMobile ? "10px" : "20px" }}>
 
@@ -686,7 +688,7 @@ return (
         fontWeight: "600",
         marginTop: "5px"
       }}>
-        {Number(card.value || 0).toLocaleString(lang === "ar" ? "ar-EG" : "en-US")}
+        {formatInteger(card.value || 0, lang)}
       </div>
     </div>
   ))}
