@@ -47,6 +47,56 @@ const readStorage = (userId) => {
   }
 };
 
+const getMobileDropdownPosition = (trigger) => {
+  if (
+    !trigger ||
+    typeof window === "undefined" ||
+    window.innerWidth > 600
+  ) {
+    return null;
+  }
+
+  const triggerRect = trigger.getBoundingClientRect();
+  const viewportWidth = document.documentElement?.clientWidth || window.innerWidth;
+  const viewportHeight = window.visualViewport?.height || window.innerHeight;
+  const viewportMargin = 12;
+  const gap = 10;
+
+  const width = Math.max(0, Math.min(380, viewportWidth - viewportMargin * 2));
+  const maxLeft = Math.max(viewportMargin, viewportWidth - width - viewportMargin);
+  const left = Math.min(
+    maxLeft,
+    Math.max(viewportMargin, triggerRect.right - width)
+  );
+
+  const availableBelow = viewportHeight - triggerRect.bottom - gap - viewportMargin;
+  const availableAbove = triggerRect.top - gap - viewportMargin;
+  let top;
+  let maxHeight;
+
+  if (availableBelow >= 180) {
+    top = triggerRect.bottom + gap;
+    maxHeight = Math.min(520, availableBelow);
+  } else if (availableAbove >= 180) {
+    maxHeight = Math.min(520, availableAbove);
+    top = triggerRect.top - gap - maxHeight;
+  } else {
+    // On very short viewports, keep the panel fully on-screen rather than
+    // allowing it to overflow horizontally or vertically.
+    top = viewportMargin;
+    maxHeight = Math.max(160, viewportHeight - viewportMargin * 2);
+  }
+
+  return {
+    position: "fixed",
+    top: Math.max(viewportMargin, top),
+    left,
+    width,
+    maxHeight,
+    boxSizing: "border-box",
+  };
+};
+
 export default function Notifications() {
   const { user } = useAuth();
   const { lang } = useApp();
@@ -60,6 +110,8 @@ export default function Notifications() {
   const [deletingIds, setDeletingIds] = useState([]);
   const [isClearingAll, setIsClearingAll] = useState(false);
   const dropdownRef = useRef(null);
+  const notificationButtonRef = useRef(null);
+  const [mobileDropdownPosition, setMobileDropdownPosition] = useState(null);
   const previousIdsRef = useRef(new Set());
   const hasLoadedRef = useRef(false);
   const lastSoundTimeRef = useRef(0);
@@ -144,6 +196,34 @@ export default function Notifications() {
       document.removeEventListener("touchstart", handleClickOutside);
     };
   }, []);
+
+  useEffect(() => {
+    if (!showNotifications) {
+      setMobileDropdownPosition(null);
+      return undefined;
+    }
+
+    const updatePosition = () => {
+      setMobileDropdownPosition(
+        getMobileDropdownPosition(notificationButtonRef.current)
+      );
+    };
+
+    updatePosition();
+    window.addEventListener("resize", updatePosition);
+    window.addEventListener("scroll", updatePosition, true);
+
+    const visualViewport = window.visualViewport;
+    visualViewport?.addEventListener("resize", updatePosition);
+    visualViewport?.addEventListener("scroll", updatePosition);
+
+    return () => {
+      window.removeEventListener("resize", updatePosition);
+      window.removeEventListener("scroll", updatePosition, true);
+      visualViewport?.removeEventListener("resize", updatePosition);
+      visualViewport?.removeEventListener("scroll", updatePosition);
+    };
+  }, [showNotifications]);
 
   const allNotifications = useMemo(
     () => notifications.map((notification) => ({
@@ -269,11 +349,20 @@ export default function Notifications() {
       style={{ position: "relative", display: "inline-flex", flex: "0 0 auto" }}
     >
       <button
+        ref={notificationButtonRef}
         type="button"
         aria-label={isArabic ? "الإشعارات" : "Notifications"}
         aria-expanded={showNotifications}
         aria-haspopup="menu"
-        onClick={() => setShowNotifications((current) => !current)}
+        onClick={() => {
+          const nextOpen = !showNotifications;
+          setMobileDropdownPosition(
+            nextOpen
+              ? getMobileDropdownPosition(notificationButtonRef.current)
+              : null
+          );
+          setShowNotifications(nextOpen);
+        }}
         style={{
           position: "relative",
           width: 40,
@@ -323,13 +412,16 @@ export default function Notifications() {
           role="menu"
           aria-label={isArabic ? "الإشعارات" : "Notifications"}
           style={{
-            position: "absolute",
-            insetInlineEnd: 0,
-            top: "calc(100% + 10px)",
+            ...(mobileDropdownPosition || {
+              position: "absolute",
+              insetInlineEnd: 0,
+              top: "calc(100% + 10px)",
+              width: "min(380px, calc(100vw - 24px))",
+              maxHeight: "min(520px, calc(100vh - 110px))",
+            }),
             zIndex: 99999,
-            width: "min(380px, calc(100vw - 24px))",
-            maxHeight: "min(520px, calc(100vh - 110px))",
             overflowY: "auto",
+            overscrollBehavior: "contain",
             padding: 12,
             border: "1px solid var(--aps-border)",
             borderRadius: 16,
