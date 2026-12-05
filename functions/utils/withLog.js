@@ -39,7 +39,7 @@ function withLog(config, handler) {
     const auditEventId = randomUUID();
     const auth = request.auth;
     const data = request.data || {};
-    const { action, module = "System", severity = "info" } = config;
+    const { action, module = "System", severity = "info", skipSuccessLog = false } = config;
     let caller = null;
 
     if (auth?.uid) {
@@ -58,31 +58,33 @@ function withLog(config, handler) {
       // A successful handler has already applied its own authorization rules.
       // Audit delivery is retried with a stable event ID. It remains best-effort:
       // a logging outage must not report a committed sale or refund as failed.
-      try {
-        const branchId = typeof result?.branchId === "string" ? result.branchId : "";
-        const authorizedScope = caller?.role === "owner"
-          ? true
-          : Boolean(branchId && canWriteBranchLog(caller, branchId));
-        if (caller?.status === "active" && authorizedScope) {
-          await writeAuditWithRetry({
-            action,
-            module,
-            severity,
-            status: "success",
-            performedBy: auth.uid,
-            performedByName: caller.name || caller.displayName || caller.email || "",
-            branchId,
-            branchName: branchId ? await getBranchName(branchId) : "",
-            targetId: result?.targetId || null,
-            targetName: result?.targetName || "",
-            details: result?.logDetails || {},
-            metadata: result?.metadata || {},
-            before: result?.before || null,
-            after: result?.after || null,
-          }, auditEventId);
+      if (!skipSuccessLog) {
+        try {
+          const branchId = typeof result?.branchId === "string" ? result.branchId : "";
+          const authorizedScope = caller?.role === "owner"
+            ? true
+            : Boolean(branchId && canWriteBranchLog(caller, branchId));
+          if (caller?.status === "active" && authorizedScope) {
+            await writeAuditWithRetry({
+              action,
+              module,
+              severity,
+              status: "success",
+              performedBy: auth.uid,
+              performedByName: caller.name || caller.displayName || caller.email || "",
+              branchId,
+              branchName: branchId ? await getBranchName(branchId) : "",
+              targetId: result?.targetId || null,
+              targetName: result?.targetName || "",
+              details: result?.logDetails || {},
+              metadata: result?.metadata || {},
+              before: result?.before || null,
+              after: result?.after || null,
+            }, auditEventId);
+          }
+        } catch (logError) {
+          console.error("Audit success log failed:", logError?.message || logError);
         }
-      } catch (logError) {
-        console.error("Audit success log failed:", logError?.message || logError);
       }
 
       return result;

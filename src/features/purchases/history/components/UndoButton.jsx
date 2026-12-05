@@ -10,6 +10,8 @@ import { undoPurchaseService } from "../services/undoPurchaseService";
 
 export default function UndoButton({
   purchase,
+  onUndoSuccess,
+  compact = false,
 }) {
 
   const { t } = useTranslate();
@@ -78,6 +80,7 @@ export default function UndoButton({
                   toast.success(
                     t("purchaseHistory.undoSuccess")
                   );
+                  onUndoSuccess?.();
 
 
                 } catch(error) {
@@ -159,7 +162,9 @@ export default function UndoButton({
         justifyContent:"center",
         gap:8,
 
-        width:"100%",
+        width: compact ? "auto" : "100%",
+        minWidth: compact ? 154 : undefined,
+        padding: compact ? "0 14px" : 0,
 
         height:42,
 

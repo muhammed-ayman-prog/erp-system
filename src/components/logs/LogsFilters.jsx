@@ -1,20 +1,6 @@
 import { useMemo } from "react";
 import { useTranslate } from "../../useTranslate";
-
-const moduleLabels = {
-  Users: "المستخدمين",
-  Sales: "المبيعات",
-  Inventory: "المخزون",
-  Customers: "العملاء",
-  Branches: "الفروع",
-  Pricing: "التسعير",
-  Expenses: "المصروفات",
-  Reports: "التقارير",
-  Waste: "الهالك",
-  Operations: "العمليات",
-  Finance: "المالية",
-  Products: "المنتجات",
-};
+import { localizeTranslationKey } from "../../utils/displayLabels";
 
 export default function LogsFilters({
 
@@ -98,7 +84,7 @@ export default function LogsFilters({
             key={module}
             value={module}
           >
-            {moduleLabels[module] || module}
+            {localizeTranslationKey(`logs.modules.${module}`, module, t)}
           </option>
         ))}
       </select>
@@ -119,7 +105,7 @@ export default function LogsFilters({
     key={action}
     value={action}
   >
-    {t(`logs.logActions.${action}`)}
+    {localizeTranslationKey(`logs.logActions.${action}`, action, t)}
   </option>
 ))}
       </select>

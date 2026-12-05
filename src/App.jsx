@@ -177,13 +177,7 @@ function App() {
               </Route>
 
               {/* Purchases */}
-              <Route
-                element={
-                  <ProtectedRoute
-                    permissions={[PERMISSIONS.PURCHASES_VIEW]}
-                  />
-                }
-              >
+              <Route element={<ProtectedRoute ownerOnly />}>
                 <Route
                   path="/purchases"
                   element={<PurchasesV2 />}

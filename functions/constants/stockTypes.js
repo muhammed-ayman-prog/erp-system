@@ -1,6 +1,8 @@
 const STOCK_TYPES = {
   PURCHASE: "purchase",
   UNDO_PURCHASE: "undo_purchase",
+  PURCHASE_EDIT_INCREASE: "purchase_edit_increase",
+  PURCHASE_EDIT_DECREASE: "purchase_edit_decrease",
 
   SALE: "sale",
   CANCEL_SALE: "cancel_sale",

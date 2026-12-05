@@ -70,9 +70,9 @@
           ((isSupervisor() || isBranchManager() || isAssistantManager()) && hasBranchAccess(branchId));
       }
 
+      // Purchase invoices contain operational stock-entry records and are Owner-only.
       function canReadPurchases(branchId) {
-        return isOwner() ||
-          ((isSupervisor() || isAssistantManager()) && hasBranchAccess(branchId));
+        return isOwner();
       }
 
       function canReadCostDetails(branchId) {
@@ -317,12 +317,10 @@ match /stock/{docId} {
 
   match /purchases/{purchaseId} {
 
-    // Purchase access is separate from inventory access. Branch Managers can
-    // view inventory, but purchases are limited to Owner, Supervisor and
-    // Assistant Manager within their authorized branch scope.
+    // Purchase invoices and their edit history are Owner-only.
     allow read: if isLoggedIn() && canReadPurchases(resource.data.branchId);
 
-    // Purchase create and undo are handled by callable Cloud Functions.
+    // Purchase create, edit and undo are handled by callable Cloud Functions.
     allow create, update, delete: if false;
   }
   // =====================================

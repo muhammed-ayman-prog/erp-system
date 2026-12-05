@@ -2024,6 +2024,9 @@ const purchases = require("./purchases");
 exports.createPurchase =
   purchases.createPurchase;
 
+exports.updatePurchase =
+  purchases.updatePurchase;
+
 exports.undoPurchase =
   purchases.undoPurchase;
 

@@ -17,35 +17,6 @@ import {
 import LogsDetailsDrawer
   from "./LogsDetailsDrawer";
 
-const moduleLabels = {
-  ar: {
-    Users: "المستخدمين",
-    Sales: "المبيعات",
-    Inventory: "المخزون",
-    Customers: "العملاء",
-    Branches: "الفروع",
-    Pricing: "التسعير",
-    Expenses: "المصروفات",
-    Reports: "التقارير",
-    Waste: "الهالك",
-    Operations: "العمليات",
-    Finance: "المالية"
-  },
-  en: {
-    Users: "Users",
-    Sales: "Sales",
-    Inventory: "Inventory",
-    Customers: "Customers",
-    Branches: "Branches",
-    Pricing: "Pricing",
-    Expenses: "Expenses",
-    Reports: "Reports",
-    Waste: "Waste",
-    Operations: "Operations",
-    Finance: "Finance"
-  }
-};
-
 export default function LogsTable({
   logs = []
 }) {
@@ -59,7 +30,7 @@ export default function LogsTable({
   const actionLabel = (action) =>
     localizeTranslationKey(`logs.logActions.${action}`, action, t);
   const moduleLabel = (module) =>
-    moduleLabels[lang]?.[module] || localizeTranslationKey(`logs.modules.${module}`, module, t);
+    localizeTranslationKey(`logs.modules.${module}`, module, t);
   const statusLabel = (status) =>
     localizeTranslationKey(`logs.${status}`, status, t);
 

@@ -2,9 +2,9 @@ import { useEffect, useState } from "react";
 import { collection, getDocs, limit, query, where } from "firebase/firestore";
 import { db } from "../../../../firebaseDb";
 
-export default function usePurchaseStockDetails(purchaseId, branchId) {
+export default function usePurchaseStockDetails(purchaseId, branchId, reloadKey = 0) {
   const [result, setResult] = useState({ key: "", movements: [], error: null, loading: false, unavailable: true });
-  const key = `${purchaseId || ""}::${branchId || ""}`;
+  const key = `${purchaseId || ""}::${branchId || ""}::${reloadKey}`;
   const validRequest = Boolean(
     purchaseId && typeof branchId === "string" && branchId.trim() && branchId !== "all"
   );
@@ -17,8 +17,8 @@ export default function usePurchaseStockDetails(purchaseId, branchId) {
     let active = true;
     const stock = collection(db, "stock");
     Promise.all([
-      getDocs(query(stock, where("referenceId", "==", purchaseId), where("branchId", "==", branchId), limit(100))),
-      getDocs(query(stock, where("purchaseId", "==", purchaseId), where("branchId", "==", branchId), limit(100))),
+      getDocs(query(stock, where("referenceId", "==", purchaseId), where("branchId", "==", branchId), limit(500))),
+      getDocs(query(stock, where("purchaseId", "==", purchaseId), where("branchId", "==", branchId), limit(500))),
     ])
       .then((snapshots) => {
         if (!active) return;
@@ -26,6 +26,7 @@ export default function usePurchaseStockDetails(purchaseId, branchId) {
         snapshots.forEach((snapshot) => snapshot.docs.forEach((movementDoc) => {
           const movement = { id: movementDoc.id, ...movementDoc.data() };
           if (movement.type === "purchase" || movement.type === "undo_purchase" ||
+            movement.type === "purchase_edit_increase" || movement.type === "purchase_edit_decrease" ||
             (movement.type === "purchase_undo" && movement.movementSource === "PURCHASE")) {
             byId.set(movement.id, movement);
           }
@@ -42,7 +43,7 @@ export default function usePurchaseStockDetails(purchaseId, branchId) {
         if (active) setResult({ key, movements: [], error, loading: false, unavailable: false });
       });
     return () => { active = false; };
-  }, [key, validRequest, purchaseId, branchId]);
+  }, [key, validRequest, purchaseId, branchId, reloadKey]);
 
   return { movements: current.movements, loading: current.loading, error: current.error, unavailable: current.unavailable };
 }

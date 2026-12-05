@@ -30,7 +30,6 @@ export default function usePurchaseHistory() {
   const [search, setSearch] = useState("");
   const [fromDate, setFromDate] = useState("");
   const [toDate, setToDate] = useState("");
-  const [openId, setOpenId] = useState(null);
 
   useEffect(() => {
     if (!hasValidScope) return undefined;
@@ -90,7 +89,5 @@ export default function usePurchaseHistory() {
     setFromDate,
     toDate,
     setToDate,
-    openId,
-    setOpenId,
   };
 }

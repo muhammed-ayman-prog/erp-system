@@ -1,5 +1,7 @@
 import { useRef } from "react";
-import { Search, CalendarRange } from "lucide-react";
+import { CalendarDays, Search, X } from "lucide-react";
+
+import { theme } from "../../../../theme";
 import { useTranslate } from "../../../../useTranslate";
 
 export default function HistoryFilters({
@@ -10,329 +12,90 @@ export default function HistoryFilters({
   toDate,
   setToDate,
 }) {
-
-  const { t } = useTranslate();
-
-
+  const { t, lang } = useTranslate();
   const fromRef = useRef(null);
   const toRef = useRef(null);
-
-
+  const hasFilters = Boolean(search || fromDate || toDate);
 
   const openPicker = (ref) => {
-
-    if (ref.current?.showPicker) {
-
-      ref.current.showPicker();
-
-    } else {
-
-      ref.current?.focus();
-
-    }
-
+    if (ref.current?.showPicker) ref.current.showPicker();
+    else ref.current?.focus();
   };
 
+  const clearFilters = () => {
+    setSearch("");
+    setFromDate("");
+    setToDate("");
+  };
 
+  const dateField = (label, value, setValue, ref) => (
+    <label style={{ display: "grid", gap: 7, minWidth: 0 }}>
+      <span style={{ color: theme.colors.textSecondary, fontSize: 11, fontWeight: 750 }}>{label}</span>
+      <span style={{ display: "flex", alignItems: "center", gap: 8, height: 44, padding: "0 11px", border: `1px solid ${theme.colors.border}`, borderRadius: 11, background: theme.colors.background }}>
+        <CalendarDays size={16} color={theme.colors.primary} style={{ flexShrink: 0, cursor: "pointer" }} onClick={() => openPicker(ref)} />
+        <input
+          ref={ref}
+          type="date"
+          value={value}
+          onChange={(event) => setValue(event.target.value)}
+          aria-label={label}
+          style={{ minWidth: 0, width: "100%", border: 0, outline: 0, background: "transparent", color: theme.colors.text, fontSize: 12, direction: lang === "ar" ? "rtl" : "ltr" }}
+        />
+      </span>
+    </label>
+  );
 
   return (
-    <div
+    <section
+      className="purchase-history-filters"
+      dir={lang === "ar" ? "rtl" : "ltr"}
       style={{
-        background:"var(--aps-surface)",
-
-        border:"1px solid var(--aps-bg)",
-
-        borderRadius:16,
-
-        padding:18,
-
-        display:"flex",
-
-        flexDirection:"column",
-
-        gap:16,
+        display: "grid",
+        gridTemplateColumns: "minmax(220px, 1.5fr) repeat(2, minmax(150px, 1fr)) auto",
+        alignItems: "end",
+        gap: 12,
+        padding: 15,
+        border: `1px solid ${theme.colors.border}`,
+        borderRadius: 17,
+        background: theme.colors.card,
+        boxShadow: "0 7px 24px color-mix(in srgb, var(--aps-text) 3%, transparent)",
       }}
     >
+      <label style={{ display: "grid", gap: 7, minWidth: 0 }}>
+        <span style={{ color: theme.colors.textSecondary, fontSize: 11, fontWeight: 750 }}>{t("common.search")}</span>
+        <span style={{ display: "flex", alignItems: "center", gap: 9, height: 44, padding: "0 12px", border: `1px solid ${theme.colors.border}`, borderRadius: 11, background: theme.colors.background }}>
+          <Search size={17} color={theme.colors.primary} style={{ flexShrink: 0 }} />
+          <input
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+            placeholder={t("common.search")}
+            aria-label={t("common.search")}
+            style={{ minWidth: 0, width: "100%", border: 0, outline: 0, background: "transparent", color: theme.colors.text, fontSize: 13 }}
+          />
+        </span>
+      </label>
 
+      {dateField(t("common.from"), fromDate, setFromDate, fromRef)}
+      {dateField(t("common.to"), toDate, setToDate, toRef)}
 
-      {/* Search */}
-
-      <div
-        style={{
-          display:"flex",
-
-          alignItems:"center",
-
-          gap:10,
-
-          border:"1px solid var(--aps-bg)",
-
-          borderRadius:12,
-
-          padding:"0 14px",
-
-          height:48,
-        }}
+      <button
+        type="button"
+        onClick={clearFilters}
+        disabled={!hasFilters}
+        style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 7, height: 44, padding: "0 13px", border: `1px solid ${theme.colors.border}`, borderRadius: 11, background: hasFilters ? theme.colors.cardSoft : "transparent", color: hasFilters ? theme.colors.text : theme.colors.textSecondary, fontSize: 12, fontWeight: 750, cursor: hasFilters ? "pointer" : "not-allowed", opacity: hasFilters ? 1 : 0.55, whiteSpace: "nowrap" }}
       >
-
-        <Search
-          size={18}
-          color="var(--aps-brand-600)"
-        />
-
-
-        <input
-          value={search}
-          onChange={(e)=>
-            setSearch(e.target.value)
-          }
-
-          placeholder={
-            t("common.search")
-          }
-
-          style={{
-            flex:1,
-
-            border:"none",
-
-            outline:"none",
-
-            background:"transparent",
-
-            fontSize:14,
-          }}
-        />
-
-      </div>
-
-
-
-
-      {/* Dates */}
-
-      <div
-        style={{
-          display:"flex",
-
-          gap:16,
-
-          flexWrap:"wrap",
-        }}
-      >
-
-
-
-        {/* From */}
-
-        <div
-          style={{
-            flex:1,
-
-            minWidth:220,
-
-            display:"flex",
-
-            flexDirection:"column",
-
-            gap:6,
-          }}
-        >
-
-          <label
-            style={{
-              fontSize:13,
-
-              fontWeight:600,
-
-              color:"var(--aps-brand-600)",
-            }}
-          >
-            {t("common.from")}
-          </label>
-
-
-
-          <div
-            style={{
-              display:"flex",
-
-              alignItems:"center",
-
-              gap:8,
-
-              border:"1px solid var(--aps-bg)",
-
-              borderRadius:12,
-
-              padding:"0 12px",
-
-              height:46,
-            }}
-          >
-
-            <CalendarRange
-              size={17}
-              color="var(--aps-brand-600)"
-              style={{
-                cursor:"pointer",
-              }}
-              onClick={() =>
-                openPicker(fromRef)
-              }
-            />
-
-
-            <input
-              ref={fromRef}
-
-              type="date"
-
-              value={fromDate}
-
-              onChange={(e)=>
-                setFromDate(
-                  e.target.value
-                )
-              }
-
-              style={{
-                flex:1,
-
-                border:"none",
-
-                outline:"none",
-
-                background:"transparent",
-
-                fontSize:14,
-              }}
-            />
-
-          </div>
-
-        </div>
-
-
-
-
-
-        {/* To */}
-
-        <div
-          style={{
-            flex:1,
-
-            minWidth:220,
-
-            display:"flex",
-
-            flexDirection:"column",
-
-            gap:6,
-          }}
-        >
-
-          <label
-            style={{
-              fontSize:13,
-
-              fontWeight:600,
-
-              color:"var(--aps-brand-600)",
-            }}
-          >
-            {t("common.to")}
-          </label>
-
-
-
-          <div
-            style={{
-              display:"flex",
-
-              alignItems:"center",
-
-              gap:8,
-
-              border:"1px solid var(--aps-bg)",
-
-              borderRadius:12,
-
-              padding:"0 12px",
-
-              height:46,
-            }}
-          >
-
-            <CalendarRange
-              size={17}
-              color="var(--aps-brand-600)"
-              style={{
-                cursor:"pointer",
-              }}
-              onClick={() =>
-                openPicker(toRef)
-              }
-            />
-
-
-            <input
-              ref={toRef}
-
-              type="date"
-
-              value={toDate}
-
-              onChange={(e)=>
-                setToDate(
-                  e.target.value
-                )
-              }
-
-              style={{
-                flex:1,
-
-                border:"none",
-
-                outline:"none",
-
-                background:"transparent",
-
-                fontSize:14,
-              }}
-            />
-
-          </div>
-
-        </div>
-
-
-      </div>
-
-
-
-
-      {/* Hide Browser Icon */}
-
-      <style>
-        {`
-
-          input[type="date"]::-webkit-calendar-picker-indicator {
-            opacity:0;
-            cursor:pointer;
-          }
-
-
-          input[type="date"]::-webkit-inner-spin-button {
-            display:none;
-          }
-
-
-        `}
-      </style>
-
-
-    </div>
+        <X size={15} />
+        {t("common.clear")}
+      </button>
+
+      <style>{`
+        .purchase-history-filters input[type="date"]::-webkit-calendar-picker-indicator { cursor: pointer; }
+        @media (max-width: 760px) {
+          .purchase-history-filters { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
+          .purchase-history-filters > label:first-child { grid-column: 1 / -1; }
+          .purchase-history-filters > button { grid-column: 1 / -1; }
+        }
+      `}</style>
+    </section>
   );
 }

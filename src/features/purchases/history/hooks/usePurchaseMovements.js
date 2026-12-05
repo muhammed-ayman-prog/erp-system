@@ -16,6 +16,8 @@ const PAGE_SIZE = 40;
 function isPurchaseMovement(movement) {
   return movement.type === "purchase" ||
     movement.type === "undo_purchase" ||
+    movement.type === "purchase_edit_increase" ||
+    movement.type === "purchase_edit_decrease" ||
     (movement.type === "purchase_undo" &&
       movement.movementSource === "PURCHASE");
 }

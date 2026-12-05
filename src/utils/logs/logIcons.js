@@ -50,6 +50,7 @@ export const logIcons = {
   ARCHIVE_PRODUCT: Archive,
   RESTORE_PRODUCT: RotateCcw,
   CREATE_PURCHASE: ShoppingCart,
+  UPDATE_PURCHASE_ITEM: Pencil,
   UNDO_PURCHASE: RotateCcw,
   CREATE_WASTE: Trash,
   CREATE_EXPENSE: Wallet,

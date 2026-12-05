@@ -77,6 +77,31 @@ subCategory: "products.containerType",
 
 sellingPrice: "products.sellingPrice",
 };
+
+function getAuditFieldLabel(key, t) {
+  const candidates = [
+    detailLabels[key],
+    `logs.detailFields.${key}`,
+  ].filter(Boolean);
+
+  for (const translationKey of candidates) {
+    const translated = t(translationKey);
+    if (
+      translated &&
+      translated !== translationKey &&
+      translated !== "نص غير مترجم" &&
+      translated !== "Untranslated text"
+    ) {
+      return translated;
+    }
+  }
+
+  return String(key || "")
+    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+    .replace(/[_-]+/g, " ")
+    .replace(/^\w/, (letter) => letter.toUpperCase());
+}
+
 export default function LogsDetailsDrawer({
   log,
   onClose
@@ -258,17 +283,7 @@ export default function LogsDetailsDrawer({
                       "break-word"
                   }}
                 >
-                  {
-  detailLabels[
-    change.field
-  ]
-    ? t(
-        detailLabels[
-          change.field
-        ]
-      )
-    : change.field
-}
+                  {getAuditFieldLabel(change.field, t)}
                 </div>
 
                 <div
@@ -284,9 +299,8 @@ export default function LogsDetailsDrawer({
                     )}
                     background="var(--aps-surface)"
                     titleColor="var(--aps-danger)"
-                    value={
-                      change.before
-                    }
+                    value={change.before}
+                    lang={lang}
                   />
 
                   <ValueBox
@@ -295,9 +309,8 @@ export default function LogsDetailsDrawer({
                     )}
                     background="var(--aps-surface)"
                     titleColor="var(--aps-success)"
-                    value={
-                      change.after
-                    }
+                    value={change.after}
+                    lang={lang}
                   />
 
                 </div>
@@ -346,6 +359,7 @@ export default function LogsDetailsDrawer({
         )
       }
       isMobile={isMobile}
+      lang={lang}
     />
 
   </Card>
@@ -439,10 +453,10 @@ function ValueBox({
   title,
   value,
   background,
-  titleColor
+  titleColor,
+  lang = "en",
 }) {
-const { t } =
-  useTranslate();
+  const { t } = useTranslate();
   return (
     <div
       style={{
@@ -481,10 +495,7 @@ const { t } =
             "pre-wrap"
         }}
       >
-        {formatValue(
-          value,
-          t
-        )}
+        {formatValue(value, t, lang)}
       </div>
     </div>
   );
@@ -588,7 +599,8 @@ const tdStyle = {
 };
 function DetailList({
   data,
-  isMobile
+  isMobile,
+  lang = "en",
 }) {
 
   const { t } =
@@ -597,7 +609,9 @@ function DetailList({
   const entries = Object.entries(data).filter(
   ([key]) =>
     key !== "fromBranch" &&
-    key !== "toBranch"
+    key !== "toBranch" &&
+    key !== "branchId" &&
+    key !== "branchName"
 );
 
   if (!entries.length)
@@ -653,11 +667,7 @@ function DetailList({
     : "140px"
               }}
             >
-              {
-  detailLabels[key]
-    ? t(detailLabels[key])
-    : key
-}
+              {getAuditFieldLabel(key, t)}
             </strong>
 
             <span
@@ -671,10 +681,7 @@ function DetailList({
       "break-word"
   }}
 >
-              {formatValue(
-                value,
-                t
-              )}
+              {formatValue(value, t, lang, key)}
             </span>
 
           </div>
@@ -685,137 +692,92 @@ function DetailList({
   );
 }
 
-function formatValue(
-  value,
-  t
-) {
+function getAuditValueLabel(value, t) {
+  if (typeof value !== "string") return value;
 
-  const normalized =
-  String(value ?? "")
-    .toLowerCase();
+  const normalized = value.trim().toLowerCase();
+  if (!normalized) return value;
 
-if (
-  t &&
-  normalized === "cash"
-) {
-  return t("common.cash");
-}
+  const directKeys = {
+    cash: "common.cash",
+    visa: "common.visa",
+    instapay: "common.instapay",
+    transfer: "logs.transfer",
+    adjust: "logs.adjust",
+    oil: "products.types.oil",
+    product: "products.types.product",
+    original: "products.types.original",
+    container: "products.types.container",
+    bottle: "products.subCategories.bottle",
+    box: "products.subCategories.box",
+    sample: "products.subCategories.sample",
+    french: "products.oilCategories.french",
+    oriental: "products.oilCategories.oriental",
+    musk: "products.oilCategories.musk",
+  };
 
-if (
-  t &&
-  normalized === "visa"
-) {
-  return t("common.visa");
-}
+  const candidates = [
+    directKeys[normalized],
+    `logs.detailValues.${normalized}`,
+    `logs.${normalized}`,
+    `common.${normalized}`,
+    `roles.${normalized}`,
+  ].filter(Boolean);
 
-if (
-  t &&
-  normalized === "instapay"
-) {
-  return t("common.instapay");
-}
-  if (
-    value === null ||
-    value === undefined
-  ) {
-    return "-";
+  for (const translationKey of candidates) {
+    const translated = t(translationKey);
+    if (
+      translated &&
+      translated !== translationKey &&
+      translated !== "نص غير مترجم" &&
+      translated !== "Untranslated text"
+    ) {
+      return translated;
+    }
   }
 
-  if (
-    Array.isArray(value)
-  ) {
+  return value;
+}
+
+function formatValue(value, t, lang = "en", fieldKey = "") {
+  if (value === null || value === undefined) return "-";
+
+  if (typeof value === "boolean") {
+    const translated = t(value ? "common.yes" : "common.no");
+    return translated === "نص غير مترجم" ? String(value) : translated;
+  }
+
+  if (Array.isArray(value)) {
+    if (fieldKey === "updatedFields") {
+      return value
+        .map((field) => getAuditFieldLabel(String(field), t))
+        .join("، ");
+    }
 
     return value
-      .map(item => {
-
-        if (
-          typeof item ===
-          "object"
-        ) {
-
+      .map((item) => {
+        if (item && typeof item === "object") {
           return Object.entries(item)
-            .map(
-              ([k, v]) =>
-                `${k}: ${v}`
-            )
+            .map(([key, nestedValue]) => (
+              `${getAuditFieldLabel(key, t)}: ${formatValue(nestedValue, t, lang, key)}`
+            ))
             .join(" | ");
-
         }
 
-        return String(item);
-
+        return String(getAuditValueLabel(item, t));
       })
-      .join(" , ");
-
+      .join("، ");
   }
 
-  if (
-    typeof value ===
-    "object"
-  ) {
-
+  if (typeof value === "object") {
     return Object.entries(value)
-      .map(
-        ([k, v]) =>
-          `${k}: ${v}`
-      )
+      .map(([key, nestedValue]) => (
+        `${getAuditFieldLabel(key, t)}: ${formatValue(nestedValue, t, lang, key)}`
+      ))
       .join(" | ");
-
   }
-  if (t && normalized === "transfer") {
-  return t("logs.transfer");
-}
 
-if (t && normalized === "adjust") {
-  return t("logs.adjust");
-}
-if (t && normalized === "oil") {
-  return t("products.types.oil");
-}
-
-if (t && normalized === "product") {
-  return t("products.types.product");
-}
-
-if (t && normalized === "oil") {
-  return t("products.types.oil");
-}
-
-if (t && normalized === "product") {
-  return t("products.types.product");
-}
-
-if (t && normalized === "original") {
-  return t("products.types.original");
-}
-
-if (t && normalized === "container") {
-  return t("products.types.container");
-}
-if (t && normalized === "bottle") {
-  return t("products.subCategories.bottle");
-}
-
-if (t && normalized === "box") {
-  return t("products.subCategories.box");
-}
-
-if (t && normalized === "sample") {
-  return t("products.subCategories.sample");
-}
-if (t && normalized === "french") {
-  return t("products.oilCategories.french");
-}
-
-if (t && normalized === "oriental") {
-  return t("products.oilCategories.oriental");
-}
-
-if (t && normalized === "musk") {
-  return t("products.oilCategories.musk");
-}
-  return String(value);
-
+  return getAuditValueLabel(value, t);
 }
 
 function formatDate(

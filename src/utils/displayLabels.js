@@ -9,9 +9,14 @@ export function localizeUnknownValue(value, t) {
 
 export function localizeTranslationKey(key, fallbackValue, t) {
   const translated = t(key);
-  return translated && translated !== key
-    ? translated
-    : localizeUnknownValue(fallbackValue, t);
+  const isMissing = !translated
+    || translated === key
+    || translated === "نص غير مترجم"
+    || translated === "Untranslated text";
+
+  return isMissing
+    ? localizeUnknownValue(fallbackValue, t)
+    : translated;
 }
 
 
