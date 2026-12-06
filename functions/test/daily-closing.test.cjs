@@ -67,12 +67,27 @@ test("branch daily shift bonus is deducted separately from expected cash alongsi
   assert.equal(result.expectedCash, 835);
 });
 
-test("legacy invoice cancellation refunds are attributed to their payment methods", () => {
-  const result = sumRefundPayments([], [[
-    { method: "cash", amount: 60 },
-    { method: "visa", amount: 40 },
-  ]]);
-  assert.deepEqual(result, { total: 100, cash: 60, visa: 40, instapay: 0 });
+test("legacy invoice cancellation markers are ignored by refund totals", () => {
+  const result = sumRefundPayments([
+    {
+      id: "legacy-cancellation",
+      isInvoiceCancellation: true,
+      invoiceDocId: "invoice-1",
+      amount: 100,
+      price: 100,
+      type: "refund",
+      refundPaymentMethod: "cash",
+    },
+    {
+      id: "real-return",
+      amount: 30,
+      priceBasis: "line_total",
+      type: "refund",
+      refundPaymentMethod: "visa",
+    },
+  ]);
+
+  assert.deepEqual(result, { total: 30, cash: 0, visa: 30, instapay: 0 });
 });
 
 test("invalid payment method and negative amounts fail closed", () => {
@@ -81,26 +96,24 @@ test("invalid payment method and negative amounts fail closed", () => {
 });
 
 
-test("same-day cancelled invoices are excluded from sale revenue on the cancellation business day", () => {
+test("cancelled invoices are excluded from their original business day, not cancellation timestamp", () => {
   const sales = [
-    { id: "same-day", total: 100, payments: [{ method: "cash", amount: 100 }] },
-    { id: "later-cancel", total: 200, payments: [{ method: "visa", amount: 200 }] },
-  ];
-  const cancelled = [
-    { id: "same-day", status: "cancelled", cancelledAt: new Date("2026-11-25T12:00:00.000Z") },
-    { id: "later-cancel", status: "cancelled", cancelledAt: new Date("2026-11-26T12:00:00.000Z") },
+    { id: "cancelled-source-day", status: "cancelled", businessDate: "2026-11-25", total: 100, paymentMethod: "cash", cancelledAt: new Date("2026-11-26T12:00:00.000Z") },
+    { id: "valid-sale", status: "completed", businessDate: "2026-11-25", total: 200, paymentMethod: "visa" },
   ];
   const kept = filterSalesCancelledOnDate(
     sales,
-    cancelled,
+    sales,
     "2026-11-25",
-    ({ createdAt }) => createdAt.toISOString().slice(0, 10)
+    (record) => record.businessDate
   );
-  assert.deepEqual(kept.map((sale) => sale.id), ["later-cancel"]);
+
+  assert.deepEqual(kept.map((sale) => sale.id), ["valid-sale"]);
   const totals = calculateClosingBalances({ sales: kept });
   assert.equal(totals.totalSales, 200);
   assert.equal(totals.expectedCash, 0);
   assert.equal(totals.expectedVisa, 200);
+  assert.equal(totals.expectedInstapay, 0);
 });
 
 test("closing rejects invoice payment totals that do not reconcile", () => {
@@ -111,120 +124,65 @@ test("closing rejects invoice payment totals that do not reconcile", () => {
 });
 
 
-test("same-day invoice cancellation is excluded from both sales and merchandise-refund settlement", () => {
-  const targetDate = "2026-11-26";
-  const cancelledSales = [
-    {
-      id: "same-day-cancelled",
-      status: "cancelled",
-      businessDate: targetDate,
-      cancelledAt: new Date("2026-11-26T11:45:00.000Z"),
-    },
-  ];
-  const refundRows = [
-    {
-      id: "invoice-cancel-refund",
-      isInvoiceCancellation: true,
-      invoiceDocId: "same-day-cancelled",
-      type: "refund",
-      price: 50,
-      quantity: 1,
-      refundPaymentMethod: "cash",
-    },
-    {
-      id: "actual-merchandise-return",
-      type: "refund",
-      price: 100,
-      quantity: 1,
-      refundPaymentMethod: "cash",
-    },
-  ];
-  const getDateKey = (record) => {
-    if (record.businessDate) return record.businessDate;
-    const date = record.createdAt instanceof Date ? record.createdAt : new Date(record.createdAt);
-    return date.toISOString().slice(0, 10);
-  };
-
-  const { merchandiseRefunds, cancellationRefunds } = partitionRefundRowsForClosing(
-    refundRows,
-    cancelledSales,
-    targetDate,
-    getDateKey
-  );
-
-  assert.deepEqual(merchandiseRefunds.map((row) => row.id), ["actual-merchandise-return"]);
-  assert.equal(cancellationRefunds.length, 0);
-
-  const result = calculateClosingBalances({
-    sales: [{ total: 100, payments: [{ method: "cash", amount: 100 }] }],
-    refunds: merchandiseRefunds,
-    cancellationRefunds,
-  });
-  assert.equal(result.totalSales, 100);
-  assert.equal(result.refunds.total, 100);
-  assert.equal(result.cancellationRefunds.total, 0);
-  assert.equal(result.expectedCash, 0);
-});
-
-test("later-day invoice cancellation remains a separate cash outflow, not a merchandise return", () => {
-  const targetDate = "2026-11-27";
-  const cancelledSales = [
-    {
-      id: "prior-day-cancelled",
-      status: "cancelled",
-      businessDate: "2026-11-26",
-      cancelledAt: new Date("2026-11-27T08:00:00.000Z"),
-    },
-  ];
-  const refundRows = [{
-    id: "later-cancellation-refund",
+test("invoice cancellation never creates a refund or cash outflow, including legacy rows", () => {
+  const legacyCancellation = {
+    id: "legacy-invoice-cancellation",
     isInvoiceCancellation: true,
-    invoiceDocId: "prior-day-cancelled",
+    invoiceDocId: "cancelled-invoice",
     type: "refund",
-    price: 50,
+    amount: 100,
+    price: 100,
     quantity: 1,
     refundPaymentMethod: "cash",
-  }];
-  const getDateKey = (record) => {
-    if (record.businessDate) return record.businessDate;
-    const date = record.createdAt instanceof Date ? record.createdAt : new Date(record.createdAt);
-    return date.toISOString().slice(0, 10);
+  };
+  const actualReturn = {
+    id: "real-merchandise-return",
+    type: "refund",
+    amount: 10,
+    priceBasis: "line_total",
+    quantity: 1,
+    refundPaymentMethod: "cash",
   };
 
-  const { merchandiseRefunds, cancellationRefunds } = partitionRefundRowsForClosing(
-    refundRows,
-    cancelledSales,
-    targetDate,
-    getDateKey
-  );
+  const { merchandiseRefunds, cancellationRefunds } = partitionRefundRowsForClosing([
+    legacyCancellation,
+    actualReturn,
+  ]);
 
-  assert.equal(merchandiseRefunds.length, 0);
-  assert.equal(cancellationRefunds.length, 1);
+  assert.deepEqual(merchandiseRefunds.map((row) => row.id), ["real-merchandise-return"]);
+  assert.deepEqual(cancellationRefunds, []);
 
   const result = calculateClosingBalances({
-    sales: [],
-    refunds: merchandiseRefunds,
-    cancellationRefunds,
+    sales: [{ id: "valid-sale", total: 100, paymentMethod: "cash" }],
+    refunds: [legacyCancellation, actualReturn],
+    // Even callers passing the legacy argument cannot turn a cancellation
+    // marker into a refund or deduct it from a payment tender.
+    cancellationRefunds: [legacyCancellation],
   });
-  assert.equal(result.refunds.total, 0);
-  assert.equal(result.cancellationRefunds.total, 50);
-  assert.equal(result.expectedCash, -50);
+
+  assert.equal(result.refunds.total, 10);
+  assert.deepEqual(result.cancellationRefunds, { total: 0, cash: 0, visa: 0, instapay: 0 });
+  assert.equal(result.expectedCash, 90);
+  assert.equal(result.expectedVisa, 0);
+  assert.equal(result.expectedInstapay, 0);
 });
 
-test("split-payment cancellation refunds remain separated by payment method", () => {
+test("legacy split-payment cancellation markers never change any payment tender", () => {
   const result = calculateClosingBalances({
     sales: [],
     refunds: [],
     cancellationRefunds: [
-      { type: "refund", price: 30, quantity: 1, refundPaymentMethod: "cash" },
-      { type: "refund", price: 20, quantity: 1, refundPaymentMethod: "visa" },
+      { isInvoiceCancellation: true, amount: 30, price: 30, refundPaymentMethod: "cash" },
+      { category: "cancellation", amount: 20, price: 20, refundPaymentMethod: "visa" },
+      { productId: "INVOICE_CANCELLATION", amount: 15, price: 15, refundPaymentMethod: "instapay" },
     ],
   });
-  assert.equal(result.expectedCash, -30);
-  assert.equal(result.expectedVisa, -20);
-  assert.equal(result.cancellationRefunds.total, 50);
-});
 
+  assert.deepEqual(result.cancellationRefunds, { total: 0, cash: 0, visa: 0, instapay: 0 });
+  assert.equal(result.expectedCash, 0);
+  assert.equal(result.expectedVisa, 0);
+  assert.equal(result.expectedInstapay, 0);
+});
 
 test("legacy cancellation markers are kept out of merchandise returns", () => {
   assert.equal(isInvoiceCancellationRecord({ category: "cancellation" }), true);

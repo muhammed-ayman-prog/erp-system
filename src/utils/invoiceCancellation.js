@@ -1,8 +1,7 @@
 /**
- * Cancellation reversal documents are stored in `returns` so that payment
- * reversals can be reconciled during daily closing. They are NOT merchandise
- * returns and must not appear in customer-return totals, target deductions,
- * or return history.
+ * Compatibility classifier for synthetic invoice-cancellation rows written
+ * by older builds into `returns`. Invoice cancellation is non-financial: these
+ * legacy markers are not merchandise returns and never affect cash balances.
  */
 export function isInvoiceCancellationRecord(record) {
   if (!record || typeof record !== "object") return false;

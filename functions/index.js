@@ -4,18 +4,19 @@ const {
   isValidResetPassword,
   generateTemporaryPassword,
 } = require("./utils/passwordReset");
-const { FieldValue } = require("firebase-admin/firestore");
+const { FieldValue, Filter, Timestamp } = require("firebase-admin/firestore");
 const { withLog } = require("./utils/withLog");
 const { logAction } = require("./utils/log");
 const { normalizeUserEmail, isValidUserEmail, isInternalApsEmail } = require("./utils/userEmail");
 const { requireActiveCaller, requireRoles, assertBranchAccess, assertPasswordChangeAllowed, assertPasswordResetSessionFresh, validatePositiveAmount, validateText } = require("./utils/authorization");
-const { calculateClosingBalances, sumRefundPayments, filterSalesCancelledOnDate, isTransactionReversedInvoice, partitionRefundRowsForClosing, isInvoiceCancellationRecord } = require("./utils/dailyClosing");
+const { calculateClosingBalances, filterSalesCancelledOnDate, partitionRefundRowsForClosing } = require("./utils/dailyClosing");
 const branches = require("./branches");
 const audit = require("./audit");
 const { getBusinessDateKey, getRecordBusinessDate: resolveRecordBusinessDate } = require("./utils/businessDate");
 const { cancelRecordOnOpenBusinessDay, updateRecordOnOpenBusinessDay, createRecordOnOpenBusinessDay, isCancelledFinancialRecord } = require("./utils/expenseRecordMutations");
 const { getBusinessDayLockRef, normalizeBusinessDateKey, readBusinessDayMutationVersions } = require("./utils/businessDateGuard");
 const { commitDailyClosingWithLock } = require("./utils/dailyClosingLock");
+const { buildBranchBusinessDayQueries } = require("./utils/dailyClosingQueries");
 admin.initializeApp();
 
 // Resolve a salesperson login to the employee rows used by POS invoices.
@@ -252,7 +253,7 @@ const validateBusinessDate = (value) => {
     Date.UTC(year, month - 1, day)
   );
 
-  // التأكد من أن التاريخ صحيح فعليًا
+  // Validate that the supplied calendar date exists before accepting it.
   if (
     date.getUTCFullYear() !== year ||
     date.getUTCMonth() !== month - 1 ||
@@ -1684,128 +1685,80 @@ exports.createDailyClosing = onCall(
 
       // Closing figures are derived from server-owned operational records.
       // The client is trusted only for the physical counted amounts and notes.
+      // Date fields reflect each collection's actual write schema. Keeping
+      // fallback fields collection-specific avoids empty legacy queries while
+      // preserving the current business-date resolution rules.
+      const dailyClosingLegacyDateFields = {
+        sales: ["saleDate", "createdAt"],
+        returns: ["refundDate", "createdAt"],
+        expenses: ["createdAt"],
+        loans: ["createdAt"],
+        bonuses: ["createdAt"],
+        branchDailyTargets: ["createdAt"],
+      };
       const loadBranchRows = async (collectionName) => {
-        const snapshot = await db.collection(collectionName).where("branchId", "==", branchId).get();
-        return snapshot.docs
-          .map((doc) => ({ id: doc.id, ...doc.data() }))
-          .filter((record) => {
-            let recordDate;
-            try {
-              recordDate = getRecordBusinessDate(record);
-            } catch {
-              throw new HttpsError(
-                "failed-precondition",
-                `Cannot close this day because ${collectionName}/${record.id} has no valid business date. Correct the record first.`
-              );
-            }
-            return recordDate === validBusinessDate;
-          });
+        // Firestore implicitly applies existence/order constraints to inequality
+        // fields. Query each legacy date field independently so a document that
+        // lacks another fallback field is not silently excluded by a cross-field OR.
+        const legacyDateFields = dailyClosingLegacyDateFields[collectionName] || ["createdAt"];
+        const queries = buildBranchBusinessDayQueries({
+          collectionRef: db.collection(collectionName),
+          branchId,
+          businessDate: validBusinessDate,
+          legacyDateFields,
+          Filter,
+          Timestamp,
+        });
+        const snapshots = await Promise.all(queries.map((query) => query.get()));
+        const uniqueDocs = new Map();
+        for (const snapshot of snapshots) {
+          for (const doc of snapshot.docs) {
+            if (!uniqueDocs.has(doc.id)) uniqueDocs.set(doc.id, doc);
+          }
+        }
+        const candidates = [...uniqueDocs.values()].map((doc) => ({ id: doc.id, ...doc.data() }));
+        const selectedRows = candidates.filter((record) => {
+          let recordDate;
+          try {
+            recordDate = getRecordBusinessDate(record);
+          } catch {
+            throw new HttpsError(
+              "failed-precondition",
+              `Cannot close this day because ${collectionName}/${record.id} has no valid business date. Correct the record first.`
+            );
+          }
+          return recordDate === validBusinessDate;
+        });
+        return selectedRows;
       };
 
-      const loadLegacyCancelledSales = async () => {
-        const snapshot = await db.collection("sales")
-          .where("branchId", "==", branchId)
-          .where("status", "==", "cancelled")
-          .get();
-        return snapshot.docs.map((doc) => ({ id: doc.id, ...doc.data() }));
-      };
-      const [rawSalesRows, refundRows, expenseRows, loanRows, bonusRows, branchDailyTargetRows, cancelledSales] = await Promise.all([
+      const [rawSalesRows, refundRows, expenseRows, loanRows, bonusRows, branchDailyTargetRows] = await Promise.all([
         loadBranchRows("sales"),
         loadBranchRows("returns"),
         loadBranchRows("expenses"),
         loadBranchRows("loans"),
         loadBranchRows("bonuses"),
         loadBranchRows("branchDailyTargets"),
-        loadLegacyCancelledSales(),
       ]);
-      // Same-day cancellations are excluded from both that day's sales and
-      // refund totals (the incoming payment and its reversal net to zero).
-      // Later cancellations remain excluded from sales but their cash refund
-      // is booked separately on the actual cancellation business day.
+      // Invoice cancellation is a non-financial correction. Remove the
+      // cancelled invoice from its original business day; do not create or
+      // infer any outgoing payment/refund on the cancellation timestamp.
       const salesRows = filterSalesCancelledOnDate(
         rawSalesRows,
-        cancelledSales,
+        rawSalesRows,
         validBusinessDate,
         getRecordBusinessDate
       );
-      const {
-        merchandiseRefunds,
-        cancellationRefunds: invoiceCancellationRefundRows,
-      } = partitionRefundRowsForClosing(
-        refundRows,
-        cancelledSales,
-        validBusinessDate,
-        getRecordBusinessDate
-      );
-      const cancellationRefundInvoiceIds = new Set(
-        refundRows
-          .filter((row) => isInvoiceCancellationRecord(row) && typeof row.invoiceDocId === "string")
-          .map((row) => row.invoiceDocId)
-      );
-      // Legacy cancelled invoices have no dedicated refund row. Match their
-      // cancellation timestamp independently from the original sale date.
-      const legacyCancellationPayments = [];
-      for (const sale of cancelledSales) {
-        // A transaction reversal is a bookkeeping correction, not a cash refund.
-        // Its source sale and refund rows are both removed from operational totals.
-        if (isTransactionReversedInvoice(sale)) continue;
-        if (cancellationRefundInvoiceIds.has(sale.id)) continue;
-        if (!sale.cancelledAt) {
-          throw new HttpsError("failed-precondition", `Cancelled invoice ${sale.invoiceNumber || sale.id} has no cancellation timestamp; reconcile before closing`);
-        }
-        let cancellationDate;
-        try {
-          cancellationDate = getRecordBusinessDate({ createdAt: sale.cancelledAt });
-        } catch {
-          throw new HttpsError("failed-precondition", `Cancelled invoice ${sale.invoiceNumber || sale.id} has an invalid cancellation timestamp`);
-        }
-        if (cancellationDate !== validBusinessDate) continue;
-        let originalSaleBusinessDate;
-        try {
-          originalSaleBusinessDate = getRecordBusinessDate(sale);
-        } catch {
-          throw new HttpsError("failed-precondition", `Cancelled invoice ${sale.invoiceNumber || sale.id} has an invalid original sale date`);
-        }
-        // Same-day cancelled sale and refund are a net-zero pair. Do not book
-        // the outgoing leg after its incoming sale has been removed above.
-        if (originalSaleBusinessDate === validBusinessDate) continue;
-        const payments = Array.isArray(sale.payments) && sale.payments.length
-          ? sale.payments
-          : [{ method: sale.paymentMethod || "cash", amount: sale.total }];
-        const normalizedPayments = payments.map((payment) => {
-          const method = String(payment?.method || "").toLowerCase();
-          const amount = Number(payment?.amount ?? 0);
-          if (!["cash", "visa", "instapay"].includes(method) || !Number.isFinite(amount) || amount < 0) {
-            throw new HttpsError("failed-precondition", `Cancelled invoice ${sale.invoiceNumber || sale.id} has invalid payment details`);
-          }
-          return { method, amount: Math.round((amount + Number.EPSILON) * 100) / 100 };
-        });
-        const paymentCents = normalizedPayments.reduce((sum, payment) => sum + Math.round(payment.amount * 100), 0);
-        if (paymentCents !== Math.round(Number(sale.total || 0) * 100)) {
-          throw new HttpsError("failed-precondition", `Cancelled invoice ${sale.invoiceNumber || sale.id} payment details do not match its total`);
-        }
-        legacyCancellationPayments.push(normalizedPayments);
-      }
+      const { merchandiseRefunds } = partitionRefundRowsForClosing(refundRows);
       const closingTotals = calculateClosingBalances({
         sales: salesRows,
         refunds: merchandiseRefunds,
-        cancellationRefunds: invoiceCancellationRefundRows,
         expenses: expenseRows,
         loans: loanRows,
         bonuses: bonusRows,
         branchDailyTargets: branchDailyTargetRows,
       });
-      if (legacyCancellationPayments.length) {
-        const legacyRefunds = sumRefundPayments([], legacyCancellationPayments);
-        closingTotals.cancellationRefunds.total += legacyRefunds.total;
-        closingTotals.cancellationRefunds.cash += legacyRefunds.cash;
-        closingTotals.cancellationRefunds.visa += legacyRefunds.visa;
-        closingTotals.cancellationRefunds.instapay += legacyRefunds.instapay;
-        closingTotals.expectedCash -= legacyRefunds.cash;
-        closingTotals.expectedVisa -= legacyRefunds.visa;
-        closingTotals.expectedInstapay -= legacyRefunds.instapay;
-      }
-      const { salesPayments, refunds, cancellationRefunds, exchangeDifference, totalSales, invoices, exchangeCount, totalExpenses, totalLoans, totalBonuses, totalBranchDailyTargets, expectedCash, expectedVisa, expectedInstapay } = closingTotals;
+      const { salesPayments, refunds, exchangeDifference, totalSales, invoices, exchangeCount, totalExpenses, totalLoans, totalBonuses, totalBranchDailyTargets, expectedCash, expectedVisa, expectedInstapay } = closingTotals;
 
       const readActual = (key) => {
         const value = Number(data[key] ?? 0);
@@ -1844,10 +1797,6 @@ exports.createDailyClosing = onCall(
         instapaySales: roundMoney(salesPayments.instapay),
         refunds: roundMoney(refunds.total),
         exchangeDifference: roundMoney(exchangeDifference),
-        invoiceCancellationRefunds: roundMoney(cancellationRefunds.total),
-        invoiceCancellationRefundCash: roundMoney(cancellationRefunds.cash),
-        invoiceCancellationRefundVisa: roundMoney(cancellationRefunds.visa),
-        invoiceCancellationRefundInstapay: roundMoney(cancellationRefunds.instapay),
         expenses: roundMoney(totalExpenses),
         loans: roundMoney(totalLoans),
         bonuses: roundMoney(totalBonuses),
@@ -1900,10 +1849,6 @@ exports.createDailyClosing = onCall(
           totalSales: closingData.totalSales,
           refunds: closingData.refunds,
           exchangeDifference: closingData.exchangeDifference,
-          invoiceCancellationRefunds: closingData.invoiceCancellationRefunds,
-          invoiceCancellationRefundCash: closingData.invoiceCancellationRefundCash,
-          invoiceCancellationRefundVisa: closingData.invoiceCancellationRefundVisa,
-          invoiceCancellationRefundInstapay: closingData.invoiceCancellationRefundInstapay,
           expenses: closingData.expenses,
           loans: closingData.loans,
           bonuses: closingData.bonuses,

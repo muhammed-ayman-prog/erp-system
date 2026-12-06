@@ -13,10 +13,12 @@ import {
 } from "react";
 
 import {
+  and,
   collection,
   onSnapshot,
-  orderBy,
+  or,
   query,
+  Timestamp,
   where
 } from "firebase/firestore";
 
@@ -57,7 +59,7 @@ import { getEffectiveBranchId, ALL_ASSIGNED_BRANCHES } from "../utils/branchAcce
 import { getBranchNames } from "../constants/branches";
 import { isInvoiceCancellationRecord, isCancelledInvoice } from "../utils/invoiceCancellation";
 import { isActiveFinancialRecord } from "../features/expenses/utils/recordStatus.mjs";
-import { getBusinessDateKey, normalizeBusinessDateKey, businessDateKeyToUtcDate } from "../utils/businessDay";
+import { getBusinessDateKey, normalizeBusinessDateKey, businessDateKeyToUtcDate, getBusinessDayBounds } from "../utils/businessDay";
 import { localizeUnknownValue } from "../utils/displayLabels";
 import { getExchangeSettlementAmounts, isExchangeReplacementSale, isExchangeReturnRecord, summarizeSalesKpis } from "../utils/exchangeRecords.js";
 // ======================================================
@@ -77,6 +79,123 @@ const toStoredBusinessDateKey = (inputDate) => {
   const [year, month, day] = inputDate.split("-");
 
   return `${Number(year)}-${Number(month)}-${Number(day)}`;
+};
+
+// Daily closing only needs records that can belong to the selected Cairo
+// business day. Keep the existing in-memory date checks as the final authority
+// because older APS records may use either businessDate, saleDate, refundDate,
+// or createdAt depending on their age and operation type.
+const getSelectedBusinessDateKeys = (selectedDate) => {
+  const normalized = normalizeBusinessDateKey(selectedDate);
+  if (!normalized) return [];
+
+  return [...new Set([
+    normalized,
+    toStoredBusinessDateKey(normalized),
+  ])];
+};
+
+const getSelectedBusinessDayQueryRange = (selectedDate) => {
+  const bounds = getBusinessDayBounds(selectedDate);
+  if (!bounds) return null;
+
+  // Timestamp ranges use exact Cairo business-day bounds. The wider ISO-string
+  // range is only a compatibility catch for legacy date strings; final UI
+  // filtering still applies the exact 03:00 Cairo rule.
+  const stringMarginMs = 24 * 60 * 60 * 1000;
+  return {
+    timestampStart: Timestamp.fromDate(bounds.start),
+    timestampEnd: Timestamp.fromDate(bounds.end),
+    numericStart: bounds.start.getTime(),
+    numericEnd: bounds.end.getTime(),
+    stringStart: new Date(bounds.start.getTime() - stringMarginMs).toISOString(),
+    stringEnd: new Date(bounds.end.getTime() + stringMarginMs).toISOString(),
+  };
+};
+
+const timestampFieldRange = (field, range) => and(
+  where(field, ">=", range.timestampStart),
+  where(field, "<", range.timestampEnd)
+);
+
+const stringFieldRange = (field, range) => and(
+  where(field, ">=", range.stringStart),
+  where(field, "<", range.stringEnd)
+);
+
+const numericFieldRange = (field, range) => and(
+  where(field, ">=", range.numericStart),
+  where(field, "<", range.numericEnd)
+);
+
+const buildSalesBusinessDayFilter = (selectedDate) => {
+  const keys = getSelectedBusinessDateKeys(selectedDate);
+  const range = getSelectedBusinessDayQueryRange(selectedDate);
+  if (!keys.length || !range) return null;
+
+  // New sales use businessDate. Legacy backdated invoices may instead depend
+  // on saleDate, while ordinary legacy invoices may depend on createdAt.
+  return or(
+    where("businessDate", "in", keys),
+    where("saleDate", "in", keys),
+    timestampFieldRange("saleDate", range),
+    numericFieldRange("saleDate", range),
+    stringFieldRange("saleDate", range),
+    timestampFieldRange("createdAt", range),
+    numericFieldRange("createdAt", range),
+    stringFieldRange("createdAt", range),
+    where("createdAt", "in", keys)
+  );
+};
+
+const buildRefundBusinessDayFilter = (selectedDate) => {
+  const keys = getSelectedBusinessDateKeys(selectedDate);
+  const range = getSelectedBusinessDayQueryRange(selectedDate);
+  if (!keys.length || !range) return null;
+
+  // Actual merchandise returns are selected by refundDate. Legacy synthetic
+  // invoice-cancellation rows may still match this query but are filtered out
+  // before any refund or payment totals are calculated.
+  return or(
+    where("refundDate", "in", keys),
+    timestampFieldRange("refundDate", range),
+    numericFieldRange("refundDate", range),
+    stringFieldRange("refundDate", range)
+  );
+};
+
+const buildFinancialBusinessDayFilter = (selectedDate) => {
+  const keys = getSelectedBusinessDateKeys(selectedDate);
+  const range = getSelectedBusinessDayQueryRange(selectedDate);
+  if (!keys.length || !range) return null;
+
+  // Expenses, loans and bonuses use businessDate when present, with
+  // createdAt as the legacy fallback.
+  return or(
+    where("businessDate", "in", keys),
+    where("createdAt", "in", keys),
+    timestampFieldRange("createdAt", range),
+    numericFieldRange("createdAt", range),
+    stringFieldRange("createdAt", range)
+  );
+};
+
+const buildDailyClosingCollectionQuery = (name, dateFilter, branchId, isOwner) => {
+  if (!dateFilter) return null;
+
+  const collectionRef = collection(db, name);
+
+  // An OR composite filter cannot sit beside a separate top-level where().
+  // Nest the branch equality and the date OR filter under one AND composite.
+  // Owner / All Branches has no branch equality, so keep its date filter alone.
+  if (isOwner && branchId === "all") {
+    return query(collectionRef, dateFilter);
+  }
+
+  return query(
+    collectionRef,
+    and(where("branchId", "==", branchId), dateFilter)
+  );
 };
 
 const getTimestampDate = (value) => {
@@ -243,9 +362,21 @@ const langRef = useRef(lang);
 langRef.current = lang;
 const isMobile = useIsMobile();
 
-  const [loading, setLoading] =
-    useState(true);
   const [branchNames, setBranchNames] = useState({});
+  const [dailyCollectionsStatus, setDailyCollectionsStatus] = useState({
+    sales: "loading",
+    refunds: "loading",
+    expenses: "loading",
+    loans: "loading",
+    bonuses: "loading",
+  });
+
+  const dailyCollectionsLoading = Object.values(dailyCollectionsStatus)
+    .some((status) => status === "loading");
+  const dailyCollectionsError = Object.values(dailyCollectionsStatus)
+    .some((status) => status === "error");
+  const dailyCollectionsReady = Object.values(dailyCollectionsStatus)
+    .every((status) => status === "ready");
 
   useEffect(() => {
     let active = true;
@@ -317,12 +448,6 @@ const [reopening, setReopening] = useState(false);
     setActualVisa("");
     setActualInstapay("");
     setClosingNotes("");
-    const canLoadBranch = Boolean(
-      branchToUse &&
-      branchToUse !== ALL_ASSIGNED_BRANCHES &&
-      (isOwner ? true : branchToUse !== "all")
-    );
-    setLoading(canLoadBranch);
   }, [branchToUse, user?.uid, isOwner]);
 
   // ======================================================
@@ -331,6 +456,42 @@ const [reopening, setReopening] = useState(false);
   const [selectedBusinessDate, setSelectedBusinessDate] = useState(
   () => toInputDate(getBusinessDate())
 );
+
+const dailyDataQueryKey = `${user?.uid || ""}|${user?.role || ""}|${branchToUse || ""}|${selectedBusinessDate || ""}`;
+const dailyDataQueryKeyRef = useRef(dailyDataQueryKey);
+dailyDataQueryKeyRef.current = dailyDataQueryKey;
+
+// A date/branch change must invalidate the previous day's data before paint.
+// Otherwise the UI could briefly calculate or save the previous date's totals
+// against the newly selected business date.
+useLayoutEffect(() => {
+  const canLoadSelectedDay = Boolean(
+    branchToUse &&
+    branchToUse !== ALL_ASSIGNED_BRANCHES &&
+    selectedBusinessDate &&
+    (isOwner || branchToUse !== "all")
+  );
+  const nextStatus = canLoadSelectedDay ? "loading" : "idle";
+
+  setSales([]);
+  setRefunds([]);
+  setExpenses([]);
+  setLoans([]);
+  setBonuses([]);
+  setBranchDailyTargets([]);
+  setBranchDailyTargetsLoading(canLoadSelectedDay);
+  setBranchDailyTargetsError(null);
+  setClosingStatusLoaded(false);
+  setAlreadyClosed(false);
+  setWasReopened(false);
+  setDailyCollectionsStatus({
+    sales: nextStatus,
+    refunds: nextStatus,
+    expenses: nextStatus,
+    loans: nextStatus,
+    bonuses: nextStatus,
+  });
+}, [branchToUse, isOwner, selectedBusinessDate, user?.role, user?.uid, dailyDataQueryKey]);
 
 useEffect(() => {
   if (!branchToUse || branchToUse === "all" || branchToUse === ALL_ASSIGNED_BRANCHES || !selectedBusinessDate) {
@@ -350,10 +511,15 @@ useEffect(() => {
     where("branchId", "==", branchToUse),
     where("businessDate", "==", businessDate)
   );
+  const activeQueryKey = dailyDataQueryKey;
 
   const unsub = onSnapshot(
     q,
+    { includeMetadataChanges: true },
     (snap) => {
+      // Ignore callbacks from an older branch/date and do not unlock from cache.
+      if (dailyDataQueryKeyRef.current !== activeQueryKey || snap.metadata.fromCache) return;
+
       const activeClosings = snap.docs.filter(
         (doc) => doc.data()?.status !== "reopened"
       );
@@ -384,6 +550,7 @@ useEffect(() => {
       setClosingStatusLoaded(true);
     },
     (error) => {
+      if (dailyDataQueryKeyRef.current !== activeQueryKey) return;
       console.error("Daily closing status error:", error);
 
       // Keep inputs locked if status cannot be verified.
@@ -398,7 +565,7 @@ useEffect(() => {
   );
 
   return () => unsub();
-}, [branchToUse, selectedBusinessDate, user?.uid]);
+}, [branchToUse, isOwner, selectedBusinessDate, user?.role, user?.uid, dailyDataQueryKey]);
 
 
   // ======================================================
@@ -406,297 +573,226 @@ useEffect(() => {
   // ======================================================
 
   useEffect(() => {
+    if (!branchToUse || branchToUse === ALL_ASSIGNED_BRANCHES || !selectedBusinessDate || (!isOwner && branchToUse === "all")) {
+      return undefined;
+    }
 
-    if (!branchToUse || branchToUse === ALL_ASSIGNED_BRANCHES)
-      return;
-
-    const q =
-
-      isOwner &&
-      branchToUse === "all"
-
-        ? query(
-            collection(db, "sales"),
-            orderBy(
-              "createdAt",
-              "desc"
-            )
-          )
-
-        : query(
-            collection(db, "sales"),
-
-            where(
-              "branchId",
-              "==",
-              branchToUse
-            ),
-
-            orderBy(
-              "createdAt",
-              "desc"
-            )
-          );
+    const activeQueryKey = dailyDataQueryKey;
+    const q = buildDailyClosingCollectionQuery(
+      "sales",
+      buildSalesBusinessDayFilter(selectedBusinessDate),
+      branchToUse,
+      isOwner
+    );
+    if (!q) {
+      setSales([]);
+      setDailyCollectionsStatus((current) => ({ ...current, sales: "error" }));
+      return undefined;
+    }
 
     const unsub = onSnapshot(
       q,
-      snap => {
-
-        setSales(
-          snap.docs.map(doc => ({
-            id: doc.id,
-            ...doc.data()
-          }))
-        );
-
-        setLoading(false);
-
+      { includeMetadataChanges: true },
+      (snap) => {
+        if (dailyDataQueryKeyRef.current !== activeQueryKey) return;
+        // Wait for the server snapshot; a cache-only result may be incomplete.
+        if (snap.metadata.fromCache) return;
+        setSales(snap.docs.map((doc) => ({
+          id: doc.id,
+          ...doc.data(),
+        })));
+        setDailyCollectionsStatus((current) => ({ ...current, sales: "ready" }));
+      },
+      (error) => {
+        if (dailyDataQueryKeyRef.current !== activeQueryKey) return;
+        console.error("Daily closing sales snapshot error:", error);
+        setSales([]);
+        setDailyCollectionsStatus((current) => ({ ...current, sales: "error" }));
       }
     );
 
     return () => unsub();
-
-  }, [
-    branchToUse,
-    isOwner,
-    user?.uid
-  ]);
+  }, [branchToUse, isOwner, user?.role, user?.uid, selectedBusinessDate, dailyDataQueryKey]);
 
   // ======================================================
   // RETURNS
   // ======================================================
 
   useEffect(() => {
+    if (!branchToUse || branchToUse === ALL_ASSIGNED_BRANCHES || !selectedBusinessDate || (!isOwner && branchToUse === "all")) {
+      return undefined;
+    }
 
-    if (!branchToUse || branchToUse === ALL_ASSIGNED_BRANCHES)
-      return;
-
-    const q =
-
-      isOwner &&
-      branchToUse === "all"
-
-        ? query(
-            collection(db, "returns"),
-            orderBy(
-              "refundDate",
-              "desc"
-            )
-          )
-
-        : query(
-            collection(db, "returns"),
-
-            where(
-              "branchId",
-              "==",
-              branchToUse
-            ),
-
-            orderBy(
-              "refundDate",
-              "desc"
-            )
-          );
+    const activeQueryKey = dailyDataQueryKey;
+    const q = buildDailyClosingCollectionQuery(
+      "returns",
+      buildRefundBusinessDayFilter(selectedBusinessDate),
+      branchToUse,
+      isOwner
+    );
+    if (!q) {
+      setRefunds([]);
+      setDailyCollectionsStatus((current) => ({ ...current, refunds: "error" }));
+      return undefined;
+    }
 
     const unsub = onSnapshot(
       q,
-      snap => {
-
-        setRefunds(
-          snap.docs.map(doc => ({
-            id: doc.id,
-            ...doc.data()
-          }))
-        );
-
+      { includeMetadataChanges: true },
+      (snap) => {
+        if (dailyDataQueryKeyRef.current !== activeQueryKey) return;
+        if (snap.metadata.fromCache) return;
+        setRefunds(snap.docs.map((doc) => ({
+          id: doc.id,
+          ...doc.data(),
+        })));
+        setDailyCollectionsStatus((current) => ({ ...current, refunds: "ready" }));
+      },
+      (error) => {
+        if (dailyDataQueryKeyRef.current !== activeQueryKey) return;
+        console.error("Daily closing returns snapshot error:", error);
+        setRefunds([]);
+        setDailyCollectionsStatus((current) => ({ ...current, refunds: "error" }));
       }
     );
 
     return () => unsub();
-
-  }, [
-    branchToUse,
-    isOwner,
-    user?.uid
-  ]);
+  }, [branchToUse, isOwner, user?.role, user?.uid, selectedBusinessDate, dailyDataQueryKey]);
 
   // ======================================================
   // EXPENSES
   // ======================================================
 
   useEffect(() => {
+    if (!branchToUse || branchToUse === ALL_ASSIGNED_BRANCHES || !selectedBusinessDate || (!isOwner && branchToUse === "all")) {
+      return undefined;
+    }
 
-    if (!branchToUse || branchToUse === ALL_ASSIGNED_BRANCHES)
-      return;
-
-    const q =
-
-      isOwner &&
-      branchToUse === "all"
-
-        ? query(
-            collection(db, "expenses"),
-            orderBy(
-              "createdAt",
-              "desc"
-            )
-          )
-
-        : query(
-            collection(db, "expenses"),
-
-            where(
-              "branchId",
-              "==",
-              branchToUse
-            ),
-
-            orderBy(
-              "createdAt",
-              "desc"
-            )
-          );
+    const activeQueryKey = dailyDataQueryKey;
+    const q = buildDailyClosingCollectionQuery(
+      "expenses",
+      buildFinancialBusinessDayFilter(selectedBusinessDate),
+      branchToUse,
+      isOwner
+    );
+    if (!q) {
+      setExpenses([]);
+      setDailyCollectionsStatus((current) => ({ ...current, expenses: "error" }));
+      return undefined;
+    }
 
     const unsub = onSnapshot(
       q,
-      snap => {
-
-        setExpenses(
-          snap.docs.map(doc => ({
-            id: doc.id,
-            ...doc.data()
-          }))
-        );
-
+      { includeMetadataChanges: true },
+      (snap) => {
+        if (dailyDataQueryKeyRef.current !== activeQueryKey) return;
+        if (snap.metadata.fromCache) return;
+        setExpenses(snap.docs.map((doc) => ({
+          id: doc.id,
+          ...doc.data(),
+        })));
+        setDailyCollectionsStatus((current) => ({ ...current, expenses: "ready" }));
+      },
+      (error) => {
+        if (dailyDataQueryKeyRef.current !== activeQueryKey) return;
+        console.error("Daily closing expenses snapshot error:", error);
+        setExpenses([]);
+        setDailyCollectionsStatus((current) => ({ ...current, expenses: "error" }));
       }
     );
 
     return () => unsub();
-
-  }, [
-    branchToUse,
-    isOwner,
-    user?.uid
-  ]);
+  }, [branchToUse, isOwner, user?.role, user?.uid, selectedBusinessDate, dailyDataQueryKey]);
 
   // ======================================================
   // LOANS
   // ======================================================
 
   useEffect(() => {
+    if (!branchToUse || branchToUse === ALL_ASSIGNED_BRANCHES || !selectedBusinessDate || (!isOwner && branchToUse === "all")) {
+      return undefined;
+    }
 
-    if (!branchToUse || branchToUse === ALL_ASSIGNED_BRANCHES)
-      return;
-
-    const q =
-
-      isOwner &&
-      branchToUse === "all"
-
-        ? query(
-            collection(db, "loans"),
-            orderBy(
-              "createdAt",
-              "desc"
-            )
-          )
-
-        : query(
-            collection(db, "loans"),
-
-            where(
-              "branchId",
-              "==",
-              branchToUse
-            ),
-
-            orderBy(
-              "createdAt",
-              "desc"
-            )
-          );
+    const activeQueryKey = dailyDataQueryKey;
+    const q = buildDailyClosingCollectionQuery(
+      "loans",
+      buildFinancialBusinessDayFilter(selectedBusinessDate),
+      branchToUse,
+      isOwner
+    );
+    if (!q) {
+      setLoans([]);
+      setDailyCollectionsStatus((current) => ({ ...current, loans: "error" }));
+      return undefined;
+    }
 
     const unsub = onSnapshot(
       q,
-      snap => {
-
-        setLoans(
-          snap.docs.map(doc => ({
-            id: doc.id,
-            ...doc.data()
-          }))
-        );
-
+      { includeMetadataChanges: true },
+      (snap) => {
+        if (dailyDataQueryKeyRef.current !== activeQueryKey) return;
+        if (snap.metadata.fromCache) return;
+        setLoans(snap.docs.map((doc) => ({
+          id: doc.id,
+          ...doc.data(),
+        })));
+        setDailyCollectionsStatus((current) => ({ ...current, loans: "ready" }));
+      },
+      (error) => {
+        if (dailyDataQueryKeyRef.current !== activeQueryKey) return;
+        console.error("Daily closing loans snapshot error:", error);
+        setLoans([]);
+        setDailyCollectionsStatus((current) => ({ ...current, loans: "error" }));
       }
     );
 
     return () => unsub();
-
-  }, [
-    branchToUse,
-    isOwner,
-    user?.uid
-  ]);
+  }, [branchToUse, isOwner, user?.role, user?.uid, selectedBusinessDate, dailyDataQueryKey]);
 
   // ======================================================
   // BONUSES
   // ======================================================
 
   useEffect(() => {
+    if (!branchToUse || branchToUse === ALL_ASSIGNED_BRANCHES || !selectedBusinessDate || (!isOwner && branchToUse === "all")) {
+      return undefined;
+    }
 
-    if (!branchToUse || branchToUse === ALL_ASSIGNED_BRANCHES)
-      return;
-
-    const q =
-
-      isOwner &&
-      branchToUse === "all"
-
-        ? query(
-            collection(db, "bonuses"),
-            orderBy(
-              "createdAt",
-              "desc"
-            )
-          )
-
-        : query(
-            collection(db, "bonuses"),
-
-            where(
-              "branchId",
-              "==",
-              branchToUse
-            ),
-
-            orderBy(
-              "createdAt",
-              "desc"
-            )
-          );
+    const activeQueryKey = dailyDataQueryKey;
+    const q = buildDailyClosingCollectionQuery(
+      "bonuses",
+      buildFinancialBusinessDayFilter(selectedBusinessDate),
+      branchToUse,
+      isOwner
+    );
+    if (!q) {
+      setBonuses([]);
+      setDailyCollectionsStatus((current) => ({ ...current, bonuses: "error" }));
+      return undefined;
+    }
 
     const unsub = onSnapshot(
       q,
-      snap => {
-
-        setBonuses(
-          snap.docs.map(doc => ({
-            id: doc.id,
-            ...doc.data()
-          }))
-        );
-
+      { includeMetadataChanges: true },
+      (snap) => {
+        if (dailyDataQueryKeyRef.current !== activeQueryKey) return;
+        if (snap.metadata.fromCache) return;
+        setBonuses(snap.docs.map((doc) => ({
+          id: doc.id,
+          ...doc.data(),
+        })));
+        setDailyCollectionsStatus((current) => ({ ...current, bonuses: "ready" }));
+      },
+      (error) => {
+        if (dailyDataQueryKeyRef.current !== activeQueryKey) return;
+        console.error("Daily closing bonuses snapshot error:", error);
+        setBonuses([]);
+        setDailyCollectionsStatus((current) => ({ ...current, bonuses: "error" }));
       }
     );
 
     return () => unsub();
-
-  }, [
-    branchToUse,
-    isOwner,
-    user?.uid
-  ]);
+  }, [branchToUse, isOwner, user?.role, user?.uid, selectedBusinessDate, dailyDataQueryKey]);
 
   // ======================================================
   // BRANCH SHIFT BONUS (stored in the legacy branchDailyTargets collection)
@@ -705,70 +801,55 @@ useEffect(() => {
     setBranchDailyTargets([]);
     setBranchDailyTargetsError(null);
 
-    if (!branchToUse || branchToUse === ALL_ASSIGNED_BRANCHES) {
+    if (!branchToUse || branchToUse === ALL_ASSIGNED_BRANCHES || !selectedBusinessDate || (!isOwner && branchToUse === "all")) {
       setBranchDailyTargetsLoading(false);
       return undefined;
     }
 
     setBranchDailyTargetsLoading(true);
-    const targetQuery = isOwner && branchToUse === "all"
-      ? query(
-          collection(db, "branchDailyTargets"),
-          orderBy("createdAt", "desc")
-        )
-      : query(
-          collection(db, "branchDailyTargets"),
-          where("branchId", "==", branchToUse),
-          orderBy("createdAt", "desc")
-        );
+    const activeQueryKey = dailyDataQueryKey;
+    const targetQuery = buildDailyClosingCollectionQuery(
+      "branchDailyTargets",
+      buildFinancialBusinessDayFilter(selectedBusinessDate),
+      branchToUse,
+      isOwner
+    );
 
-    const unsubscribe = onSnapshot(targetQuery, (snapshot) => {
-      setBranchDailyTargets(
-        snapshot.docs.map((document) => ({
-          id: document.id,
-          ...document.data(),
-        }))
-      );
+    if (!targetQuery) {
+      setBranchDailyTargetsError(new Error("Could not build the branch daily bonus query."));
+      setBranchDailyTargetsLoading(false);
+      return undefined;
+    }
+
+    const unsubscribe = onSnapshot(targetQuery, { includeMetadataChanges: true }, (snapshot) => {
+      if (dailyDataQueryKeyRef.current !== activeQueryKey || snapshot.metadata.fromCache) return;
+      setBranchDailyTargets(snapshot.docs.map((document) => ({
+        id: document.id,
+        ...document.data(),
+      })));
       setBranchDailyTargetsLoading(false);
     }, (error) => {
-      console.error("Daily closing branch targets snapshot error:", error);
+      if (dailyDataQueryKeyRef.current !== activeQueryKey) return;
+      console.error("Daily closing branch bonus snapshot error:", error);
       setBranchDailyTargets([]);
       setBranchDailyTargetsError(error);
       setBranchDailyTargetsLoading(false);
     });
 
     return () => unsubscribe();
-  }, [branchToUse, isOwner, user?.uid]);
+  }, [branchToUse, isOwner, user?.role, user?.uid, selectedBusinessDate, dailyDataQueryKey]);
 
-// A same-business-day invoice cancellation reverses both legs on the
-// same date. Exclude the cancelled invoice from sales and its cancellation
-// ledger rows from merchandise refunds so the daily net is zero.
-const sameDayCancelledInvoiceIds = useMemo(() => {
-  const ids = new Set();
-
-  sales.forEach((sale) => {
-    if (!sale.id || !isCancelledInvoice(sale)) return;
-    if (!isSaleOnSelectedDate(sale, selectedBusinessDate)) return;
-    if (sale.transactionReversed === true) {
-      ids.add(sale.id);
-      return;
-    }
-    if (!sale.cancelledAt || !isSelectedBusinessDay(sale.cancelledAt, selectedBusinessDate)) return;
-    ids.add(sale.id);
-  });
-
-  return ids;
+// Cancelled invoices are correction records, not sales. Remove each one
+// from its original business date regardless of its audit timestamp.
+const todaySales = useMemo(() => {
+  return sales.filter((sale) =>
+    isSaleOnSelectedDate(sale, selectedBusinessDate) &&
+    !isCancelledInvoice(sale)
+  );
 }, [sales, selectedBusinessDate]);
 
-const todaySales = useMemo(() => {
-  return sales.filter((sale) => (
-    isSaleOnSelectedDate(sale, selectedBusinessDate) &&
-    !sameDayCancelledInvoiceIds.has(sale.id)
-  ));
-}, [sales, selectedBusinessDate, sameDayCancelledInvoiceIds]);
-
-// Product returns stay in the returns total. Invoice cancellations are a
-// separate cash reconciliation line, never merchandise returns.
+// Only real merchandise returns affect refund and payment reconciliation.
+// Legacy synthetic invoice-cancellation rows are excluded entirely.
 const todayRefunds = useMemo(() => {
   return refunds.filter((item) =>
     item.status !== "reversed" && item.isReversed !== true &&
@@ -777,15 +858,6 @@ const todayRefunds = useMemo(() => {
     isSelectedBusinessDay(item.refundDate, selectedBusinessDate)
   );
 }, [refunds, selectedBusinessDate]);
-
-const todayCancellationRefunds = useMemo(() => {
-  return refunds.filter((item) =>
-    item.status !== "reversed" && item.isReversed !== true &&
-    isInvoiceCancellationRecord(item) &&
-    isSelectedBusinessDay(item.refundDate, selectedBusinessDate) &&
-    !sameDayCancelledInvoiceIds.has(item.invoiceDocId)
-  );
-}, [refunds, selectedBusinessDate, sameDayCancelledInvoiceIds]);
 
 const todayExpenses = useMemo(() => {
   return expenses.filter((item) =>
@@ -845,11 +917,6 @@ const analytics = useMemo(() => {
   let refundCash = 0;
   let refundVisa = 0;
   let refundInstapay = 0;
-
-  let invoiceCancellationRefunds = 0;
-  let cancellationRefundCash = 0;
-  let cancellationRefundVisa = 0;
-  let cancellationRefundInstapay = 0;
 
   // =================================
   // SALES
@@ -937,30 +1004,6 @@ const analytics = useMemo(() => {
   });
 
   // =================================
-  // INVOICE CANCELLATION REFUNDS
-  // =================================
-
-  todayCancellationRefunds.forEach((item) => {
-    const amount = getReturnAmount(item);
-    invoiceCancellationRefunds += amount;
-
-    const method = String(item.refundPaymentMethod || "cash").toLowerCase();
-    switch (method) {
-      case "cash":
-        cancellationRefundCash += amount;
-        break;
-      case "visa":
-        cancellationRefundVisa += amount;
-        break;
-      case "instapay":
-        cancellationRefundInstapay += amount;
-        break;
-      default:
-        break;
-    }
-  });
-
-  // =================================
   // EXPENSES / LOANS / BONUSES
   // =================================
 
@@ -994,17 +1037,16 @@ const analytics = useMemo(() => {
   const expectedCash =
     cashSales -
     refundCash -
-    cancellationRefundCash -
     totalExpenses -
     totalLoans -
     totalBonuses -
     totalBranchDailyTargets;
 
   const expectedVisa =
-    visaSales - refundVisa - cancellationRefundVisa;
+    visaSales - refundVisa;
 
   const expectedInstapay =
-    instapaySales - refundInstapay - cancellationRefundInstapay;
+    instapaySales - refundInstapay;
 
   return {
     totalSales,
@@ -1019,11 +1061,6 @@ const analytics = useMemo(() => {
     refundCash,
     refundVisa,
     refundInstapay,
-
-    invoiceCancellationRefunds,
-    cancellationRefundCash,
-    cancellationRefundVisa,
-    cancellationRefundInstapay,
 
     totalExpenses,
     totalLoans,
@@ -1040,7 +1077,6 @@ const analytics = useMemo(() => {
 }, [
   todaySales,
   todayRefunds,
-  todayCancellationRefunds,
   todayExpenses,
   todayLoans,
   todayBonuses,
@@ -1158,15 +1194,6 @@ const handleReopenClosing = async () => {
 };
 
 const handleSaveClosing = async () => {
-  if (branchDailyTargetsLoading || branchDailyTargetsError) {
-    toast.error(
-      lang === "ar"
-        ? "تعذر تحميل حافز الفرع اليومي. لا يمكن حفظ التقفيل قبل تحميله بنجاح."
-        : "Branch daily incentive records could not be loaded. Daily closing is blocked until the data is available."
-    );
-    return;
-  }
-
   if (!selectedBusinessDate) {
   toast.error(
     lang === "ar"
@@ -1214,6 +1241,26 @@ if (
     : "Daily already closed"
 );
 
+    return;
+  }
+
+  if (
+    !dailyCollectionsReady ||
+    dailyCollectionsLoading ||
+    dailyCollectionsError ||
+    branchDailyTargetsLoading ||
+    branchDailyTargetsError
+  ) {
+    const hasLoadError = dailyCollectionsError || branchDailyTargetsError;
+    toast.error(
+      hasLoadError
+        ? (lang === "ar"
+            ? "تعذر تحميل كل بيانات اليومية من الخادم. لا يمكن حفظ التقفيل."
+            : "Could not load all daily closing data from the server. Saving is blocked.")
+        : (lang === "ar"
+            ? "بيانات اليومية ما زالت قيد التحميل. انتظر حتى يكتمل التحميل."
+            : "Daily closing data is still loading. Wait until all records are ready.")
+    );
     return;
   }
 
@@ -1285,7 +1332,35 @@ if (
     }
 
   };
-  if (loading || branchDailyTargetsLoading) {
+  if (dailyCollectionsError || branchDailyTargetsError) {
+    return (
+      <div
+        dir={lang === "ar" ? "rtl" : "ltr"}
+        role="alert"
+        style={{
+          padding: 20,
+          borderRadius: 14,
+          border: "1px solid var(--aps-danger)",
+          background: "var(--aps-danger-soft)",
+          color: "var(--aps-danger)",
+          lineHeight: 1.8,
+        }}
+      >
+        <strong>
+          {lang === "ar"
+            ? "تعذر تحميل بيانات التقفيل اليومية بالكامل"
+            : "Daily closing data could not be fully loaded"}
+        </strong>
+        <div>
+          {lang === "ar"
+            ? "تم إيقاف عرض التقفيل والحفظ لحماية الأرقام المحاسبية. راجع الاتصال والصلاحيات والفهارس، ثم حدّث الصفحة."
+            : "Closing totals and saving are blocked to protect accounting accuracy. Check connectivity, permissions and Firestore indexes, then refresh the page."}
+        </div>
+      </div>
+    );
+  }
+
+  if (dailyCollectionsLoading || branchDailyTargetsLoading) {
 
     return (
 
@@ -1302,6 +1377,22 @@ if (
           gap: 20
         }}
       >
+
+        <div
+          role="status"
+          style={{
+            gridColumn: "1 / -1",
+            padding: "8px 12px",
+            textAlign: "center",
+            color: "var(--aps-text-secondary)",
+            fontSize: 13,
+            fontWeight: 700,
+          }}
+        >
+          {lang === "ar"
+            ? "جارٍ تحميل بيانات اليومية والتأكد من مزامنتها مع الخادم..."
+            : "Loading daily records and confirming server synchronization..."}
+        </div>
 
         {Array.from({
           length: 8
@@ -1754,11 +1845,6 @@ if (
             <ReconRow
               title={lang === "ar" ? "مرتجعات الكاش" : "Cash Refunds"}
               value={analytics.refundCash}
-            />
-
-            <ReconRow
-              title={lang === "ar" ? "استردادات إلغاء الفواتير" : "Invoice Cancellation Refunds"}
-              value={analytics.cancellationRefundCash}
             />
 
             <ReconRow
@@ -2288,6 +2374,9 @@ if (
           onClick={handleSaveClosing}
           disabled={
             saving ||
+            dailyCollectionsLoading ||
+            !dailyCollectionsReady ||
+            dailyCollectionsError ||
             branchDailyTargetsLoading ||
             !!branchDailyTargetsError ||
             !closingStatusLoaded ||
@@ -2302,6 +2391,9 @@ if (
             borderRadius: 13,
             background:
               saving ||
+              dailyCollectionsLoading ||
+              !dailyCollectionsReady ||
+              dailyCollectionsError ||
               branchDailyTargetsLoading ||
               !!branchDailyTargetsError ||
               !closingStatusLoaded ||
@@ -2315,6 +2407,9 @@ if (
             fontWeight: 800,
             cursor:
               saving ||
+              dailyCollectionsLoading ||
+              !dailyCollectionsReady ||
+              dailyCollectionsError ||
               branchDailyTargetsLoading ||
               !!branchDailyTargetsError ||
               !closingStatusLoaded ||

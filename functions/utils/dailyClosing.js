@@ -115,10 +115,13 @@ function sumSalesPayments(sales) {
   return Object.fromEntries(Object.entries(totals).map(([key, value]) => [key, roundMoney(value)]));
 }
 
-function sumRefundPayments(refundRows, legacyCancellationPayments = []) {
+function sumRefundPayments(refundRows) {
   const refunds = { total: 0, cash: 0, visa: 0, instapay: 0 };
   for (const refund of refundRows || []) {
     if (refund?.status === "reversed" || refund?.isReversed === true) continue;
+    // Legacy versions wrote synthetic rows for invoice cancellations into
+    // `returns`. They are correction markers, not customer refunds.
+    if (isInvoiceCancellationRecord(refund)) continue;
     const amount = getReturnAmount(refund);
     if (!Number.isFinite(amount) || amount < 0) throw new HttpsError("failed-precondition", "Invalid refund data found");
     // Exchange return lines are merchandise credits used inside an exchange,
@@ -136,17 +139,6 @@ function sumRefundPayments(refundRows, legacyCancellationPayments = []) {
     refunds.total += amount;
     refunds[method] += amount;
   }
-  for (const cancellationPayments of legacyCancellationPayments || []) {
-    for (const payment of cancellationPayments) {
-      const method = String(payment?.method || "").toLowerCase();
-      const amount = Number(payment?.amount ?? 0);
-      if (!PAYMENT_METHODS.has(method) || !Number.isFinite(amount) || amount < 0) {
-        throw new HttpsError("failed-precondition", "Invalid legacy cancellation payment details");
-      }
-      refunds.total += amount;
-      refunds[method] += amount;
-    }
-  }
   return Object.fromEntries(Object.entries(refunds).map(([key, value]) => [key, roundMoney(value)]));
 }
 
@@ -163,40 +155,26 @@ function isTransactionReversedInvoice(sale) {
 }
 
 function filterSalesCancelledOnDate(sales, cancelledSales, targetDate, getDateKey) {
-  const cancelledOnTargetDate = new Set();
+  const cancelledOnSourceDate = new Set();
   for (const sale of cancelledSales || []) {
-    const status = String(sale.status || "").toLowerCase();
-    if (!sale.id || !["cancelled", "canceled"].includes(status)) continue;
-    // A transaction reversal removes the original sale from its source business
-    // date, even when the owner performs the correction on a later open date.
-    if (isTransactionReversedInvoice(sale)) {
-      try {
-        if (getDateKey(sale) === targetDate) cancelledOnTargetDate.add(sale.id);
-      } catch {
-        // Keep the invoice visible when its source business date is ambiguous.
-      }
-      continue;
-    }
-    if (!sale.cancelledAt) continue;
-    if (getDateKey({ createdAt: sale.cancelledAt }) === targetDate) {
-      cancelledOnTargetDate.add(sale.id);
+    const status = String(sale?.status || "").toLowerCase();
+    if (!sale?.id || !["cancelled", "canceled"].includes(status)) continue;
+    // A cancellation corrects the original invoice, not a cash movement on
+    // the cancellation timestamp. Exclude it from its source business day.
+    try {
+      if (getDateKey(sale) === targetDate) cancelledOnSourceDate.add(sale.id);
+    } catch {
+      // Keep the invoice visible when its source business date is ambiguous.
     }
   }
-  return (sales || []).filter((sale) => !cancelledOnTargetDate.has(sale.id));
+  return (sales || []).filter((sale) => !cancelledOnSourceDate.has(sale.id));
 }
 
 
 /**
- * Separate real merchandise returns from invoice-cancellation refunds.
- *
- * A same-business-day cancellation reverses a sale that is also excluded from
- * that day's sales totals. Its refund row must therefore be excluded from the
- * same day's refund totals as well; otherwise the cash settlement is reduced
- * twice (the incoming sale is removed, but its outgoing cancellation remains).
- *
- * A cancellation made on a later business day is a real cash outflow on that
- * later day and remains in cancellationRefunds, but never in merchandise
- * refunds.
+ * Keep merchandise returns separate from legacy invoice-cancellation markers.
+ * Invoice cancellation is a non-financial correction: old synthetic rows may
+ * remain in `returns` for audit history, but are ignored by daily closing.
  */
 function isInvoiceCancellationRecord(record) {
   return Boolean(
@@ -210,54 +188,28 @@ function isInvoiceCancellationRecord(record) {
   );
 }
 
-function partitionRefundRowsForClosing(refundRows, cancelledSales, targetDate, getDateKey) {
-  const sameDayCancelledInvoiceIds = new Set();
-
-  for (const sale of cancelledSales || []) {
-    const status = String(sale?.status || "").toLowerCase();
-    if (!sale?.id || !["cancelled", "canceled"].includes(status) || !sale.cancelledAt) {
-      continue;
-    }
-
-    try {
-      const originalSaleDate = getDateKey(sale);
-      const cancellationDate = getDateKey({ createdAt: sale.cancelledAt });
-      if (originalSaleDate === targetDate && cancellationDate === targetDate) {
-        sameDayCancelledInvoiceIds.add(sale.id);
-      }
-    } catch {
-      // Fail conservatively: if either date cannot be proven to be the same day,
-      // keep the cancellation refund as a separate cash outflow for reconciliation.
-    }
-  }
-
+function partitionRefundRowsForClosing(refundRows) {
   const merchandiseRefunds = [];
-  const cancellationRefunds = [];
-
   for (const refund of refundRows || []) {
     if (refund?.status === "reversed" || refund?.isReversed === true) continue;
-    if (isInvoiceCancellationRecord(refund)) {
-      if (refund.invoiceDocId && sameDayCancelledInvoiceIds.has(refund.invoiceDocId)) {
-        continue;
-      }
-      cancellationRefunds.push(refund);
-    } else {
-      merchandiseRefunds.push(refund);
-    }
+    // This includes synthetic cancellation rows written by older app builds.
+    if (isInvoiceCancellationRecord(refund)) continue;
+    merchandiseRefunds.push(refund);
   }
-
   return {
     merchandiseRefunds,
-    cancellationRefunds,
-    sameDayCancelledInvoiceIds,
+    cancellationRefunds: [],
+    sameDayCancelledInvoiceIds: new Set(),
   };
 }
 
-function calculateClosingBalances({ sales, refunds, cancellationRefunds, expenses, loans, bonuses, branchDailyTargets }) {
+function calculateClosingBalances({ sales, refunds, expenses, loans, bonuses, branchDailyTargets }) {
   const salesRows = sales || [];
   const salesPayments = sumSalesPayments(salesRows);
   const refundPayments = sumRefundPayments(refunds);
-  const cancellationRefundPayments = sumRefundPayments(cancellationRefunds);
+  // Kept as a zero-valued compatibility shape for callers reading older data.
+  // Invoice cancellation never represents a refund or payment movement.
+  const cancellationRefundPayments = { total: 0, cash: 0, visa: 0, instapay: 0 };
   const totalExpenses = sumNonNegativeAmounts(expenses, "expense");
   const totalLoans = sumNonNegativeAmounts(loans, "loan");
   const totalBonuses = sumNonNegativeAmounts(bonuses, "bonus");
@@ -307,9 +259,9 @@ function calculateClosingBalances({ sales, refunds, cancellationRefunds, expense
     totalLoans,
     totalBonuses,
     totalBranchDailyTargets,
-    expectedCash: roundMoney(salesPayments.cash - refundPayments.cash - cancellationRefundPayments.cash - totalExpenses - totalLoans - totalBonuses - totalBranchDailyTargets),
-    expectedVisa: roundMoney(salesPayments.visa - refundPayments.visa - cancellationRefundPayments.visa),
-    expectedInstapay: roundMoney(salesPayments.instapay - refundPayments.instapay - cancellationRefundPayments.instapay),
+    expectedCash: roundMoney(salesPayments.cash - refundPayments.cash - totalExpenses - totalLoans - totalBonuses - totalBranchDailyTargets),
+    expectedVisa: roundMoney(salesPayments.visa - refundPayments.visa),
+    expectedInstapay: roundMoney(salesPayments.instapay - refundPayments.instapay),
   };
 }
 

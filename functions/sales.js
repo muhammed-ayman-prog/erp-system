@@ -861,21 +861,9 @@ exports.cancelInvoice = onCall(
           ? await transaction.get(db().collection("customers").doc(invoice.customerId))
           : null;
         if (!returnsSnap.empty) throw new HttpsError("failed-precondition", "INVOICE_HAS_REFUND");
-        const cancellationPayments = Array.isArray(invoice.payments) && invoice.payments.length
-          ? invoice.payments
-          : [{ method: invoice.paymentMethod || "cash", amount: invoice.total }];
-        const normalizedCancellationPayments = cancellationPayments.map((payment) => {
-          const method = String(payment?.method || "").toLowerCase();
-          const amount = asNumber(payment?.amount, NaN);
-          if (!PAYMENT_METHODS.has(method) || !Number.isFinite(amount) || amount < 0) {
-            throw new HttpsError("failed-precondition", "Invoice payment breakdown is invalid; reconcile payment methods before cancelling");
-          }
-          return { method, amount: roundMoney(amount) };
-        }).filter((payment) => payment.amount > 0);
-        const paymentCents = normalizedCancellationPayments.reduce((sum, payment) => sum + Math.round(payment.amount * 100), 0);
-        if (paymentCents !== Math.round(asNumber(invoice.total) * 100)) {
-          throw new HttpsError("failed-precondition", "Invoice payment breakdown does not match its total; reconcile it before cancelling");
-        }
+        // Invoice cancellation is a non-financial correction. It reverses the
+        // recorded sale and restores inventory; it must never create a refund
+        // or payment movement. Real customer refunds use the refund workflow.
         const hasRefundHistory = invoice.hasRefund === true ||
           asNumber(invoice.refundedQty) > 0 || asNumber(invoice.refundedMl) > 0 || asNumber(invoice.refundedAmount) > 0;
         if (hasRefundHistory) throw new HttpsError("failed-precondition", "INVOICE_HAS_REFUND");
@@ -964,39 +952,10 @@ exports.cancelInvoice = onCall(
 
         const customerData = customerSnap?.exists ? customerSnap.data() || {} : null;
         const now = FieldValue.serverTimestamp();
-        const cancellationReturnId = randomUUID();
-        const cancellationReturnRows = normalizedCancellationPayments.map((payment) => ({
-          ref: db().collection("returns").doc(),
-          data: {
-            invoiceId: invoice.invoiceNumber || invoiceId,
-            invoiceDocId: invoiceId,
-            productId: "INVOICE_CANCELLATION",
-            productName: "Invoice cancellation",
-            productType: "adjustment",
-            category: "cancellation",
-            quantity: 1,
-            amount: payment.amount,
-            price: payment.amount,
-            priceBasis: "line_total",
-            grossPrice: payment.amount,
-            type: "refund",
-            status: "cancelled",
-            branchId,
-            branchName: invoice.branchName || "",
-            businessDate: cancellationBusinessDate,
-            employeeId: invoice.employeeId || null,
-            employeeName: invoice.employeeName || "",
-            returnId: cancellationReturnId,
-            performedBy: uid,
-            performedByName: caller.name || caller.displayName || caller.email || "",
-            refundPaymentMethod: payment.method,
-            refundDate: now,
-            originalSaleDate: invoice.saleDate || invoice.createdAt || null,
-            isInvoiceCancellation: true,
-            createdAt: now,
-          },
-        }));
-        if (inventoryEntries.length + returnedItemsToRestore.size + returnDocsToRestore.size + cancellationReturnRows.length + 3 > 450) {
+        // No synthetic returns/refunds are written for invoice cancellation.
+        // Only the stock, returned-item links, sale status and customer stats
+        // are corrected by this transaction.
+        if (inventoryEntries.length + returnedItemsToRestore.size + returnDocsToRestore.size + 3 > 450) {
           throw new HttpsError("failed-precondition", "Invoice has too many restoration records to cancel safely");
         }
         const stockRows = inventoryEntries.map((entry) => ({
@@ -1028,7 +987,6 @@ exports.cancelInvoice = onCall(
         // All reads are finished; begin writes.
         for (const entry of inventoryEntries) transaction.update(entry.ref, { quantity: entry.after, updatedAt: now });
         for (const row of stockRows) transaction.set(row.ref, row.data);
-        for (const row of cancellationReturnRows) transaction.set(row.ref, row.data);
         for (const returnedItem of returnedItemsToRestore.values()) {
           transaction.update(returnedItem.ref, { status: "available", soldAt: null, soldInvoiceId: null });
         }
