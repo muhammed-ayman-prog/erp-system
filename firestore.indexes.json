@@ -910,7 +910,21 @@
                                        }
                                    ]
                     }
-                ],
+                ,
+                    {
+                        "collectionGroup": "returns",
+                        "queryScope": "COLLECTION",
+                        "fields": [
+                            {
+                                "fieldPath": "branchId",
+                                "order": "ASCENDING"
+                            },
+                            {
+                                "fieldPath": "createdAt",
+                                "order": "ASCENDING"
+                            }
+                        ]
+                    }],
     "fieldOverrides":  [
 
                        ]
