@@ -19,6 +19,11 @@ import { getBranchScope, getEffectiveBranchId } from "../utils/branchAccess";
 import { getCustomProductCategories } from "../utils/productCategories";
 import { isArchivedProduct } from "../utils/pricingVisibility";
 import { getBusinessMonthKey, getRecordBusinessDate } from "../utils/businessDay";
+import {
+  getUndonePurchaseReferenceIds,
+  getCancelledSaleInvoicePairs,
+  shouldIncludeInventoryStockMovement,
+} from "../utils/inventoryMovementFilters";
 import useIsMobile from "../hooks/useIsMobile";
 
 const EMPTY_ROWS = [];
@@ -440,9 +445,19 @@ const statsMap = (() => {
 
   const monthKey = selectedMonth;
 
+  // A purchase reversal shares the original purchase referenceId. Exclude both
+  // the original purchase movements and their undo movements from the normal
+  // movement totals while preserving every row in the stock ledger.
+  const undonePurchaseReferenceIds = getUndonePurchaseReferenceIds(stockData);
+  const cancelledSaleInvoicePairs = getCancelledSaleInvoicePairs(stockData);
 
 stockData.forEach((s) => {
   if (!s.productId) return;
+  if (!shouldIncludeInventoryStockMovement(
+    s,
+    undonePurchaseReferenceIds,
+    cancelledSaleInvoicePairs
+  )) return;
 
   // تجاهل إعادة بيع المنتجات المرتجعة:
   // لأنها لا تخصم من المخزون العادي
@@ -517,6 +532,8 @@ stockData.forEach((s) => {
 
     //  TRANSFERS
   transfers.forEach(t => {
+    // Reversed transfers remain in the audit trail but are not active movement.
+    if (t.reversed === true || t.isReversed === true || t.status === "reversed") return;
     if (!t.productId) return;
 
     if (!map[t.productId]) {
@@ -549,6 +566,8 @@ stockData.forEach((s) => {
 
   //  ADJUSTMENTS
   adjustments.forEach(a => {
+    // Reversed adjustments remain in the audit trail but are not active movement.
+    if (a.reversed === true || a.isReversed === true || a.status === "reversed") return;
     if (!a.productId) return;
 
     if (!map[a.productId]) {
