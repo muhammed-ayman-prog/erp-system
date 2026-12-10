@@ -47,6 +47,7 @@ import AppBadge from "../components/ui/AppBadge";
 import AppCard from "../components/ui/AppCard";
 import { getReturnAmount } from "../utils/returnAmount.js";
 import { summarizeBonusRecords } from "../features/expenses/utils/bonusAnalytics.mjs";
+import { sumDailyClosingActualCash } from "../utils/dailyClosingCash.mjs";
 import { isActiveFinancialRecord } from "../features/expenses/utils/recordStatus.mjs";
 import { isArchivedProduct } from "../utils/pricingVisibility";
 import DashboardSkeleton from "../components/dashboard/skeleton/DashboardSkeleton";
@@ -648,6 +649,13 @@ function Dashboard() {
   const bonusesReliable = canSeeExpenses && !sourceFailed("bonuses") && !sourceFailed("branchDailyTargets");
   const closingsReliable = !sourceFailed("dailyClosings");
   const canSeeDailyClosings = canSeeBranchOverview;
+  const actualNetCash = canSeeDailyClosings && closingsReliable
+    ? sumDailyClosingActualCash(
+        dashboard.data.dailyClosings.filter((closing) =>
+          dateInRange(closing, range, ["businessDate", "date", "createdAt"])
+        )
+      )
+    : null;
   const targetBranches = currentModel.branches.filter((row) => Number(row.targetAmount) > 0);
   const targetTotal = targetBranches.reduce((sum, row) => sum + Number(row.targetAmount || 0), 0);
   const targetActual = targetBranches.reduce((sum, row) => sum + Number(row.netSales || 0), 0);
@@ -853,6 +861,7 @@ function Dashboard() {
         <MetricCard icon={FileBarChart2} tone="info" label={t("dashboard.executive.invoices")} value={salesReliable ? formatNumber(currentModel.summary.invoices, locale) : "—"} note={t("dashboard.executive.previousPeriod")} trend={salesReliable ? { value: invoiceGrowth || 0, label: invoiceTrend } : null} />
         <MetricCard icon={BarChart3} tone="primary" label={t("dashboard.executive.averageInvoice")} value={netSalesReliable ? formatMoney(currentModel.summary.averageInvoice, locale, currency) : "—"} note={t("dashboard.executive.averageInvoiceNote")} />
         {canSeeExpenses && <MetricCard icon={Wallet} tone="danger" label={t("dashboard.executive.expenses")} value={sourceFailed("expenses") ? "—" : formatMoney(currentModel.summary.expenses, locale, currency)} note={t("dashboard.executive.expensesNote")} />}
+        {canSeeDailyClosings && <MetricCard icon={Wallet} tone="success" label={t("dashboard.executive.actualNetCash")} value={closingsReliable ? formatMoney(actualNetCash, locale, currency) : "—"} note={t("dashboard.executive.actualNetCashNote")} />}
       </section>
 
       {(canSeeWaste || canSeeExpenses || (canSeeInventory && user?.role === "owner")) && (

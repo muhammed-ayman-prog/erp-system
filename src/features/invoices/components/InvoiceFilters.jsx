@@ -93,7 +93,7 @@ export default function InvoiceFilters(props) {
         })}
       </div>
       <AppFormField
-        label={t("common.search")}
+        label={tt("بحث في الفواتير والأصناف", "Search invoices and items")}
         style={{
           gridColumn: "1 / -1",
         }}
@@ -101,7 +101,10 @@ export default function InvoiceFilters(props) {
         <AppInput
           value={search}
           startIcon={<Search size={18} />}
-          placeholder={t("common.search")}
+          placeholder={tt(
+            "رقم الفاتورة أو اسم المنتج أو نوعه أو الزيت المباع...",
+            "Invoice number, product, product type, or sold oil..."
+          )}
           onChange={(e) =>
             setSearch(e.target.value)
           }

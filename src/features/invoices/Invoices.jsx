@@ -62,6 +62,7 @@ import useDropdown from "./hooks/useDropdown";
 import useReturns from "./hooks/useReturns";
 import useExchanges from "./hooks/useExchanges";
 import useReturnFilters from "./hooks/useReturnFilters";
+import { invoiceMatchesSearch, normalizeInvoiceSearchValue } from "./utils/invoiceItemSearch.js";
 import {
   buildExchangeRecordsForDisplay,
   buildExchangeReplacementRows,
@@ -323,6 +324,7 @@ const {
 
   branchFilter,
   showBranchFilter,
+  t,
 });
 const filteredReturns = useReturnFilters({
   returns,
@@ -347,25 +349,37 @@ const exchangeRecordsForDisplay = useMemo(
   () => buildExchangeRecordsForDisplay(exchanges, sales),
   [exchanges, sales]
 );
+const salesById = useMemo(
+  () => new Map(sales.map((sale) => [String(sale.id), sale])),
+  [sales]
+);
 
 const filteredExchanges = useMemo(() => exchangeRecordsForDisplay.filter((exchange) => {
-  const searchableText = [
+  const searchableText = normalizeInvoiceSearchValue([
     exchange.sourceInvoiceNumber,
     exchange.replacementInvoiceNumber,
     exchange.rootInvoiceNumber,
     exchange.customerName,
     exchange.employeeName,
     exchange.branchName,
-  ].filter(Boolean).join(" ").toLowerCase();
+  ].filter(Boolean).join(" "));
+  const sourceInvoice = salesById.get(String(exchange.sourceInvoiceId || ""));
+  const replacementInvoice = salesById.get(String(exchange.replacementInvoiceId || ""));
+  const matchInvoiceItems =
+    invoiceMatchesSearch(sourceInvoice, searchKey, t) ||
+    invoiceMatchesSearch(replacementInvoice, searchKey, t);
 
-  const matchSearch = !searchKey || searchableText.includes(searchKey);
+  const matchSearch =
+    !searchKey ||
+    searchableText.includes(normalizeInvoiceSearchValue(searchKey)) ||
+    matchInvoiceItems;
   const matchSeller = selectedSeller === "all" || exchange.employeeName === selectedSeller;
   const matchPayment = paymentFilter === "all" || paymentFilter === "cash";
   const matchBranch = !showBranchFilter || branchFilter === "all" || exchange.branchId === branchFilter;
   const matchDate = isDateInRange(exchange.businessDate || exchange.createdAt, fromDate, toDate);
 
   return matchSearch && matchSeller && matchPayment && matchBranch && matchDate;
-}), [exchangeRecordsForDisplay, searchKey, selectedSeller, paymentFilter, branchFilter, showBranchFilter, fromDate, toDate]);
+}), [exchangeRecordsForDisplay, salesById, searchKey, t, selectedSeller, paymentFilter, branchFilter, showBranchFilter, fromDate, toDate]);
 
 const combinedRows = useMemo(() => {
   // Ordinary invoices remain normal sale rows. Replacement documents get a

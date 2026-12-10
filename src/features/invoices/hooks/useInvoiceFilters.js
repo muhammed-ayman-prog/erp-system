@@ -2,6 +2,7 @@ import { useMemo } from "react";
 import {
   isFullyRefunded,
 } from "../utils/invoiceHelpers";
+import { invoiceMatchesSearch } from "../utils/invoiceItemSearch.js";
 import {
   isDateInRange,
 } from "../../../utils/dateFilter";
@@ -20,6 +21,7 @@ export default function useInvoiceFilters({
 
   branchFilter,
   showBranchFilter,
+  t,
 }) {
   const sellers = useMemo(() => {
     const list = sales
@@ -35,23 +37,7 @@ export default function useInvoiceFilters({
 
   const filteredInvoices = useMemo(() => {
     return sales.filter((s) => {
-      const searchableText = [
-  s.invoiceNumber,
-  s.customerName,
-  s.customerPhone,
-  s.employeeName,
-  s.branchName,
-  s.paymentMethod,
-  s.total,
-]
-  .filter(Boolean)
-  .join(" ")
-  .toLowerCase();
-
-
-const matchSearch =
-  !searchKey ||
-  searchableText.includes(searchKey);
+      const matchSearch = invoiceMatchesSearch(s, searchKey, t);
 
       const matchSales =
         selectedSeller === "all" ||
@@ -167,6 +153,7 @@ const matchSearch =
       toDate,
       branchFilter,
       showBranchFilter,
+      t,
     ]);
 
   return {

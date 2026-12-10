@@ -486,6 +486,8 @@ export const translations = {
       "averageInvoiceNote": "Ordinary invoice sales after discounts divided by completed invoices, excluding returns and exchange settlements.",
       "expenses": "Expenses",
       "expensesNote": "Shown separately; not net profit.",
+      "actualNetCash": "Total Actual Net Cash",
+      "actualNetCashNote": "Sum of actual net cash saved in daily closings for the selected period.",
       "operationsOverview": "Expenses, waste and employee financial activity",
       "operationsOverviewDescription": "Period totals and operational breakdowns within your permitted branch scope.",
       "wasteOverview": "Waste quantities",
