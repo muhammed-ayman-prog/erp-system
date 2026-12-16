@@ -32,6 +32,7 @@ const PurchasesV2 = lazy(() => import("./features/purchases/PurchasesV2"));
 const Invoices = lazy(() => import("./features/invoices/Invoices"));
 const Logs = lazy(() => import("./pages/Logs"));
 const Pricing = lazy(() => import("./pages/Pricing"));
+const TreasuryPage = lazy(() => import("./features/treasury/TreasuryPage"));
 const RequiredPasswordChange = lazy(() => import("./pages/RequiredPasswordChange"));
 const RequiredEmailChange = lazy(() => import("./pages/RequiredEmailChange"));
 
@@ -119,6 +120,11 @@ function App() {
               <Route element={<ProtectedRoute permissions={[PERMISSIONS.SALES_VIEW]} />}>
                 <Route path="/sales" element={<SalesPage />} />
               </Route>
+              {/* Branch treasury is restricted to the Owner role only. */}
+              <Route element={<ProtectedRoute ownerOnly />}>
+                <Route path="/treasury" element={<TreasuryPage />} />
+              </Route>
+
               {/* Daily Closing */}
               <Route
                 element={

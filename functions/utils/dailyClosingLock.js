@@ -21,6 +21,10 @@ async function commitDailyClosingWithLock({
   shardRefs,
   initialMutationVersions,
   closingData,
+  treasuryMovementRef = null,
+  treasuryMovementData = null,
+  treasurySummaryRef = null,
+  treasurySummaryData = null,
 }) {
   if (!db || !closingRef || !closingQuery || !lockRef || !branchId || !businessDate ||
       !Array.isArray(shardRefs) || !Array.isArray(initialMutationVersions) ||
@@ -29,11 +33,13 @@ async function commitDailyClosingWithLock({
   }
 
   await db.runTransaction(async (transaction) => {
-    const [existingSnapshot, currentLockSnapshot, ...currentShardSnapshots] = await Promise.all([
-      transaction.get(closingQuery),
-      transaction.get(lockRef),
-      ...shardRefs.map((ref) => transaction.get(ref)),
-    ]);
+    const readTargets = [closingQuery, lockRef, ...shardRefs];
+    if (treasurySummaryRef) readTargets.push(treasurySummaryRef);
+    const readSnapshots = await Promise.all(readTargets.map((target) => transaction.get(target)));
+    const existingSnapshot = readSnapshots[0];
+    const currentLockSnapshot = readSnapshots[1];
+    const currentShardSnapshots = readSnapshots.slice(2, 2 + shardRefs.length);
+    const treasurySummarySnapshot = treasurySummaryRef ? readSnapshots[2 + shardRefs.length] : null;
 
     if (existingSnapshot.docs.some((doc) => doc.data()?.status !== "reopened")) {
       throw new HttpsError("already-exists", "This business day is already closed");
@@ -59,6 +65,18 @@ async function commitDailyClosingWithLock({
     }
 
     transaction.create(closingRef, closingData);
+    if (treasuryMovementRef && treasuryMovementData) {
+      transaction.create(treasuryMovementRef, treasuryMovementData);
+    }
+    if (treasurySummaryRef && treasurySummaryData && treasuryMovementData) {
+      const currentSummary = treasurySummarySnapshot?.exists ? treasurySummarySnapshot.data() || {} : {};
+      transaction.set(treasurySummaryRef, {
+        ...treasurySummaryData,
+        cashDelta: Math.round(((Number(currentSummary.cashDelta) || 0) + (Number(treasuryMovementData.cashDelta) || 0)) * 100) / 100,
+        visaDelta: Math.round(((Number(currentSummary.visaDelta) || 0) + (Number(treasuryMovementData.visaDelta) || 0)) * 100) / 100,
+        instapayDelta: Math.round(((Number(currentSummary.instapayDelta) || 0) + (Number(treasuryMovementData.instapayDelta) || 0)) * 100) / 100,
+      });
+    }
     transaction.set(lockRef, {
       branchId,
       businessDate,

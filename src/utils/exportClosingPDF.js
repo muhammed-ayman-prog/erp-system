@@ -25,6 +25,27 @@ const TEXT = {
     shortage:
       "عجز",
 
+    mixed:
+      "اختلاف بين وسائل الدفع",
+
+    expectedVisa:
+      "الفيزا المتوقعة",
+
+    actualVisa:
+      "الفيزا الفعلية",
+
+    visaDifference:
+      "فرق الفيزا",
+
+    expectedInstapay:
+      "إنستاباي المتوقع",
+
+    actualInstapay:
+      "إنستاباي الفعلي",
+
+    instapayDifference:
+      "فرق إنستاباي",
+
     branch:
       "الفرع",
 
@@ -41,7 +62,7 @@ const TEXT = {
       "الكاش الفعلي",
 
     difference:
-      "الفرق",
+      "فرق الكاش",
 
     breakdown:
       "التفاصيل المالية",
@@ -122,6 +143,27 @@ const TEXT = {
     shortage:
       "Shortage",
 
+    mixed:
+      "Mixed payment differences",
+
+    expectedVisa:
+      "Expected Visa",
+
+    actualVisa:
+      "Actual Visa",
+
+    visaDifference:
+      "Visa Difference",
+
+    expectedInstapay:
+      "Expected InstaPay",
+
+    actualInstapay:
+      "Actual InstaPay",
+
+    instapayDifference:
+      "InstaPay Difference",
+
     branch:
       "Branch",
 
@@ -138,7 +180,7 @@ const TEXT = {
       "Actual Cash",
 
     difference:
-      "Difference",
+      "Cash Difference",
 
     breakdown:
       "Financial Breakdown",
@@ -265,52 +307,23 @@ const formatMoney = (
 
 };
 
-const getStatus = (
-  status,
-  lang
-) => {
-
-  const t =
-    TEXT[lang];
-
-  if (status === "matched") {
-
-    return {
-
-      label:
-        t.matched,
-
-      color:
-        [22, 163, 74]
-
-    };
-
+const getStatus = (item, lang) => {
+  const t = TEXT[lang];
+  const differences = [
+    item.difference ?? (Number(item.actualCash || 0) - Number(item.expectedCash || 0)),
+  ];
+  if (item.expectedVisa != null || item.actualVisa != null || item.visaDifference != null) {
+    differences.push(item.visaDifference ?? (Number(item.actualVisa || 0) - Number(item.expectedVisa || 0)));
   }
-
-  if (status === "over") {
-
-    return {
-
-      label:
-        t.over,
-
-      color:
-        [245, 158, 11]
-
-    };
-
+  if (item.expectedInstapay != null || item.actualInstapay != null || item.instapayDifference != null) {
+    differences.push(item.instapayDifference ?? (Number(item.actualInstapay || 0) - Number(item.expectedInstapay || 0)));
   }
-
-  return {
-
-    label:
-      t.shortage,
-
-      color:
-        [220, 38, 38]
-
-  };
-
+  const hasOver = differences.some((value) => Number(value) > 0);
+  const hasShortage = differences.some((value) => Number(value) < 0);
+  if (hasOver && hasShortage) return { label: t.mixed, color: [217, 119, 6] };
+  if (hasOver) return { label: t.over, color: [245, 158, 11] };
+  if (hasShortage) return { label: t.shortage, color: [220, 38, 38] };
+  return { label: t.matched, color: [22, 163, 74] };
 };
 
 // ======================================================
@@ -334,11 +347,7 @@ export const exportClosingPDF = async (
   const t =
     TEXT[lang];
 
-  const status =
-    getStatus(
-      item.differenceStatus,
-      lang
-    );
+  const status = getStatus(item, lang);
 
   // ======================================================
   // PDF
@@ -635,12 +644,19 @@ export const exportClosingPDF = async (
             ],
 
             [
-              formatMoney(
-                item.difference,
-                lang
-              ),
+              formatMoney(item.difference, lang),
               safeText(t.difference)
-            ]
+            ],
+            ...(item.expectedVisa != null || item.actualVisa != null || item.visaDifference != null ? [
+              [formatMoney(item.expectedVisa, lang), safeText(t.expectedVisa)],
+              [formatMoney(item.actualVisa, lang), safeText(t.actualVisa)],
+              [formatMoney(item.visaDifference, lang), safeText(t.visaDifference)],
+            ] : []),
+            ...(item.expectedInstapay != null || item.actualInstapay != null || item.instapayDifference != null ? [
+              [formatMoney(item.expectedInstapay, lang), safeText(t.expectedInstapay)],
+              [formatMoney(item.actualInstapay, lang), safeText(t.actualInstapay)],
+              [formatMoney(item.instapayDifference, lang), safeText(t.instapayDifference)],
+            ] : [])
 
           ]
 
@@ -679,11 +695,18 @@ export const exportClosingPDF = async (
 
             [
               t.difference,
-              formatMoney(
-                item.difference,
-                lang
-              )
-            ]
+              formatMoney(item.difference, lang)
+            ],
+            ...(item.expectedVisa != null || item.actualVisa != null || item.visaDifference != null ? [
+              [t.expectedVisa, formatMoney(item.expectedVisa, lang)],
+              [t.actualVisa, formatMoney(item.actualVisa, lang)],
+              [t.visaDifference, formatMoney(item.visaDifference, lang)],
+            ] : []),
+            ...(item.expectedInstapay != null || item.actualInstapay != null || item.instapayDifference != null ? [
+              [t.expectedInstapay, formatMoney(item.expectedInstapay, lang)],
+              [t.actualInstapay, formatMoney(item.actualInstapay, lang)],
+              [t.instapayDifference, formatMoney(item.instapayDifference, lang)],
+            ] : [])
 
           ]
 

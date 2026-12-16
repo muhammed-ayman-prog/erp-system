@@ -16,7 +16,8 @@ import {
   Users2,
   BadgeDollarSign,
   CalendarDays,
-  Target
+  Target,
+  Wallet
 } from "lucide-react";
 
 import {
@@ -190,6 +191,12 @@ export const NAVIGATION_ITEMS = [
 
         permission:
           PERMISSIONS.REPORTS_VIEW
+      },
+      {
+        label: "sidebar.treasury",
+        path: "/treasury",
+        icon: Wallet,
+        ownerOnly: true
       }
 
     ]

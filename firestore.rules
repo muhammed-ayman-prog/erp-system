@@ -568,5 +568,17 @@ match /dailyClosings/{closingId} {
   // Close/reopen operations are managed by callable Cloud Functions only.
   allow create, update, delete: if false;
 }
+
+// Branch treasury is a strictly Owner-only financial ledger. All writes are
+// performed by validated callable functions so clients cannot forge balances.
+match /branchTreasuryMovements/{movementId} {
+  allow read: if isLoggedIn() && isOwner();
+  allow create, update, delete: if false;
+}
+
+match /branchTreasuryMonthlySummaries/{summaryId} {
+  allow read: if isLoggedIn() && isOwner();
+  allow create, update, delete: if false;
+}
     }
   }

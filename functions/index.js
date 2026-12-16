@@ -4,7 +4,7 @@ const {
   isValidResetPassword,
   generateTemporaryPassword,
 } = require("./utils/passwordReset");
-const { FieldValue, Filter, Timestamp } = require("firebase-admin/firestore");
+const { FieldValue, FieldPath, Filter, Timestamp } = require("firebase-admin/firestore");
 const { withLog } = require("./utils/withLog");
 const { logAction } = require("./utils/log");
 const { normalizeUserEmail, isValidUserEmail, isInternalApsEmail } = require("./utils/userEmail");
@@ -16,6 +16,19 @@ const { getBusinessDateKey, getRecordBusinessDate: resolveRecordBusinessDate } =
 const { cancelRecordOnOpenBusinessDay, updateRecordOnOpenBusinessDay, createRecordOnOpenBusinessDay, isCancelledFinancialRecord } = require("./utils/expenseRecordMutations");
 const { getBusinessDayLockRef, normalizeBusinessDateKey, readBusinessDayMutationVersions } = require("./utils/businessDateGuard");
 const { commitDailyClosingWithLock } = require("./utils/dailyClosingLock");
+const {
+  VALID_TREASURY_ACCOUNTS,
+  VALID_TREASURY_EXPENSE_CATEGORIES,
+  canonicalTreasuryDate,
+  buildDailyClosingMovement,
+  buildDailyClosingReversal,
+  buildExpenseDeltas,
+  buildTransferDeltas,
+  reverseMovementDeltas,
+  treasuryMonthKey,
+  mergeTreasuryMonthlySummary,
+  roundMoney: roundTreasuryMoney,
+} = require("./utils/treasury");
 const { buildBranchBusinessDayQueries } = require("./utils/dailyClosingQueries");
 admin.initializeApp();
 
@@ -1811,6 +1824,18 @@ exports.createDailyClosing = onCall(
       };
 
       const closingRef = db.collection("dailyClosings").doc();
+      const treasuryMovementRef = db.collection("branchTreasuryMovements").doc(`daily_closing_${closingRef.id}`);
+      const treasuryMovementData = buildDailyClosingMovement({
+        closingId: closingRef.id,
+        closingData,
+      });
+      const treasurySummaryRef = getTreasuryMonthlySummaryRef(db, branchId, treasuryMovementData.businessDate);
+      const treasurySummaryData = {
+        branchId,
+        branchName,
+        businessMonth: treasuryMonthKey(treasuryMovementData.businessDate),
+        updatedAt: FieldValue.serverTimestamp(),
+      };
       const closingQuery = db.collection("dailyClosings")
         .where("branchId", "==", branchId)
         .where("businessDate", "==", storedBusinessDate);
@@ -1824,6 +1849,10 @@ exports.createDailyClosing = onCall(
         shardRefs: initialMutationCounters.shardRefs,
         initialMutationVersions: initialMutationCounters.mutationVersions,
         closingData,
+        treasuryMovementRef,
+        treasuryMovementData,
+        treasurySummaryRef,
+        treasurySummaryData,
       });
 
       const closingDataForLog = { ...closingData };
@@ -1899,6 +1928,52 @@ exports.reopenDailyClosing = onCall(
           );
         }
 
+        // Read the source ledger rows and deterministic reversal IDs before any
+        // writes. Reopening a day must atomically reverse its original treasury
+        // contribution so the balance never includes an open day.
+        const treasuryRows = await Promise.all(closedDocs.map(async (closingDoc) => {
+          const originalMovementRef = db.collection("branchTreasuryMovements").doc(`daily_closing_${closingDoc.id}`);
+          const reversalMovementRef = db.collection("branchTreasuryMovements").doc(`daily_closing_reversal_${closingDoc.id}`);
+          const [originalSnapshot, reversalSnapshot] = await Promise.all([
+            transaction.get(originalMovementRef),
+            transaction.get(reversalMovementRef),
+          ]);
+          return { closingDoc, originalMovementRef, reversalMovementRef, originalSnapshot, reversalSnapshot };
+        }));
+
+        const reversalPlans = [];
+        const summaryGroups = new Map();
+        for (const row of treasuryRows) {
+          // Older daily closings may not have been migrated yet. In that case
+          // the backfill will ignore the reopened closing and no balance entry
+          // should be invented for it.
+          if (!row.originalSnapshot.exists || row.reversalSnapshot.exists) continue;
+          const originalMovement = { id: row.originalMovementRef.id, ...row.originalSnapshot.data() };
+          const reversalData = buildDailyClosingReversal({
+            originalMovement,
+            closingId: row.closingDoc.id,
+            actor: { ...caller, uid: callerUid },
+            serverTimestamp: FieldValue.serverTimestamp(),
+          });
+          const summaryRef = getTreasuryMonthlySummaryRef(db, reversalData.branchId, reversalData.businessDate);
+          const group = summaryGroups.get(summaryRef.id) || {
+            summaryRef,
+            metadata: {
+              branchId: reversalData.branchId,
+              branchName: reversalData.branchName,
+              businessMonth: treasuryMonthKey(reversalData.businessDate),
+            },
+            deltas: { cashDelta: 0, visaDelta: 0, instapayDelta: 0 },
+          };
+          group.deltas.cashDelta += reversalData.cashDelta;
+          group.deltas.visaDelta += reversalData.visaDelta;
+          group.deltas.instapayDelta += reversalData.instapayDelta;
+          summaryGroups.set(summaryRef.id, group);
+          reversalPlans.push({ row, reversalData });
+        }
+        const summaryGroupRows = [...summaryGroups.values()];
+        const summarySnapshots = await Promise.all(summaryGroupRows.map((group) => transaction.get(group.summaryRef)));
+
         const lockData = lockSnap.exists ? lockSnap.data() || {} : {};
         const gateVersion = Number.isSafeInteger(Number(lockData.gateVersion))
           ? Number(lockData.gateVersion)
@@ -1913,6 +1988,18 @@ exports.reopenDailyClosing = onCall(
             updatedAt: FieldValue.serverTimestamp(),
           });
         }
+        for (const plan of reversalPlans) {
+          transaction.create(plan.row.reversalMovementRef, plan.reversalData);
+        }
+        summaryGroupRows.forEach((group, index) => {
+          applyTreasuryMonthlySummaryDelta(
+            transaction,
+            group.summaryRef,
+            summarySnapshots[index],
+            group.metadata,
+            group.deltas
+          );
+        });
         transaction.set(businessDayLockRef, {
           branchId,
           businessDate: storedBusinessDate,
@@ -1951,6 +2038,353 @@ exports.reopenDailyClosing = onCall(
           branchName,
           reopenedClosingCount: closedDocs.length,
         },
+      };
+    }
+  )
+);
+
+// -----------------------------------------------------------------------------
+// Branch Treasury: owner-only monthly branch balances and append-only movements.
+// Daily closing movements are written inside the daily-closing transaction above.
+// -----------------------------------------------------------------------------
+
+const getTreasuryBranch = async (db, branchId) => {
+  validateConcreteBranchId(branchId);
+  const branchSnap = await db.collection("branches").doc(branchId).get();
+  if (!branchSnap.exists || branchSnap.data()?.archived === true || branchSnap.data()?.isArchived === true ||
+      ["disabled", "inactive", "archived"].includes(String(branchSnap.data()?.status || "").toLowerCase())) {
+    throw new HttpsError("failed-precondition", "Branch is unavailable");
+  }
+  return { id: branchId, name: String(branchSnap.data()?.name || "") };
+};
+
+const getTreasuryMonthlySummaryRef = (db, branchId, businessDate) => {
+  const businessMonth = treasuryMonthKey(businessDate);
+  return db.collection("branchTreasuryMonthlySummaries").doc(`${branchId}__${businessMonth}`);
+};
+
+const applyTreasuryMonthlySummaryDelta = (transaction, summaryRef, summarySnapshot, metadata, deltas) => {
+  const merged = mergeTreasuryMonthlySummary(
+    summarySnapshot?.exists ? summarySnapshot.data() || {} : {},
+    metadata,
+    deltas
+  );
+  transaction.set(summaryRef, { ...merged, updatedAt: FieldValue.serverTimestamp() });
+};
+
+const getTreasuryActor = (caller, uid) => ({
+  createdBy: caller.name || caller.displayName || caller.email || "Owner",
+  createdById: uid,
+});
+
+exports.createBranchTreasuryExpense = onCall(
+  withLog({ action: "CREATE_BRANCH_TREASURY_EXPENSE", module: "BranchTreasury", severity: "warning" },
+    async (request) => {
+      const { uid, caller } = await requireRoles(request, ["owner"]);
+      const data = request.data || {};
+      const db = admin.firestore();
+      const branch = await getTreasuryBranch(db, data.branchId);
+      const account = String(data.account || "").trim().toLowerCase();
+      if (!VALID_TREASURY_ACCOUNTS.has(account)) throw new HttpsError("invalid-argument", "Invalid treasury account");
+      const category = String(data.category || "").trim().toLowerCase();
+      if (!VALID_TREASURY_EXPENSE_CATEGORIES.has(category)) throw new HttpsError("invalid-argument", "Invalid expense category");
+      const amount = validatePositiveAmount(data.amount, "expense amount");
+      const description = validateText(data.description, "expense description", 200, true);
+      const notes = validateText(data.notes, "expense notes", 1000);
+      const businessDate = validateBusinessDate(data.businessDate);
+      const canonicalDate = canonicalTreasuryDate(businessDate);
+      const requestId = validateText(data.requestId, "request ID", 80, true);
+      if (!/^[A-Za-z0-9_-]{12,80}$/.test(requestId)) throw new HttpsError("invalid-argument", "Invalid request ID");
+      const movementRef = db.collection("branchTreasuryMovements").doc(`expense_${uid}_${requestId}`);
+      const deltas = buildExpenseDeltas(account, amount);
+      const actor = getTreasuryActor(caller, uid);
+      const movement = {
+        ...deltas,
+        sourceType: "manual_expense",
+        sourceId: movementRef.id,
+        movementType: "expense",
+        branchId: branch.id,
+        branchName: branch.name,
+        businessDate: canonicalDate,
+        sourceBusinessDate: businessDate,
+        account,
+        amount: roundTreasuryMoney(amount),
+        category,
+        description,
+        notes,
+        requestId,
+        ...actor,
+        createdAt: FieldValue.serverTimestamp(),
+      };
+      const summaryRef = getTreasuryMonthlySummaryRef(db, branch.id, canonicalDate);
+      await db.runTransaction(async (transaction) => {
+        const existingSnapshot = await transaction.get(movementRef);
+        if (existingSnapshot.exists) {
+          const existing = existingSnapshot.data() || {};
+          const sameRequest = existing.createdById === uid && existing.branchId === branch.id &&
+            existing.amount === roundTreasuryMoney(amount) && existing.account === account &&
+            existing.category === category && existing.businessDate === canonicalDate &&
+            existing.description === description && existing.notes === notes;
+          if (!sameRequest) throw new HttpsError("already-exists", "Request ID was already used for another movement");
+          return;
+        }
+        const summarySnapshot = await transaction.get(summaryRef);
+        transaction.create(movementRef, movement);
+        applyTreasuryMonthlySummaryDelta(transaction, summaryRef, summarySnapshot, {
+          branchId: branch.id,
+          branchName: branch.name,
+          businessMonth: treasuryMonthKey(canonicalDate),
+        }, deltas);
+      });
+      return {
+        success: true,
+        branchId: branch.id,
+        targetId: movementRef.id,
+        targetName: description,
+        after: { amount, account, category, businessDate: canonicalDate, ...deltas },
+        logDetails: { amount, account, category, businessDate: canonicalDate, description },
+      };
+    }
+  )
+);
+
+exports.createBranchTreasuryTransfer = onCall(
+  withLog({ action: "CREATE_BRANCH_TREASURY_TRANSFER", module: "BranchTreasury", severity: "info" },
+    async (request) => {
+      const { uid, caller } = await requireRoles(request, ["owner"]);
+      const data = request.data || {};
+      const db = admin.firestore();
+      const branch = await getTreasuryBranch(db, data.branchId);
+      const fromAccount = String(data.fromAccount || "").trim().toLowerCase();
+      const toAccount = String(data.toAccount || "").trim().toLowerCase();
+      if (!VALID_TREASURY_ACCOUNTS.has(fromAccount) || !VALID_TREASURY_ACCOUNTS.has(toAccount)) {
+        throw new HttpsError("invalid-argument", "Invalid treasury account");
+      }
+      if (fromAccount === toAccount) throw new HttpsError("invalid-argument", "Choose two different accounts");
+      const amount = validatePositiveAmount(data.amount, "transfer amount");
+      const businessDate = validateBusinessDate(data.businessDate);
+      const canonicalDate = canonicalTreasuryDate(businessDate);
+      const description = validateText(data.description, "transfer description", 200);
+      const requestId = validateText(data.requestId, "request ID", 80, true);
+      if (!/^[A-Za-z0-9_-]{12,80}$/.test(requestId)) throw new HttpsError("invalid-argument", "Invalid request ID");
+      const movementRef = db.collection("branchTreasuryMovements").doc(`transfer_${uid}_${requestId}`);
+      const deltas = buildTransferDeltas(fromAccount, toAccount, amount);
+      const movement = {
+        ...deltas,
+        sourceType: "manual_transfer",
+        sourceId: movementRef.id,
+        movementType: "transfer",
+        branchId: branch.id,
+        branchName: branch.name,
+        businessDate: canonicalDate,
+        sourceBusinessDate: businessDate,
+        fromAccount,
+        toAccount,
+        amount: roundTreasuryMoney(amount),
+        description,
+        notes: validateText(data.notes, "transfer notes", 1000),
+        requestId,
+        ...getTreasuryActor(caller, uid),
+        createdAt: FieldValue.serverTimestamp(),
+      };
+      const summaryRef = getTreasuryMonthlySummaryRef(db, branch.id, canonicalDate);
+      await db.runTransaction(async (transaction) => {
+        const existingSnapshot = await transaction.get(movementRef);
+        if (existingSnapshot.exists) {
+          const existing = existingSnapshot.data() || {};
+          const sameRequest = existing.createdById === uid && existing.branchId === branch.id &&
+            existing.amount === roundTreasuryMoney(amount) && existing.fromAccount === fromAccount &&
+            existing.toAccount === toAccount && existing.businessDate === canonicalDate &&
+            existing.description === description && existing.notes === movement.notes;
+          if (!sameRequest) throw new HttpsError("already-exists", "Request ID was already used for another movement");
+          return;
+        }
+        const summarySnapshot = await transaction.get(summaryRef);
+        transaction.create(movementRef, movement);
+        applyTreasuryMonthlySummaryDelta(transaction, summaryRef, summarySnapshot, {
+          branchId: branch.id,
+          branchName: branch.name,
+          businessMonth: treasuryMonthKey(canonicalDate),
+        }, deltas);
+      });
+      return {
+        success: true,
+        branchId: branch.id,
+        targetId: movementRef.id,
+        targetName: description,
+        after: { amount, fromAccount, toAccount, businessDate: canonicalDate, ...deltas },
+        logDetails: { amount, fromAccount, toAccount, businessDate: canonicalDate, description },
+      };
+    }
+  )
+);
+
+exports.reverseBranchTreasuryMovement = onCall(
+  withLog({ action: "REVERSE_BRANCH_TREASURY_MOVEMENT", module: "BranchTreasury", severity: "warning" },
+    async (request) => {
+      const { uid, caller } = await requireRoles(request, ["owner"]);
+      const movementId = String(request.data?.movementId || "").trim();
+      if (!movementId || movementId.includes("/")) throw new HttpsError("invalid-argument", "Movement ID is required");
+      const db = admin.firestore();
+      const originalRef = db.collection("branchTreasuryMovements").doc(movementId);
+      const reversalRef = db.collection("branchTreasuryMovements").doc(`reversal_${movementId}`);
+      await db.runTransaction(async (transaction) => {
+        const [originalSnap, reversalSnap] = await Promise.all([
+          transaction.get(originalRef),
+          transaction.get(reversalRef),
+        ]);
+        if (!originalSnap.exists) throw new HttpsError("not-found", "Treasury movement not found");
+        if (reversalSnap.exists) throw new HttpsError("already-exists", "This movement has already been reversed");
+        const original = originalSnap.data() || {};
+        if (!["expense", "transfer"].includes(original.movementType)) {
+          throw new HttpsError("failed-precondition", "This movement cannot be reversed from this screen");
+        }
+        const deltas = reverseMovementDeltas(original);
+        const reversalDate = validateBusinessDate(request.data?.businessDate || getBusinessDateKey(new Date()));
+        const reversalData = {
+          ...deltas,
+          sourceType: "manual_reversal",
+          sourceId: movementId,
+          originalMovementId: movementId,
+          reversedMovementType: original.movementType,
+          movementType: "reversal",
+          branchId: original.branchId,
+          branchName: original.branchName || "",
+          businessDate: canonicalTreasuryDate(reversalDate),
+          sourceBusinessDate: reversalDate,
+          amount: roundTreasuryMoney(original.amount),
+          description: `Reversal: ${String(original.description || "Treasury movement").slice(0, 160)}`,
+          notes: validateText(request.data?.reason, "reversal reason", 1000),
+          ...getTreasuryActor(caller, uid),
+          createdAt: FieldValue.serverTimestamp(),
+        };
+        const summaryRef = getTreasuryMonthlySummaryRef(db, reversalData.branchId, reversalData.businessDate);
+        const summarySnapshot = await transaction.get(summaryRef);
+        transaction.create(reversalRef, reversalData);
+        applyTreasuryMonthlySummaryDelta(transaction, summaryRef, summarySnapshot, {
+          branchId: reversalData.branchId,
+          branchName: reversalData.branchName,
+          businessMonth: treasuryMonthKey(reversalData.businessDate),
+        }, deltas);
+      });
+      const originalData = await originalRef.get();
+      return {
+        success: true,
+        branchId: originalData.data()?.branchId || "",
+        targetId: reversalRef.id,
+        targetName: "Treasury movement reversal",
+        logDetails: { originalMovementId: movementId },
+      };
+    }
+  )
+);
+
+exports.backfillBranchTreasuryDailyClosings = onCall(
+  { timeoutSeconds: 540, memory: "1GiB" },
+  withLog({ action: "BACKFILL_BRANCH_TREASURY_CLOSINGS", module: "BranchTreasury", severity: "info" },
+    async (request) => {
+      await requireRoles(request, ["owner"]);
+      const db = admin.firestore();
+      const pageSize = 150;
+      let cursor = null;
+      let scanned = 0;
+      let migrated = 0;
+      let skipped = 0;
+
+      // Each page is processed transactionally. Source closings and deterministic
+      // ledger IDs are re-read, and monthly balance summaries are updated in the
+      // same transaction, so retries/reopens cannot duplicate a balance credit.
+      while (true) {
+        let pageQuery = db.collection("dailyClosings")
+          .where("status", "==", "closed")
+          .orderBy(FieldPath.documentId())
+          .limit(pageSize);
+        if (cursor) pageQuery = pageQuery.startAfter(cursor);
+        const page = await pageQuery.get();
+        if (page.empty) break;
+
+        const pageResult = await db.runTransaction(async (transaction) => {
+          const sourceSnapshots = await Promise.all(page.docs.map((doc) => transaction.get(doc.ref)));
+          const movementRefs = page.docs.map((doc) =>
+            db.collection("branchTreasuryMovements").doc(`daily_closing_${doc.id}`)
+          );
+          const movementSnapshots = await Promise.all(movementRefs.map((ref) => transaction.get(ref)));
+          const pendingMovements = [];
+          const summaryGroups = new Map();
+          let skippedCount = 0;
+
+          for (let index = 0; index < page.docs.length; index += 1) {
+            const sourceSnapshot = sourceSnapshots[index];
+            const movementSnapshot = movementSnapshots[index];
+            if (!sourceSnapshot.exists || sourceSnapshot.data()?.status !== "closed" || movementSnapshot.exists) {
+              skippedCount += 1;
+              continue;
+            }
+            const closingData = sourceSnapshot.data() || {};
+            if (!closingData.branchId || !closingData.businessDate) {
+              skippedCount += 1;
+              continue;
+            }
+            let movementData;
+            try {
+              movementData = buildDailyClosingMovement({
+                closingId: sourceSnapshot.id,
+                closingData,
+              });
+            } catch {
+              skippedCount += 1;
+              continue;
+            }
+            movementData.createdAt = closingData.createdAt || FieldValue.serverTimestamp();
+            movementData.migratedAt = FieldValue.serverTimestamp();
+            pendingMovements.push({ ref: movementRefs[index], data: movementData });
+
+            const summaryRef = getTreasuryMonthlySummaryRef(db, movementData.branchId, movementData.businessDate);
+            const group = summaryGroups.get(summaryRef.id) || {
+              summaryRef,
+              metadata: {
+                branchId: movementData.branchId,
+                branchName: movementData.branchName,
+                businessMonth: treasuryMonthKey(movementData.businessDate),
+              },
+              deltas: { cashDelta: 0, visaDelta: 0, instapayDelta: 0 },
+            };
+            group.deltas.cashDelta += movementData.cashDelta;
+            group.deltas.visaDelta += movementData.visaDelta;
+            group.deltas.instapayDelta += movementData.instapayDelta;
+            summaryGroups.set(summaryRef.id, group);
+          }
+
+          const summaryGroupRows = [...summaryGroups.values()];
+          const summarySnapshots = await Promise.all(summaryGroupRows.map((group) => transaction.get(group.summaryRef)));
+
+          for (const movement of pendingMovements) transaction.create(movement.ref, movement.data);
+          summaryGroupRows.forEach((group, index) => {
+            applyTreasuryMonthlySummaryDelta(
+              transaction,
+              group.summaryRef,
+              summarySnapshots[index],
+              group.metadata,
+              group.deltas
+            );
+          });
+          return { createdCount: pendingMovements.length, skippedCount };
+        });
+
+        scanned += page.size;
+        migrated += pageResult.createdCount;
+        skipped += pageResult.skippedCount;
+        cursor = page.docs[page.docs.length - 1];
+        if (page.size < pageSize) break;
+      }
+
+      return {
+        success: true,
+        migrated,
+        skipped,
+        scanned,
+        targetName: "Historical daily closing treasury movements",
+        logDetails: { migrated, skipped, scanned },
       };
     }
   )

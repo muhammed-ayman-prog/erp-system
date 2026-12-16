@@ -121,6 +121,14 @@ const AR_HEADERS = {
   rank: "الترتيب",
   oil: "الزيت",
   container: "العبوة",
+  description: "البيان",
+  cashBalance: "رصيد الكاش",
+  visaBalance: "رصيد الفيزا",
+  instapayBalance: "رصيد إنستاباي",
+  account: "الحساب",
+  openingBalance: "رصيد أول الشهر",
+  monthlyChange: "صافي حركة الشهر",
+  endingBalance: "رصيد نهاية الشهر",
   // APS_REPORT_EXCEL_HEADERS_PATCH: explicit labels for report export fields.
   ordinarySales: "المبيعات العادية",
   exchangeCount: "عدد عمليات الاستبدال",
@@ -178,6 +186,14 @@ const EN_HEADERS = {
   invoiceDocId: "Invoice Document ID",
   referenceId: "Reference ID",
   cancellationDetails: "Cancellation Details",
+  description: "Description",
+  cashBalance: "Cash Balance",
+  visaBalance: "Visa Balance",
+  instapayBalance: "InstaPay Balance",
+  account: "Account",
+  openingBalance: "Opening Balance",
+  monthlyChange: "Net Monthly Change",
+  endingBalance: "Month-End Balance",
   // APS_REPORT_EXCEL_HEADERS_PATCH: explicit labels for report export fields.
   ordinarySales: "Ordinary Sales",
   totalSales: "Total Sales Including Exchange Difference",
@@ -211,7 +227,7 @@ const MONEY_FIELDS = new Set([
   "previousNetSales", "expenses", "expenseAmount", "averageInvoice",
   "previousAverageInvoice", "target", "targetAmount", "total", "totalCost",
   "totalSales", "amount", "price", "unitCost", "cash", "visa", "instapay",
-  "peakSales", "quietSales", "sales",
+  "peakSales", "quietSales", "sales", "cashBalance", "visaBalance", "instapayBalance", "openingBalance", "monthlyChange", "endingBalance",
 ]);
 const PERCENT_FIELDS = new Set([
   "achievement", "growth", "salesGrowth", "invoiceGrowth", "averageInvoiceGrowth",

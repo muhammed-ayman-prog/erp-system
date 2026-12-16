@@ -114,12 +114,17 @@ const ENUM_LABELS = {
     approve_transfer_request: ["الموافقة على طلب تحويل", "Approve transfer request"], reject_transfer_request: ["رفض طلب تحويل", "Reject transfer request"], adjust_stock: ["تعديل المخزون", "Adjust stock"],
     create_expense: ["إضافة مصروف", "Create expense"], create_loan: ["إضافة سلفة", "Create loan"], create_bonus: ["إضافة حافز", "Create bonus"],
     login_success: ["تسجيل دخول", "Login success"], login_failed: ["فشل تسجيل الدخول", "Login failed"], logout: ["تسجيل خروج", "Logout"],
+    create_branch_treasury_expense: ["إضافة مصروف عام للخزنة", "Add Branch Treasury Expense"],
+    create_branch_treasury_transfer: ["تسييل بين حسابات الفرع", "Transfer Between Branch Accounts"],
+    reverse_branch_treasury_movement: ["عكس حركة خزنة", "Reverse Treasury Movement"],
+    backfill_branch_treasury_closings: ["ترحيل التقفيلات السابقة للخزنة", "Backfill Previous Daily Closings"],
   },
   module: {
     auth: ["تسجيل الدخول", "Authentication"], users: ["المستخدمون", "Users"], customers: ["العملاء", "Customers"], sales: ["المبيعات", "Sales"],
     returns: ["المرتجعات", "Returns"], inventory: ["المخزون", "Inventory"], products: ["المنتجات", "Products"], pricing: ["التسعير", "Pricing"],
     purchases: ["المشتريات", "Purchases"], expenses: ["المصروفات", "Expenses"], waste: ["الهالك", "Waste"], branches: ["الفروع", "Branches"],
-    daily_closing: ["التقفيل اليومي", "Daily closing"], reports: ["التقارير", "Reports"], operations: ["العمليات", "Operations"], settings: ["الإعدادات", "Settings"], system: ["النظام", "System"],
+    daily_closing: ["التقفيل اليومي", "Daily closing"], branch_treasury: ["الخزنة والحسابات", "Branch Treasury"],
+    reports: ["التقارير", "Reports"], operations: ["العمليات", "Operations"], settings: ["الإعدادات", "Settings"], system: ["النظام", "System"],
   },
 };
 

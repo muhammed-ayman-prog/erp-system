@@ -1,5 +1,6 @@
 import { theme } from "../theme";
 import { getBusinessDateKey } from "./businessDay";
+import { formatTreasuryPdfNumber } from "./treasuryPdfNumber";
 
 function safeSheetName(name, index) {
   const cleaned = String(name || `Sheet${index + 1}`)
@@ -72,6 +73,14 @@ const AR_HEADERS = {
   action: "الإجراء", module: "القسم", by: "بواسطة", note: "ملاحظات", reason: "السبب",
   type: "النوع", cash: "نقدي", visa: "فيزا", instapay: "إنستاباي",
   sales: "المبيعات",
+  description: "البيان",
+  cashBalance: "رصيد الكاش",
+  visaBalance: "رصيد الفيزا",
+  instapayBalance: "رصيد إنستاباي",
+  account: "الحساب",
+  openingBalance: "رصيد أول الشهر",
+  monthlyChange: "صافي حركة الشهر",
+  endingBalance: "رصيد نهاية الشهر",
   userName: "اسم المستخدم",
 };
 
@@ -84,7 +93,7 @@ function isIdentifierField(key = "") {
   return /(^id$|id$|code$|phone|mobile|barcode|sku|serial|invoice(?:number|no|code)$|account(?:number|no|code)$|date|time|year|month|zip|postal)/i.test(String(key));
 }
 
-function formatPdfValue(value, key, isArabic) {
+function formatPdfValue(value, key, isArabic, options = {}) {
   if (value === null || value === undefined || value === "") return "—";
   if (value instanceof Date) {
     return new Intl.DateTimeFormat(isArabic ? "ar-EG" : "en-GB", {
@@ -92,9 +101,9 @@ function formatPdfValue(value, key, isArabic) {
       ...(key === "createdAt" ? { hour: "2-digit", minute: "2-digit" } : {}),
     }).format(value);
   }
-  if (typeof value?.toDate === "function") return formatPdfValue(value.toDate(), key, isArabic);
+  if (typeof value?.toDate === "function") return formatPdfValue(value.toDate(), key, isArabic, options);
   if (typeof value === "object" && typeof value.seconds === "number") {
-    return formatPdfValue(new Date(value.seconds * 1000), key, isArabic);
+    return formatPdfValue(new Date(value.seconds * 1000), key, isArabic, options);
   }
   if (Array.isArray(value)) return value.map((item) => String(item ?? "")).join("، ");
   if (typeof value === "object") {
@@ -102,7 +111,14 @@ function formatPdfValue(value, key, isArabic) {
   }
   if (typeof value === "number" && Number.isFinite(value)) {
     if (isIdentifierField(key)) return String(value);
-    return new Intl.NumberFormat(isArabic ? "ar-EG" : "en-US", { minimumFractionDigits: 0, maximumFractionDigits: 0 }).format(Math.abs(value) < 0.5 ? 0 : value);
+    if (options.forceLtrNumbers) {
+      const signed = (options.signedNumberFields || []).includes(key);
+      return formatTreasuryPdfNumber(value, { signed, zeroAsDash: signed });
+    }
+    return new Intl.NumberFormat(isArabic ? "ar-EG" : "en-US", {
+      minimumFractionDigits: 0,
+      maximumFractionDigits: 0,
+    }).format(Math.abs(value) < 0.5 ? 0 : value);
   }
   return String(value);
 }
@@ -114,19 +130,61 @@ function isAuditLogSection(data) {
   );
 }
 
-function tableRows(data, isArabic) {
+function tableRows(data, isArabic, formatOptions = {}) {
   if (!Array.isArray(data) || data.length === 0) {
     return {
       head: [[isArabic ? "البيانات" : "Data"]],
       body: [[isArabic ? "لا توجد بيانات" : "No data"]],
+      columns: [],
     };
   }
   const sourceColumns = [...new Set(data.flatMap((row) => Object.keys(row || {})))];
   const columns = isArabic ? [...sourceColumns].reverse() : sourceColumns;
   return {
+    columns,
     head: [columns.map((column) => headerLabel(column, isArabic))],
-    body: data.map((row) => columns.map((column) => formatPdfValue(row?.[column], column, isArabic))),
+    body: data.map((row) => columns.map((column) => formatPdfValue(row?.[column], column, isArabic, formatOptions))),
   };
+}
+
+function treasurySummaryGrid(summary, isArabic) {
+  const cells = (Array.isArray(summary) ? summary : []).map((row) => {
+    const label = String(row?.[0] ?? "—");
+    const value = formatPdfValue(row?.[1], "amount", isArabic, { forceLtrNumbers: true });
+    return `${label}\n${value}`;
+  });
+  const rows = [];
+  for (let offset = 0; offset < cells.length; offset += 4) {
+    const row = ["", "", "", ""];
+    cells.slice(offset, offset + 4).forEach((cell, index) => {
+      row[isArabic ? 3 - index : index] = cell;
+    });
+    rows.push(row);
+  }
+  return rows;
+}
+
+function treasuryColumnStyles(columns, isArabic) {
+  const widths = {
+    date: 27,
+    branchName: 33,
+    description: 58,
+    cash: 20,
+    visa: 20,
+    instapay: 20,
+    cashBalance: 24,
+    visaBalance: 24,
+    instapayBalance: 24,
+  };
+  const styles = {};
+  columns.forEach((key, index) => {
+    styles[index] = {
+      cellWidth: widths[key] || 22,
+      halign: key === "description" ? (isArabic ? "right" : "left")
+        : (key === "date" || key === "branchName" ? "center" : "right"),
+    };
+  });
+  return styles;
 }
 
 export async function exportReportBundleToPDF(bundle, fileName = "APS_Report") {
@@ -171,28 +229,73 @@ export async function exportReportBundleToPDF(bundle, fileName = "APS_Report") {
   });
   currentY += 8;
 
-  if (Array.isArray(bundle?.summary) && bundle.summary.length) {
-    const summaryHead = isArabic ? ["القيمة", "المؤشر"] : ["Metric", "Value"];
-    const summaryBody = isArabic
-      ? bundle.summary.map((row) => [row?.[1] ?? "—", row?.[0] ?? "—"])
-      : bundle.summary.map((row) => [row?.[0] ?? "—", row?.[1] ?? "—"]);
-    autoTable(doc, {
-      startY: currentY,
-      head: [summaryHead],
-      body: summaryBody,
-      theme: "grid",
-      styles: {
-        font,
-        fontSize: 9,
-        cellPadding: 3,
-        halign: isArabic ? "right" : "left",
-        valign: "middle",
-      },
-      headStyles: { fillColor: brand, textColor: [255, 255, 255], fontStyle: "normal" },
-      alternateRowStyles: { fillColor: [245, 248, 252] },
-      margin: { left: 14, right: 14 },
+  const isTreasuryReport = bundle?.reportType === "treasury";
+  const pdfFormatOptions = {
+    forceLtrNumbers: isTreasuryReport,
+    signedNumberFields: isTreasuryReport ? ["cash", "visa", "instapay"] : [],
+  };
+
+  if (isTreasuryReport && bundle?.currencyNote) {
+    doc.setFont(font, "normal");
+    doc.setFontSize(8);
+    doc.setTextColor(...muted);
+    doc.text(String(bundle.currencyNote), isArabic ? 280 : 14, currentY, {
+      align: isArabic ? "right" : "left",
     });
-    currentY = doc.lastAutoTable.finalY + 7;
+    currentY += 6;
+  }
+
+  if (Array.isArray(bundle?.summary) && bundle.summary.length) {
+    if (isTreasuryReport) {
+      autoTable(doc, {
+        startY: currentY,
+        body: treasurySummaryGrid(bundle.summary, isArabic),
+        theme: "grid",
+        styles: {
+          font,
+          fontSize: 8.2,
+          cellPadding: { top: 2.4, right: 2, bottom: 2.4, left: 2 },
+          halign: "center",
+          valign: "middle",
+          overflow: "linebreak",
+          lineColor: [222, 226, 232],
+          lineWidth: 0.2,
+          textColor: [36, 52, 71],
+        },
+        alternateRowStyles: { fillColor: [245, 248, 252] },
+        margin: { left: 14, right: 14 },
+        columnStyles: {
+          0: { cellWidth: 67 },
+          1: { cellWidth: 67 },
+          2: { cellWidth: 67 },
+          3: { cellWidth: 67 },
+        },
+        rowPageBreak: "avoid",
+      });
+      currentY = doc.lastAutoTable.finalY + 5;
+    } else {
+      const summaryHead = isArabic ? ["القيمة", "المؤشر"] : ["Metric", "Value"];
+      const summaryBody = isArabic
+        ? bundle.summary.map((row) => [row?.[1] ?? "—", row?.[0] ?? "—"])
+        : bundle.summary.map((row) => [row?.[0] ?? "—", row?.[1] ?? "—"]);
+      autoTable(doc, {
+        startY: currentY,
+        head: [summaryHead],
+        body: summaryBody,
+        theme: "grid",
+        styles: {
+          font,
+          fontSize: 9,
+          cellPadding: 3,
+          halign: isArabic ? "right" : "left",
+          valign: "middle",
+        },
+        headStyles: { fillColor: brand, textColor: [255, 255, 255], fontStyle: "normal" },
+        alternateRowStyles: { fillColor: [245, 248, 252] },
+        margin: { left: 14, right: 14 },
+      });
+      currentY = doc.lastAutoTable.finalY + 7;
+    }
   }
 
   (bundle?.sections || []).forEach((section) => {
@@ -209,7 +312,7 @@ export async function exportReportBundleToPDF(bundle, fileName = "APS_Report") {
     });
     currentY += 3;
     const isAuditLogs = isArabic && isAuditLogSection(section.data);
-    const { head, body } = tableRows(section.data, isArabic);
+    const { head, body, columns } = tableRows(section.data, isArabic, pdfFormatOptions);
     autoTable(doc, {
       startY: currentY,
       head,
@@ -217,12 +320,14 @@ export async function exportReportBundleToPDF(bundle, fileName = "APS_Report") {
       theme: "grid",
       styles: {
         font,
-        // Compact audit rows slightly so a single trailing event is less likely
-        // to spill onto an almost-empty final page.
-        fontSize: isAuditLogs ? 7 : 7.5,
-        cellPadding: isAuditLogs
-          ? { top: 1.15, right: 1.4, bottom: 1.15, left: 1.4 }
-          : 2,
+        // Treasury uses compact, explicitly sized columns so the full ledger
+        // stays readable and small monthly exports usually fit on one page.
+        fontSize: isTreasuryReport ? 7.4 : (isAuditLogs ? 7 : 7.5),
+        cellPadding: isTreasuryReport
+          ? { top: 1.25, right: 1.3, bottom: 1.25, left: 1.3 }
+          : (isAuditLogs
+            ? { top: 1.15, right: 1.4, bottom: 1.15, left: 1.4 }
+            : 2),
         overflow: "linebreak",
         halign: isArabic ? "right" : "left",
         valign: "middle",
@@ -230,6 +335,7 @@ export async function exportReportBundleToPDF(bundle, fileName = "APS_Report") {
       headStyles: { fillColor: brand, textColor: [255, 255, 255], fontStyle: "normal", halign: isArabic ? "right" : "left" },
       alternateRowStyles: { fillColor: [245, 248, 252] },
       margin: { left: 14, right: 14, ...(isAuditLogs ? { bottom: 11 } : {}) },
+      ...(isTreasuryReport ? { columnStyles: treasuryColumnStyles(columns, isArabic) } : {}),
       rowPageBreak: "avoid",
       showHead: "everyPage",
     });

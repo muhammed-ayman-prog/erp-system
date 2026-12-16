@@ -11,6 +11,7 @@ function createHarness({ mutationVersion = 2, lockStatus = "open", existingStatu
   const shardVersions = Array.from({ length: 32 }, () => mutationVersion ?? 0);
   const initialMutationVersions = shardVersions.slice();
   const closingQuery = { kind: "closing-query" };
+  const treasurySummaryRef = { id: "rehab__2026-12" };
   const db = {
     async runTransaction(callback) {
       calls.transactionCount += 1;
@@ -25,6 +26,9 @@ function createHarness({ mutationVersion = 2, lockStatus = "open", existingStatu
           if (target === closingQuery) {
             return { docs: existingStatuses.map((status) => ({ data: () => ({ status }) })) };
           }
+          if (target === treasurySummaryRef) {
+            return { exists: false, data: () => ({}) };
+          }
           const shardIndex = shardRefs.indexOf(target);
           assert.notEqual(shardIndex, -1);
           return {
@@ -37,7 +41,7 @@ function createHarness({ mutationVersion = 2, lockStatus = "open", existingStatu
       });
     },
   };
-  return { db, calls, closingRef, lockRef, closingQuery, shardRefs, shardVersions, initialMutationVersions };
+  return { db, calls, closingRef, lockRef, closingQuery, treasurySummaryRef, shardRefs, shardVersions, initialMutationVersions };
 }
 
 const baseArgs = (harness, overrides = {}) => ({
@@ -102,4 +106,37 @@ test("permits a replacement closing after the previous closing was reopened", as
   await commitDailyClosingWithLock(baseArgs(harness));
   assert.equal(harness.calls.created.length, 1);
   assert.equal(harness.calls.set[0].data.status, "closed");
+});
+
+
+test("commits the treasury movement atomically with the daily closing", async () => {
+  const harness = createHarness();
+  const treasuryMovementRef = { id: "daily_closing_closing-1" };
+  const treasuryMovementData = { sourceType: "daily_closing", cashDelta: 1000, visaDelta: 200, instapayDelta: 50 };
+  await commitDailyClosingWithLock(baseArgs(harness, { treasuryMovementRef, treasuryMovementData }));
+  assert.equal(harness.calls.created.length, 2);
+  assert.equal(harness.calls.created[0].ref, harness.closingRef);
+  assert.equal(harness.calls.created[1].ref, treasuryMovementRef);
+  assert.deepEqual(harness.calls.created[1].data, treasuryMovementData);
+});
+
+
+test("updates the branch monthly summary atomically with the daily closing", async () => {
+  const harness = createHarness();
+  const treasuryMovementRef = { id: "daily_closing_closing-2" };
+  const treasuryMovementData = { sourceType: "daily_closing", cashDelta: 1250, visaDelta: 500, instapayDelta: 250 };
+  const treasurySummaryRef = harness.treasurySummaryRef;
+  const treasurySummaryData = { branchId: "rehab", branchName: "El Rehab", businessMonth: "2026-12" };
+  await commitDailyClosingWithLock(baseArgs(harness, {
+    treasuryMovementRef,
+    treasuryMovementData,
+    treasurySummaryRef,
+    treasurySummaryData,
+  }));
+  assert.equal(harness.calls.created.length, 2);
+  const summaryWrite = harness.calls.set.find((entry) => entry.ref === treasurySummaryRef);
+  assert.ok(summaryWrite);
+  assert.equal(summaryWrite.data.cashDelta, 1250);
+  assert.equal(summaryWrite.data.visaDelta, 500);
+  assert.equal(summaryWrite.data.instapayDelta, 250);
 });
