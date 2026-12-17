@@ -8,7 +8,7 @@ import {
   where,
 } from "firebase/firestore";
 import { db } from "../firebaseDb";
-import { useEffect, useState, useMemo, useLayoutEffect } from "react";
+import { useEffect, useState, useMemo, useLayoutEffect, useCallback } from "react";
 import Topbar from "../components/Topbar";
 import { useAuth } from "../store/useAuth";
 import { useTranslate } from "../useTranslate";
@@ -17,6 +17,11 @@ import { theme } from "../theme";
 import { getBranchScopedCollection, subscribeBranchScopedCollection } from "../constants/branches";
 import { getBranchScope, getEffectiveBranchId } from "../utils/branchAccess";
 import { getCustomProductCategories } from "../utils/productCategories";
+import { getProductInventoryMovements, matchesInventoryProductCategory } from "../utils/inventoryProductMovements";
+import { PURCHASE_CATEGORIES } from "../features/purchases/constants/purchaseCategories";
+import AppCard from "../components/ui/AppCard";
+import AppButton from "../components/ui/AppButton";
+import InventoryProductDetailsModal from "../features/inventory/InventoryProductDetailsModal";
 import { isArchivedProduct } from "../utils/pricingVisibility";
 import { getBusinessMonthKey, getRecordBusinessDate } from "../utils/businessDay";
 import {
@@ -27,6 +32,7 @@ import {
 import useIsMobile from "../hooks/useIsMobile";
 
 const EMPTY_ROWS = [];
+const EMPTY_MOVEMENTS = { incoming: [], outgoing: [] };
 export default function Inventory() {
   const { user } = useAuth();
   const isMobile = useIsMobile();
@@ -61,7 +67,21 @@ const adjustments = operationsState.scope === branchToUse ? operationsState.adju
   const [stockState, setStockState] = useState({ scope: "", rows: [] });
   const stockData = stockState.scope === branchToUse ? stockState.rows : EMPTY_ROWS;
   const [search, setSearch] = useState("");
+  const [selectedCategory, setSelectedCategory] = useState("all");
+  const [selectedProduct, setSelectedProduct] = useState(null);
   const [selectedMonth, setSelectedMonth] = useState(() => getBusinessMonthKey(new Date()));
+  const closeProductDetails = useCallback(() => setSelectedProduct(null), []);
+  const selectedProductMovements = useMemo(() => {
+    if (!selectedProduct) return EMPTY_MOVEMENTS;
+    return getProductInventoryMovements({
+      productId: selectedProduct.id,
+      stockRows: stockData,
+      transfers,
+      adjustments,
+      branchId: branchToUse,
+      monthKey: selectedMonth,
+    });
+  }, [selectedProduct, stockData, transfers, adjustments, branchToUse, selectedMonth]);
   useLayoutEffect(() => {
   let active = true;
   if (!user || !branchToUse || (user.role !== "owner" && branchToUse === "all")) {
@@ -196,16 +216,25 @@ useEffect(() => {
   const filtered = useMemo(() => {
   return products.filter((product) =>
     !isArchivedProduct(product) &&
-    (product.name || "").toLowerCase().includes(search.toLowerCase())
+    (product.name || "").toLowerCase().includes(search.toLowerCase()) &&
+    matchesInventoryProductCategory(product, selectedCategory)
   );
-}, [products, search]);
+}, [products, search, selectedCategory]);
 
 // Custom ready-product categories are stored on product documents, so the
 // Inventory page can render them dynamically without a separate collection.
 const customInventoryCategories = useMemo(
-  () => getCustomProductCategories(products, "en"),
-  [products]
+  () => getCustomProductCategories(products, lang === "ar" ? "ar" : "en"),
+  [products, lang]
 );
+const inventoryCategories = useMemo(() => [
+  ...PURCHASE_CATEGORIES,
+  ...customInventoryCategories.map((category) => ({
+    id: `custom:${category.key}`,
+    label: category.name,
+    isCustom: true,
+  })),
+], [customInventoryCategories]);
 
 const emptyStats = {
   opening: 0,
@@ -213,11 +242,13 @@ const emptyStats = {
   outQty: 0,
   closing: 0
 };
-const renderSection = (title, type, isSub = false, customCategoryKey = null) => {
+const renderSection = (title, type, isSub = false, customCategoryKey = null, categoryFilter = null) => {
   const items = filtered
   .filter(p => {
     const sub = (p.subCategory || "").toLowerCase().trim();
     const cat = (p.category || "").toLowerCase().trim();
+
+    if (categoryFilter) return categoryFilter(p);
 
     if (customCategoryKey) {
       return String(p.type || "").toLowerCase() === "product" &&
@@ -331,6 +362,16 @@ const isLowStock =
         return (
           <div
   key={p.id}
+  role="button"
+  tabIndex={0}
+  aria-label={`${tt("عرض تفاصيل حركات", "View movement details for")} ${p.name}`}
+  onClick={() => setSelectedProduct(p)}
+  onKeyDown={(event) => {
+    if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault();
+      setSelectedProduct(p);
+    }
+  }}
   style={{
     display: "flex",
     flexDirection: "column",
@@ -747,6 +788,21 @@ return (
     }}
   />
 </div>
+
+<AppCard>
+  <div style={{ display: "flex", gap: theme.spacing.sm, flexWrap: "wrap" }}>
+    {inventoryCategories.map((category) => (
+      <AppButton
+        key={category.id}
+        variant={selectedCategory === category.id ? "primary" : "secondary"}
+        onClick={() => setSelectedCategory(category.id)}
+      >
+        {category.isCustom ? category.label : t(category.label)}
+      </AppButton>
+    ))}
+  </div>
+</AppCard>
+
       {filtered.length === 0 && selectedBranch && (
   <p style={{
     opacity: 0.6,
@@ -774,6 +830,17 @@ return (
     {renderSection("Bottles", "Bottle", true)}
     {renderSection("Samples", "samples", true)}
     {renderSection("Boxes", "Box", true)}
+    {selectedCategory === "containers" && renderSection(
+      tt("عبوات أخرى", "Other containers"),
+      "other-containers",
+      false,
+      null,
+      (product) => {
+        const subCategory = String(product.subCategory || "").trim().toLowerCase();
+        return matchesInventoryProductCategory(product, "containers") &&
+          !["bottle", "box", "samples"].includes(subCategory);
+      }
+    )}
     {renderSection("Original", "Original")}
     {customInventoryCategories.map((category) =>
       renderSection(category.name, `custom:${category.key}`, false, category.key)
@@ -781,6 +848,13 @@ return (
   </>
 )}
 
+      <InventoryProductDetailsModal
+        open={Boolean(selectedProduct)}
+        onClose={closeProductDetails}
+        product={selectedProduct}
+        movements={selectedProductMovements}
+        monthKey={selectedMonth}
+      />
     </div>
   );
 }
