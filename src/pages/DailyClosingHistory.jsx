@@ -23,6 +23,7 @@ import {
 } from "lucide-react";
 import { createPortal } from "react-dom";
 import { collection } from "firebase/firestore";
+import { useSearchParams } from "react-router-dom";
 
 import AsyncActionButton from "../components/ui/AsyncActionButton";
 import { db } from "../firebaseDb";
@@ -148,7 +149,21 @@ export default function DailyClosingHistory() {
   const { selectedBranch } = useApp();
   const { lang, t } = useTranslate();
   const isMobile = useIsMobile();
-  const branchToUse = getEffectiveBranchId(user, selectedBranch);
+  const [searchParams] = useSearchParams();
+  const isOwner = String(user?.role || "").trim().toLowerCase() === "owner";
+  const requestedBranchId = String(searchParams.get("branchId") || "").trim();
+  const requestedBusinessDateValue = String(searchParams.get("businessDate") || "").trim();
+  const notificationBranchId = isOwner &&
+    /^[A-Za-z0-9_-]{1,150}$/.test(requestedBranchId) &&
+    !["all", "__all_assigned__"].includes(requestedBranchId)
+    ? requestedBranchId
+    : "";
+  const notificationBusinessDate = isOwner && requestedBusinessDateValue
+    ? normalizeBusinessDateKey(requestedBusinessDateValue)
+    : "";
+  // Owner notifications may focus the history page on the affected branch,
+  // even when the global branch selector is currently set to another branch.
+  const branchToUse = notificationBranchId || getEffectiveBranchId(user, selectedBranch);
 
   const [closingsState, setClosingsState] = useState({ scope: "", rows: EMPTY_CLOSINGS });
   const [historyRequestState, setHistoryRequestState] = useState({
@@ -159,6 +174,7 @@ export default function DailyClosingHistory() {
   const [reloadKey, setReloadKey] = useState(0);
   const [search, setSearch] = useState("");
   const [selectedClosingId, setSelectedClosingId] = useState(null);
+  const autoOpenedNotificationClosingId = useRef(null);
   const [sortBy, setSortBy] = useState("latest");
 
   const { loading, loadError } = deriveDailyClosingHistoryLoadState(
@@ -168,6 +184,40 @@ export default function DailyClosingHistory() {
   );
   const closings = closingsState.scope === branchToUse ? closingsState.rows : EMPTY_CLOSINGS;
   const currentClosings = useMemo(() => groupDailyClosingRevisions(closings), [closings]);
+  const notificationTargetClosing = useMemo(() => {
+    if (!notificationBranchId || !notificationBusinessDate) return null;
+    return currentClosings.find((item) =>
+      !item.isReopenedOnly &&
+      item.branchId === notificationBranchId &&
+      normalizeBusinessDateKey(item.businessDate) === notificationBusinessDate
+    ) || null;
+  }, [currentClosings, notificationBranchId, notificationBusinessDate]);
+
+  const notificationTargetClosingId = notificationTargetClosing?.id || null;
+
+  useEffect(() => {
+    if (
+      loading ||
+      !notificationTargetClosingId ||
+      autoOpenedNotificationClosingId.current === notificationTargetClosingId
+    ) {
+      return undefined;
+    }
+
+    let active = true;
+    // Defer the selection update until after the effect setup. This avoids a
+    // synchronous state update during the effect and prevents reopening the
+    // same notification modal after the Owner intentionally closes it.
+    Promise.resolve().then(() => {
+      if (!active) return;
+      autoOpenedNotificationClosingId.current = notificationTargetClosingId;
+      setSelectedClosingId(notificationTargetClosingId);
+    });
+
+    return () => {
+      active = false;
+    };
+  }, [loading, notificationTargetClosingId]);
 
   useEffect(() => {
     if (!branchToUse) return undefined;

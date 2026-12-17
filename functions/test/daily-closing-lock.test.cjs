@@ -121,6 +121,28 @@ test("commits the treasury movement atomically with the daily closing", async ()
 });
 
 
+test("creates mismatch notifications atomically with the committed daily closing", async () => {
+  const harness = createHarness();
+  const notificationRef = { id: "daily_closing_mismatch_closing-1_owner-1" };
+  const notificationData = {
+    userId: "owner-1",
+    kind: "daily_closing",
+    type: "DAILY_CLOSING_MISMATCH",
+    branchId: "branch-1",
+    businessDate: "2026-12-3",
+    closingId: "closing-1",
+  };
+
+  await commitDailyClosingWithLock(baseArgs(harness, {
+    notificationWrites: [{ ref: notificationRef, data: notificationData }],
+  }));
+
+  assert.equal(harness.calls.created.length, 2);
+  assert.equal(harness.calls.created[0].ref, harness.closingRef);
+  assert.equal(harness.calls.created[1].ref, notificationRef);
+  assert.deepEqual(harness.calls.created[1].data, notificationData);
+});
+
 test("updates the branch monthly summary atomically with the daily closing", async () => {
   const harness = createHarness();
   const treasuryMovementRef = { id: "daily_closing_closing-2" };

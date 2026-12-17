@@ -30,6 +30,12 @@ const {
   roundMoney: roundTreasuryMoney,
 } = require("./utils/treasury");
 const { buildBranchBusinessDayQueries } = require("./utils/dailyClosingQueries");
+const {
+  MISMATCH_TYPE: DAILY_CLOSING_MISMATCH_TYPE,
+  isDailyClosingMismatch,
+  isActiveOwnerProfile,
+  buildDailyClosingMismatchNotification,
+} = require("./utils/dailyClosingNotifications");
 admin.initializeApp();
 
 // Resolve a salesperson login to the employee rows used by POS invoices.
@@ -1824,6 +1830,32 @@ exports.createDailyClosing = onCall(
       };
 
       const closingRef = db.collection("dailyClosings").doc();
+      const notificationWrites = [];
+      if (isDailyClosingMismatch(closingData)) {
+        // Query owner profiles only for a non-matching close. Notification
+        // documents are committed in the same transaction as the closing,
+        // so a rejected/retried close cannot leave a premature alert.
+        const ownersSnapshot = await db.collection("users").where("role", "==", "owner").get();
+        const activeOwnerIds = ownersSnapshot.docs
+          .filter((ownerDoc) => isActiveOwnerProfile(ownerDoc.data() || {}))
+          .map((ownerDoc) => ownerDoc.id);
+
+        activeOwnerIds.forEach((ownerUid) => {
+          const notificationRef = db.collection("notifications").doc(
+            `daily_closing_mismatch_${closingRef.id}_${ownerUid}`
+          );
+          notificationWrites.push({
+            ref: notificationRef,
+            data: buildDailyClosingMismatchNotification({
+              userId: ownerUid,
+              closingId: closingRef.id,
+              closingData,
+              createdAt: FieldValue.serverTimestamp(),
+            }),
+          });
+        });
+      }
+
       const treasuryMovementRef = db.collection("branchTreasuryMovements").doc(`daily_closing_${closingRef.id}`);
       const treasuryMovementData = buildDailyClosingMovement({
         closingId: closingRef.id,
@@ -1853,6 +1885,7 @@ exports.createDailyClosing = onCall(
         treasuryMovementData,
         treasurySummaryRef,
         treasurySummaryData,
+        notificationWrites,
       });
 
       const closingDataForLog = { ...closingData };
@@ -1934,11 +1967,22 @@ exports.reopenDailyClosing = onCall(
         const treasuryRows = await Promise.all(closedDocs.map(async (closingDoc) => {
           const originalMovementRef = db.collection("branchTreasuryMovements").doc(`daily_closing_${closingDoc.id}`);
           const reversalMovementRef = db.collection("branchTreasuryMovements").doc(`daily_closing_reversal_${closingDoc.id}`);
-          const [originalSnapshot, reversalSnapshot] = await Promise.all([
+          const notificationQuery = isDailyClosingMismatch(closingDoc.data() || {})
+            ? db.collection("notifications").where("closingId", "==", closingDoc.id)
+            : null;
+          const [originalSnapshot, reversalSnapshot, notificationSnapshot] = await Promise.all([
             transaction.get(originalMovementRef),
             transaction.get(reversalMovementRef),
+            notificationQuery ? transaction.get(notificationQuery) : Promise.resolve(null),
           ]);
-          return { closingDoc, originalMovementRef, reversalMovementRef, originalSnapshot, reversalSnapshot };
+          return {
+            closingDoc,
+            originalMovementRef,
+            reversalMovementRef,
+            originalSnapshot,
+            reversalSnapshot,
+            notificationSnapshot,
+          };
         }));
 
         const reversalPlans = [];
@@ -1979,6 +2023,23 @@ exports.reopenDailyClosing = onCall(
           ? Number(lockData.gateVersion)
           : 0;
         const reopenedAt = FieldValue.serverTimestamp();
+        // A mismatch alert belongs to the currently active close only. Once
+        // the owner reopens that day, hide the old attempt's alert; a corrected
+        // replacement close will create a fresh alert only if it still differs.
+        for (const row of treasuryRows) {
+          for (const notificationDoc of row.notificationSnapshot?.docs || []) {
+            const notification = notificationDoc.data() || {};
+            if (
+              notification.type === DAILY_CLOSING_MISMATCH_TYPE &&
+              notification.status !== "superseded"
+            ) {
+              transaction.update(notificationDoc.ref, {
+                status: "superseded",
+                supersededAt: reopenedAt,
+              });
+            }
+          }
+        }
         for (const doc of closedDocs) {
           transaction.update(doc.ref, {
             status: "reopened",

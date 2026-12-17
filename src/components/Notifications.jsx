@@ -1,6 +1,7 @@
 import { formatInteger } from "../utils/numberFormat";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
+  AlertTriangle,
   ArrowLeftRight,
   Bell,
   BellOff,
@@ -28,6 +29,7 @@ import timeAgo from "../utils/timeAgo";
 import { localizedAlert, localizedConfirm } from "../utils/localizedDialogs";
 
 const getNotificationIcon = (type) => {
+  if (type === "DAILY_CLOSING_MISMATCH") return AlertTriangle;
   if (type === "TRANSFER_REQUEST_APPROVED") return CheckCircle2;
   if (type === "TRANSFER_REQUEST_REJECTED") return XCircle;
   return ArrowLeftRight;
@@ -148,8 +150,12 @@ export default function Notifications() {
             firestoreId: document.id,
             ...document.data(),
           }))
+          .filter((item) => item.status !== "superseded")
           .filter((item) =>
-            item.kind === "transfer" || String(item.type || "").startsWith("TRANSFER_")
+            item.kind === "transfer" ||
+            String(item.type || "").startsWith("TRANSFER_") ||
+            item.kind === "daily_closing" ||
+            item.type === "DAILY_CLOSING_MISMATCH"
           );
 
         const currentIds = new Set(snapshot.docs.map((document) => document.id));
@@ -336,6 +342,18 @@ export default function Notifications() {
   const openNotification = (notification) => {
     markAsRead(notification.id);
     setShowNotifications(false);
+
+    if (notification.type === "DAILY_CLOSING_MISMATCH") {
+      const branchId = String(notification.branchId || "").trim();
+      const businessDate = String(notification.businessDate || "").trim();
+      const params = new URLSearchParams();
+      if (branchId) params.set("branchId", branchId);
+      if (businessDate) params.set("businessDate", businessDate);
+      const queryString = params.toString();
+      navigate(`/daily-closing-history${queryString ? `?${queryString}` : ""}`);
+      return;
+    }
+
     const requestId = notification.relatedId || notification.requestId;
     navigate(requestId
       ? `/operations?transferRequest=${encodeURIComponent(requestId)}`
@@ -520,14 +538,23 @@ export default function Notifications() {
                 const NotificationIcon = getNotificationIcon(notification.type);
                 const isApproved = notification.type === "TRANSFER_REQUEST_APPROVED";
                 const isRejected = notification.type === "TRANSFER_REQUEST_REJECTED";
-                const iconColor = isApproved ? "#067647" : isRejected ? "#B42318" : "#175CD3";
-                const iconBackground = isApproved ? "#ECFDF3" : isRejected ? "#FEF3F2" : "#EFF8FF";
+                const isDailyClosingMismatch = notification.type === "DAILY_CLOSING_MISMATCH";
+                const iconColor = isDailyClosingMismatch || isRejected
+                  ? "#B42318"
+                  : isApproved ? "#067647" : "#175CD3";
+                const iconBackground = isDailyClosingMismatch || isRejected
+                  ? "#FEF3F2"
+                  : isApproved ? "#ECFDF3" : "#EFF8FF";
                 const title = isArabic
-                  ? notification.titleAr || "إشعار تحويل بضاعة"
-                  : notification.titleEn || "Stock transfer notification";
+                  ? notification.titleAr || (isDailyClosingMismatch ? "تقفيل يومية غير مطابق" : "إشعار تحويل بضاعة")
+                  : notification.titleEn || (isDailyClosingMismatch ? "Daily closing mismatch" : "Stock transfer notification");
                 const message = isArabic
-                  ? notification.messageAr || "تم تحديث حالة طلب تحويل البضاعة."
-                  : notification.messageEn || "A stock transfer request has been updated.";
+                  ? notification.messageAr || (isDailyClosingMismatch
+                    ? `فرع ${notification.branchName || ""} أقفل يومية غير مطابقة.`
+                    : "تم تحديث حالة طلب تحويل البضاعة.")
+                  : notification.messageEn || (isDailyClosingMismatch
+                    ? `${notification.branchName || "The branch"} closed a daily closing that does not match.`
+                    : "A stock transfer request has been updated.");
 
                 return (
                   <div

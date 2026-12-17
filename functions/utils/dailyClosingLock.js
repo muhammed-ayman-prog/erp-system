@@ -25,6 +25,7 @@ async function commitDailyClosingWithLock({
   treasuryMovementData = null,
   treasurySummaryRef = null,
   treasurySummaryData = null,
+  notificationWrites = [],
 }) {
   if (!db || !closingRef || !closingQuery || !lockRef || !branchId || !businessDate ||
       !Array.isArray(shardRefs) || !Array.isArray(initialMutationVersions) ||
@@ -77,6 +78,13 @@ async function commitDailyClosingWithLock({
         instapayDelta: Math.round(((Number(currentSummary.instapayDelta) || 0) + (Number(treasuryMovementData.instapayDelta) || 0)) * 100) / 100,
       });
     }
+    for (const notificationWrite of notificationWrites) {
+      if (!notificationWrite?.ref || !notificationWrite?.data) {
+        throw new HttpsError("invalid-argument", "A daily closing notification write is invalid");
+      }
+      transaction.create(notificationWrite.ref, notificationWrite.data);
+    }
+
     transaction.set(lockRef, {
       branchId,
       businessDate,
