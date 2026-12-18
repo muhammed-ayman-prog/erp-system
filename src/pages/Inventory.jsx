@@ -14,25 +14,20 @@ import { useAuth } from "../store/useAuth";
 import { useTranslate } from "../useTranslate";
 import { useApp } from "../store/useApp"
 import { theme } from "../theme";
-import { getBranchScopedCollection, subscribeBranchScopedCollection } from "../constants/branches";
+import { getBranchNames, getBranchScopedCollection, subscribeBranchScopedCollection } from "../constants/branches";
 import { getBranchScope, getEffectiveBranchId } from "../utils/branchAccess";
 import { getCustomProductCategories } from "../utils/productCategories";
-import { getProductInventoryMovements, matchesInventoryProductCategory } from "../utils/inventoryProductMovements";
+import { buildInventoryMovementStats, getProductInventoryMovements, matchesInventoryProductCategory } from "../utils/inventoryProductMovements";
 import { PURCHASE_CATEGORIES } from "../features/purchases/constants/purchaseCategories";
 import AppCard from "../components/ui/AppCard";
 import AppButton from "../components/ui/AppButton";
 import InventoryProductDetailsModal from "../features/inventory/InventoryProductDetailsModal";
 import { isArchivedProduct } from "../utils/pricingVisibility";
-import { getBusinessMonthKey, getRecordBusinessDate } from "../utils/businessDay";
-import {
-  getUndonePurchaseReferenceIds,
-  getCancelledSaleInvoicePairs,
-  shouldIncludeInventoryStockMovement,
-} from "../utils/inventoryMovementFilters";
+import { getBusinessMonthKey } from "../utils/businessDay";
 import useIsMobile from "../hooks/useIsMobile";
 
 const EMPTY_ROWS = [];
-const EMPTY_MOVEMENTS = { incoming: [], outgoing: [] };
+const EMPTY_MOVEMENTS = { incoming: [], outgoing: [], internalTransfers: [] };
 export default function Inventory() {
   const { user } = useAuth();
   const isMobile = useIsMobile();
@@ -42,9 +37,28 @@ const effectiveBranch = getEffectiveBranchId(user, selectedBranch);
 const branchToUse = user?.role === "owner"
   ? effectiveBranch || user?.branchIds?.[0] || ""
   : effectiveBranch;
+const userBranchIds = user?.branchIds;
+const legacyUserBranchId = user?.branchId;
 const [operationsState, setOperationsState] = useState({ scope: "", transfers: [], adjustments: [] });
+const [branchNames, setBranchNames] = useState({});
 const transfers = operationsState.scope === branchToUse ? operationsState.transfers : EMPTY_ROWS;
 const adjustments = operationsState.scope === branchToUse ? operationsState.adjustments : EMPTY_ROWS;
+
+useEffect(() => {
+  if (!user) return undefined;
+  let active = true;
+
+  getBranchNames(user)
+    .then((names) => {
+      if (active) setBranchNames(names || {});
+    })
+    .catch((error) => {
+      console.error("Inventory branch names load failed", error);
+      if (active) setBranchNames({});
+    });
+
+  return () => { active = false; };
+}, [user]);
 
 
   const [productsList, setProductsList] = useState([]);
@@ -79,9 +93,10 @@ const adjustments = operationsState.scope === branchToUse ? operationsState.adju
       transfers,
       adjustments,
       branchId: branchToUse,
+      branchIds: userBranchIds || (legacyUserBranchId ? [legacyUserBranchId] : []),
       monthKey: selectedMonth,
     });
-  }, [selectedProduct, stockData, transfers, adjustments, branchToUse, selectedMonth]);
+  }, [selectedProduct, stockData, transfers, adjustments, branchToUse, userBranchIds, legacyUserBranchId, selectedMonth]);
   useLayoutEffect(() => {
   let active = true;
   if (!user || !branchToUse || (user.role !== "owner" && branchToUse === "all")) {
@@ -105,7 +120,7 @@ const adjustments = operationsState.scope === branchToUse ? operationsState.adju
         scope: branchToUse,
         rows: inventorySnap.docs.map((document) => document.data()),
       });
-      setStockState({ scope: branchToUse, rows: stockSnap.docs.map(d => d.data()) });
+      setStockState({ scope: branchToUse, rows: stockSnap.docs.map(d => ({ id: d.id, ...d.data() })) });
       } catch (error) {
         console.error("Inventory all-branch load failed", error);
         if (active) {
@@ -480,163 +495,14 @@ color:
     </div>
   );
 };
-const statsMap = (() => {
-
-  const map = {};
-
-  const monthKey = selectedMonth;
-
-  // A purchase reversal shares the original purchase referenceId. Exclude both
-  // the original purchase movements and their undo movements from the normal
-  // movement totals while preserving every row in the stock ledger.
-  const undonePurchaseReferenceIds = getUndonePurchaseReferenceIds(stockData);
-  const cancelledSaleInvoicePairs = getCancelledSaleInvoicePairs(stockData);
-
-stockData.forEach((s) => {
-  if (!s.productId) return;
-  if (!shouldIncludeInventoryStockMovement(
-    s,
-    undonePurchaseReferenceIds,
-    cancelledSaleInvoicePairs
-  )) return;
-
-  // تجاهل إعادة بيع المنتجات المرتجعة:
-  // لأنها لا تخصم من المخزون العادي
-  const recordType = String(s.type || "").toLowerCase();
-
-  const movementType = String(
-    s.movementType || s.movementSource || ""
-  ).toUpperCase();
-
-  if (
-    recordType === "resell" ||
-    movementType === "RETURN_RESALE"
-  ) {
-    return;
-  }
-
-  const movementDate = getRecordBusinessDate(s, ["createdAt"]);
-  if (!movementDate) return;
-  const movementMonth = movementDate.slice(0, 7);
-
-  const quantity = Number(s.quantity) || 0;
-
-  if (quantity <= 0) return;
-
-  if (!map[s.productId]) {
-    map[s.productId] = {
-      opening: 0,
-      inQty: 0,
-      outQty: 0,
-      closing: 0
-    };
-  }
-
-  const stat = map[s.productId];
-
-  // تحديد اتجاه الحركة
-  const explicitDirection = String(
-    s.direction || ""
-  ).toUpperCase();
-
-  const direction =
-    explicitDirection === "IN" ||
-    explicitDirection === "OUT"
-      ? explicitDirection
-      : ["sale", "waste"].includes(recordType)
-      ? "OUT"
-      : "IN";
-
-  // قبل الشهر: حساب Opening
-  if (movementMonth < monthKey) {
-    if (direction === "OUT") {
-      stat.opening -= quantity;
-    } else {
-      stat.opening += quantity;
-    }
-  }
-
-  // Within the selected Cairo business month.
-  if (movementMonth === monthKey) {
-    if (direction === "OUT") {
-      stat.outQty += quantity;
-    } else {
-      stat.inQty += quantity;
-    }
-  }
-
-  stat.closing =
-    stat.opening +
-    stat.inQty -
-    stat.outQty;
+const statsMap = buildInventoryMovementStats({
+  stockRows: stockData,
+  transfers,
+  adjustments,
+  branchId: branchToUse,
+  branchIds: user?.branchIds || (user?.branchId ? [user.branchId] : []),
+  monthKey: selectedMonth,
 });
-
-    //  TRANSFERS
-  transfers.forEach(t => {
-    // Reversed transfers remain in the audit trail but are not active movement.
-    if (t.reversed === true || t.isReversed === true || t.status === "reversed") return;
-    if (!t.productId) return;
-
-    if (!map[t.productId]) {
-      map[t.productId] = { opening: 0, inQty: 0, outQty: 0, closing: 0 };
-    }
-
-    const stat = map[t.productId];
-
-    const transferDate = getRecordBusinessDate(t, ["transferDate", "createdAt"]);
-    if (!transferDate) return;
-    const transferMonth = transferDate.slice(0, 7);
-
-    const currentBranch = branchToUse;
-
-    if (!currentBranch) return;
-
-    // قبل الشهر
-    if (transferMonth < monthKey) {
-      if (t.toBranch === currentBranch) stat.opening += t.qty;
-      if (t.fromBranch === currentBranch) stat.opening -= t.qty;
-    }
-
-    if (transferMonth === monthKey) {
-      if (t.toBranch === currentBranch) stat.inQty += t.qty;
-      if (t.fromBranch === currentBranch) stat.outQty += t.qty;
-    }
-
-    stat.closing = stat.opening + stat.inQty - stat.outQty;
-  });
-
-  //  ADJUSTMENTS
-  adjustments.forEach(a => {
-    // Reversed adjustments remain in the audit trail but are not active movement.
-    if (a.reversed === true || a.isReversed === true || a.status === "reversed") return;
-    if (!a.productId) return;
-
-    if (!map[a.productId]) {
-      map[a.productId] = { opening: 0, inQty: 0, outQty: 0, closing: 0 };
-    }
-
-    const stat = map[a.productId];
-
-    const adjustmentDate = getRecordBusinessDate(a, ["createdAt"]);
-    if (!adjustmentDate) return;
-    const adjustmentMonth = adjustmentDate.slice(0, 7);
-    const type = a.adjustType || a.type;
-
-    if (adjustmentMonth < monthKey) {
-      if (type === "increase") stat.opening += a.qty;
-      else stat.opening -= a.qty;
-    }
-
-    if (adjustmentMonth === monthKey) {
-      if (type === "increase") stat.inQty += a.qty;
-      else stat.outQty += a.qty;
-    }
-
-    stat.closing = stat.opening + stat.inQty - stat.outQty;
-  });
-  return map;
-
-})();
 
 
 
@@ -853,6 +719,7 @@ return (
         onClose={closeProductDetails}
         product={selectedProduct}
         movements={selectedProductMovements}
+        branchNames={branchNames}
         monthKey={selectedMonth}
       />
     </div>
