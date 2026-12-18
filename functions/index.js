@@ -8,7 +8,16 @@ const { FieldValue, FieldPath, Filter, Timestamp } = require("firebase-admin/fir
 const { withLog } = require("./utils/withLog");
 const { logAction } = require("./utils/log");
 const { normalizeUserEmail, isValidUserEmail, isInternalApsEmail } = require("./utils/userEmail");
-const { requireActiveCaller, requireRoles, assertBranchAccess, assertPasswordChangeAllowed, assertPasswordResetSessionFresh, validatePositiveAmount, validateText } = require("./utils/authorization");
+const {
+  requireActiveCaller,
+  requireRoles,
+  assertBranchAccess,
+  assertPasswordChangeAllowed,
+  assertPasswordResetSessionFresh,
+  assertRecentAuthentication,
+  validatePositiveAmount,
+  validateText,
+} = require("./utils/authorization");
 const { calculateClosingBalances, filterSalesCancelledOnDate, partitionRefundRowsForClosing } = require("./utils/dailyClosing");
 const branches = require("./branches");
 const audit = require("./audit");
@@ -594,8 +603,19 @@ exports.requestUserEmailChange = onCall(
       severity: "warning",
     },
     async (request) => {
-      const { uid: actorUid } = await requireRoles(request, ["owner"]);
+      const { uid: actorUid, caller } = await requireActiveCaller(request);
       const targetUid = request.data?.uid;
+      if (caller.role !== "owner" && targetUid !== actorUid) {
+        throw new HttpsError(
+          "permission-denied",
+          "You can only change your own email address"
+        );
+      }
+      if (targetUid === actorUid) {
+        // Self-service requests must follow a fresh password reauthentication.
+        // Owner requests for another account retain the existing admin flow.
+        assertRecentAuthentication(request, 300);
+      }
       const requestedEmail = normalizeUserEmail(request.data?.newEmail);
 
       if (
@@ -660,8 +680,13 @@ exports.requestUserEmailChange = onCall(
         emailChangeRequestedBy: actorUid,
       });
 
+      const targetBranchIds = Array.isArray(target.branchIds) ? target.branchIds : [];
+      const auditBranchId = targetBranchIds.find((id) => typeof id === "string" && id.trim())?.trim()
+        || (typeof target.branchId === "string" ? target.branchId.trim() : "");
+
       return {
         success: true,
+        branchId: auditBranchId,
         targetId: targetUid,
         targetName: target.name || targetAuth.displayName || "",
         before: { email: currentEmail },

@@ -38,6 +38,7 @@ import {
 import { useAuth } from "../store/useAuth";
 import { useTranslate } from "../useTranslate";
 import { theme } from "../theme";
+import { requestUserEmailChangeService } from "../features/users/services/users.service";
 
 const SUPER_ADMIN_UID = "w9o5o3PnKHfXAZzzuNlbNLhbxEg2";
 
@@ -60,7 +61,7 @@ const getRoleLabel = (role, isArabic) => {
 
 export default function Settings() {
   const { user, updateUser } = useAuth();
-  const { lang } = useTranslate();
+  const { lang, t } = useTranslate();
   const isArabic = lang === "ar";
   const isSuperAdmin = user?.uid === SUPER_ADMIN_UID;
 
@@ -68,6 +69,10 @@ export default function Settings() {
   const [editingName, setEditingName] = useState(false);
   const [name, setName] = useState(user?.name || "");
   const [savingName, setSavingName] = useState(false);
+
+  const [newEmail, setNewEmail] = useState("");
+  const [emailChangePassword, setEmailChangePassword] = useState("");
+  const [requestingEmailChange, setRequestingEmailChange] = useState(false);
 
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
@@ -131,6 +136,71 @@ export default function Settings() {
     }
   };
 
+  const handleRequestEmailChange = async (event) => {
+    event?.preventDefault();
+    if (requestingEmailChange) return;
+
+    const normalizedEmail = String(newEmail || "").trim().toLowerCase();
+    const validEmail = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(normalizedEmail);
+    if (!validEmail) {
+      showNotice("error", t("users.emailChangeInvalid"));
+      return;
+    }
+    if (normalizedEmail.endsWith("@aps.com")) {
+      showNotice("error", t("users.emailChangeRealInboxRequired"));
+      return;
+    }
+    if (normalizedEmail === String(user?.email || "").trim().toLowerCase()) {
+      showNotice("error", t("users.emailChangeSameAddress"));
+      return;
+    }
+    const currentUser = auth.currentUser;
+    if (!user?.uid || !currentUser || currentUser.uid !== user.uid || !currentUser.email) {
+      showNotice("error", text("\u0627\u0646\u062a\u0647\u062a \u0627\u0644\u062c\u0644\u0633\u0629. \u0633\u062c\u0644 \u0627\u0644\u062f\u062e\u0648\u0644 \u0645\u0631\u0629 \u0623\u062e\u0631\u0649", "Your session expired. Please sign in again"));
+      return;
+    }
+    if (!emailChangePassword) {
+      showNotice("error", t("users.emailChangePasswordRequired"));
+      return;
+    }
+
+    try {
+      setRequestingEmailChange(true);
+      const credential = EmailAuthProvider.credential(currentUser.email, emailChangePassword);
+      await reauthenticateWithCredential(currentUser, credential);
+      await currentUser.getIdToken(true);
+
+      const branchId = (Array.isArray(user?.branchIds)
+        ? user.branchIds.find((id) => typeof id === "string" && id.trim())
+        : "") || user?.branchId || "";
+      await requestUserEmailChangeService({
+        uid: user.uid,
+        newEmail: normalizedEmail,
+        branchId,
+      });
+      setEmailChangePassword("");
+      // The request is stored only after successful reauthentication. The next
+      // screen can send the verification link using this fresh auth session.
+      updateUser({ pendingEmail: normalizedEmail });
+    } catch (error) {
+      console.error("Settings: email change request failed", error);
+      let message = t("users.emailChangeRequestFailed");
+      if (["auth/wrong-password", "auth/invalid-credential", "auth/invalid-login-credentials"].includes(error?.code)) {
+        message = t("users.emailChangeWrongPassword");
+      } else if (error?.code === "functions/already-exists") {
+        message = t("users.emailChangeAlreadyUsed");
+      } else if (error?.code === "functions/invalid-argument") {
+        message = t("users.emailChangeInvalid");
+      } else if (error?.code === "functions/failed-precondition") {
+        message = t("users.emailChangeSameAddress");
+      } else if (error?.code === "functions/unauthenticated") {
+        message = text("\u0627\u0646\u062a\u0647\u062a \u0627\u0644\u062c\u0644\u0633\u0629. \u0633\u062c\u0644 \u0627\u0644\u062f\u062e\u0648\u0644 \u0645\u0631\u0629 \u0623\u062e\u0631\u0649", "Your session expired. Please sign in again");
+      }
+      showNotice("error", message);
+    } finally {
+      setRequestingEmailChange(false);
+    }
+  };
   const handleChangePassword = async (event) => {
     event?.preventDefault();
     const currentUser = auth.currentUser;
@@ -308,7 +378,7 @@ export default function Settings() {
         <div className="aps-settings-panel-heading">
           <div>
             <h3>{text("المعلومات الشخصية", "Personal information")}</h3>
-            <p>{text("يمكنك تعديل اسم العرض، أما بيانات الدخول فتتم إدارتها بشكل منفصل.", "You can update your display name. Sign-in details are managed separately.")}</p>
+            <p>{text("\u064a\u0645\u0643\u0646\u0643 \u062a\u0639\u062f\u064a\u0644 \u0627\u0633\u0645 \u0627\u0644\u0639\u0631\u0636 \u0648\u0637\u0644\u0628 \u062a\u063a\u064a\u064a\u0631 \u0628\u0631\u064a\u062f \u062a\u0633\u062c\u064a\u0644 \u0627\u0644\u062f\u062e\u0648\u0644 \u0645\u0639 \u0627\u0644\u062a\u062d\u0642\u0642 \u0645\u0646 \u0645\u0644\u0643\u064a\u062a\u0647.", "Update your display name or request a verified change to your sign-in email.")}</p>
           </div>
           <UserRound size={21} color="var(--aps-brand-600)" />
         </div>
@@ -357,9 +427,61 @@ export default function Settings() {
         </div>
       </div>
 
+      <div className="aps-settings-panel-inner" style={panelStyle}>
+        <div className="aps-settings-panel-heading">
+          <div>
+            <h3>{t("users.changeEmail")}</h3>
+            <p>{t("users.emailChangeRequestDescription")}</p>
+          </div>
+          <Mail size={21} color="var(--aps-brand-600)" />
+        </div>
+
+        <form onSubmit={handleRequestEmailChange} style={{ display: "flex", flexDirection: "column", gap: 13 }}>
+          <div className="aps-settings-field">
+            <label>{t("users.currentEmail")}</label>
+            <div className="aps-settings-readonly"><Mail size={16} /><span dir="ltr">{user?.email || "\u2014"}</span><LockKeyhole size={14} /></div>
+          </div>
+          <div className="aps-settings-field">
+            <label>{t("users.newEmail")}</label>
+            <input
+              type="email"
+              value={newEmail}
+              onChange={(event) => setNewEmail(event.target.value)}
+              autoComplete="email"
+              maxLength={254}
+              required
+              dir="ltr"
+              placeholder="name@gmail.com"
+              disabled={requestingEmailChange}
+              style={inputStyle}
+            />
+          </div>
+          <div className="aps-settings-field">
+            <label>{t("users.currentPassword")}</label>
+            <input
+              type="password"
+              value={emailChangePassword}
+              onChange={(event) => setEmailChangePassword(event.target.value)}
+              autoComplete="current-password"
+              required
+              disabled={requestingEmailChange}
+              style={inputStyle}
+            />
+          </div>
+          <p style={{ margin: 0, color: "var(--aps-text-muted)", fontSize: 11, lineHeight: 1.7 }}>
+            {text("أكد كلمة المرور الحالية هنا قبل إرسال الطلب. بعد قبول الطلب، أرسل رابط التحقق إلى بريدك الجديد. إذا انتهت صلاحية إعادة التحقق قبل إرسال الرابط، قد يُطلب منك تأكيد كلمة المرور مرة أخرى.", "Confirm your current password here before submitting. After the request is accepted, send the verification link to your new inbox. If the reauthentication expires before you send it, the next screen may ask you to confirm your password again.")}
+          </p>
+          <div className="aps-settings-form-actions" style={{ marginTop: 2 }}>
+            <button type="submit" className="aps-settings-button primary" disabled={requestingEmailChange || !newEmail.trim() || !emailChangePassword}>
+              {requestingEmailChange ? <RefreshCw size={16} className="aps-settings-spin" /> : <Mail size={16} />}
+              {requestingEmailChange ? text("\u062c\u0627\u0631\u064d \u0625\u0631\u0633\u0627\u0644 \u0627\u0644\u0637\u0644\u0628...", "Submitting request...") : t("users.requestEmailChange")}
+            </button>
+          </div>
+        </form>
+      </div>
       <div className="aps-settings-readonly-note">
         <LockKeyhole size={17} />
-        <span>{text("البريد الإلكتروني والصلاحيات والفروع للعرض فقط، ويتم تغييرها من خلال إدارة المستخدمين.", "Email, role and branch access are read-only here and are managed through User Management.")}</span>
+        <span>{text("\u0627\u0644\u0635\u0644\u0627\u062d\u064a\u0627\u062a \u0648\u0627\u0644\u0641\u0631\u0648\u0639 \u0644\u0644\u0639\u0631\u0636 \u0641\u0642\u0637. \u0644\u0627 \u064a\u062a\u063a\u064a\u0631 \u0628\u0631\u064a\u062f \u0627\u0644\u062f\u062e\u0648\u0644 \u0625\u0644\u0627 \u0628\u0639\u062f \u062a\u0623\u0643\u064a\u062f \u0645\u0644\u0643\u064a\u0629 \u0627\u0644\u0628\u0631\u064a\u062f \u0627\u0644\u062c\u062f\u064a\u062f.", "Role and branch access are read-only. Your sign-in email changes only after the new address is verified.")}</span>
       </div>
     </div>
   );

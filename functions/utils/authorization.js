@@ -49,6 +49,18 @@ function assertPasswordResetSessionFresh(request, caller) {
   }
 }
 
+function assertRecentAuthentication(request, maxAgeSeconds = 300) {
+  const authTime = Number(request?.auth?.token?.auth_time || 0);
+  const now = Math.floor(Date.now() / 1000);
+
+  if (!authTime || authTime > now + 60 || now - authTime > maxAgeSeconds) {
+    throw new HttpsError(
+      "unauthenticated",
+      "Reauthenticate before changing your email address"
+    );
+  }
+}
+
 async function requireActiveCaller(request, options = {}) {
   const uid = request?.auth?.uid;
   if (!uid) throw new HttpsError("unauthenticated", "Login first");
@@ -111,6 +123,7 @@ module.exports = {
   requireActiveCaller,
   assertPasswordChangeAllowed,
   assertPasswordResetSessionFresh,
+  assertRecentAuthentication,
   requireRoles,
   assertBranchAccess,
   requireBranch,

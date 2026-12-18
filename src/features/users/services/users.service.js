@@ -125,7 +125,7 @@ export const completeForcedPasswordChangeService = async (newPassword) => {
 
 
 // ======================
-// REQUEST VERIFIED USER EMAIL CHANGE (OWNER ONLY — enforced in Cloud Functions)
+// REQUEST VERIFIED USER EMAIL CHANGE (SELF-SERVICE OR OWNER-MANAGED — enforced in Cloud Functions)
 // ======================
 export const requestUserEmailChangeService = async (payload) => {
   const fn = httpsCallable(functions, "requestUserEmailChange");

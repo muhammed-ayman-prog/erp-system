@@ -20,6 +20,7 @@ export default function RequiredEmailChange() {
   const logout = useAuth((state) => state.logout);
   const pendingEmail = normalizeEmail(user?.pendingEmail);
   const [password, setPassword] = useState("");
+  const [requiresPassword, setRequiresPassword] = useState(false);
   const [busy, setBusy] = useState(false);
   const [checking, setChecking] = useState(false);
   const [verificationSent, setVerificationSent] = useState(false);
@@ -74,7 +75,7 @@ export default function RequiredEmailChange() {
       await logout();
       return;
     }
-    if (!password) {
+    if (requiresPassword && !password) {
       setError(t("users.emailChangePasswordRequired"));
       return;
     }
@@ -83,15 +84,23 @@ export default function RequiredEmailChange() {
     setError("");
     setNotice("");
     try {
-      const credential = EmailAuthProvider.credential(currentUser.email, password);
-      await reauthenticateWithCredential(currentUser, credential);
+      if (password) {
+        const credential = EmailAuthProvider.credential(currentUser.email, password);
+        await reauthenticateWithCredential(currentUser, credential);
+        await currentUser.getIdToken(true);
+      }
       await verifyBeforeUpdateEmail(currentUser, pendingEmail);
       setPassword("");
+      setRequiresPassword(false);
       setVerificationSent(true);
       setNotice(t("users.emailChangeVerificationSent"));
     } catch (requestError) {
       console.error("Email verification request failed:", requestError);
-      if (["auth/wrong-password", "auth/invalid-credential", "auth/invalid-login-credentials"].includes(requestError?.code)) {
+      if (requestError?.code === "auth/requires-recent-login") {
+        setRequiresPassword(true);
+        setError(t("users.emailChangePasswordRequired"));
+      } else if (["auth/wrong-password", "auth/invalid-credential", "auth/invalid-login-credentials"].includes(requestError?.code)) {
+        setRequiresPassword(true);
         setError(t("users.emailChangeWrongPassword"));
       } else if (requestError?.code === "auth/email-already-in-use") {
         setError(t("users.emailChangeAlreadyUsed"));
@@ -150,11 +159,19 @@ export default function RequiredEmailChange() {
 
         {!verificationSent ? (
           <form onSubmit={handleSendVerification} style={{ display: "flex", flexDirection: "column", gap: 13 }}>
-            <label style={{ display: "flex", flexDirection: "column", gap: 7, fontSize: 13, fontWeight: 700 }}>
-              {t("users.currentPassword")}
-              <input type="password" value={password} onChange={(event) => setPassword(event.target.value)} autoComplete="current-password" required style={inputStyle} />
-            </label>
-            <p style={{ margin: 0, color: "var(--aps-text-secondary)", fontSize: 12, lineHeight: 1.6 }}>{t("users.emailChangePasswordHint")}</p>
+            {requiresPassword ? (
+              <label style={{ display: "flex", flexDirection: "column", gap: 7, fontSize: 13, fontWeight: 700 }}>
+                {t("users.currentPassword")}
+                <input type="password" value={password} onChange={(event) => setPassword(event.target.value)} autoComplete="current-password" required style={inputStyle} />
+              </label>
+            ) : null}
+            <p style={{ margin: 0, color: "var(--aps-text-secondary)", fontSize: 12, lineHeight: 1.6 }}>
+              {requiresPassword
+                ? t("users.emailChangePasswordHint")
+                : (lang === "ar"
+                  ? "تم تأكيد كلمة المرور في الخطوة السابقة. اضغط لإرسال رابط التحقق إلى بريدك الجديد."
+                  : "Your password was confirmed in the previous step. Send the verification link to your new inbox.")}
+            </p>
             <AppButton type="submit" loading={busy} disabled={busy || checking} fullWidth leftIcon={<ShieldCheck size={16} />}>
               {t("users.sendEmailVerification")}
             </AppButton>
