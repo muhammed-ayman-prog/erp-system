@@ -724,7 +724,11 @@ import {
             : "adjustments";
 
         await updateDoc(doc(db, collectionName, oldData.id), {
-          reversed: true
+          reversed: true,
+          reversedAt: serverTimestamp(),
+          reversedBusinessDate: getBusinessDateKey(new Date()),
+          reversedBy: user?.uid || "",
+          reversedByName: user?.name || user?.displayName || user?.email || "unknown",
         });
         if (collectionName === "transfers") {
         await logAction({
@@ -1771,9 +1775,22 @@ after: changedAfter
           ? "transfers"
           : "adjustments";
 
+        const editEvent = {
+          fromQty: Number(oldData.qty),
+          toQty: Number(editData.qty),
+          businessDate: getBusinessDateKey(new Date()),
+          editedAt: new Date().toISOString(),
+          editedBy: user?.uid || "",
+          editedByName: user?.name || user?.displayName || user?.email || "unknown",
+        };
+
         const cleanData = {
-    qty: Number(editData.qty)
-  };
+          qty: Number(editData.qty),
+          editHistory: [
+            ...(Array.isArray(oldData.editHistory) ? oldData.editHistory : []),
+            editEvent,
+          ],
+        };
 
         await updateDoc(
           doc(db, collectionName, oldData.id),
