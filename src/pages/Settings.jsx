@@ -1,6 +1,6 @@
 import AsyncActionForm from "../components/ui/AsyncActionForm";
 import AsyncActionButton from "../components/ui/AsyncActionButton";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { auth } from "../firebaseAuth";
 import { db } from "../firebaseDb";
 import {
@@ -52,6 +52,8 @@ const getRoleLabel = (role, isArabic) => {
   const roles = {
     owner: isArabic ? "مالك النظام" : "Owner",
     admin: isArabic ? "مدير" : "Admin",
+    supervisor: isArabic ? "مشرف" : "Supervisor",
+    sales: isArabic ? "مبيعات" : "Sales",
     manager: isArabic ? "مدير فرع" : "Branch Manager",
     branch_manager: isArabic ? "مدير فرع" : "Branch Manager",
     employee: isArabic ? "موظف" : "Employee",
@@ -83,10 +85,15 @@ export default function Settings() {
   const [changingPassword, setChangingPassword] = useState(false);
 
   const [notice, setNotice] = useState(null);
+  const noticeTimerRef = useRef(null);
 
   useEffect(() => {
     setName(user?.name || "");
   }, [user?.name]);
+
+  useEffect(() => () => {
+    if (noticeTimerRef.current) window.clearTimeout(noticeTimerRef.current);
+  }, []);
 
   const branchesLabel = useMemo(() => {
     if (user?.role === "owner") return isArabic ? "كل الفروع" : "All branches";
@@ -95,12 +102,17 @@ export default function Settings() {
   }, [user?.branchIds, user?.role, isArabic]);
 
   const appVersion = import.meta.env.VITE_APP_VERSION || "—";
+  const pendingEmail = typeof user?.pendingEmail === "string" ? user.pendingEmail.trim() : "";
 
   const text = (ar, en) => (isArabic ? ar : en);
 
   const showNotice = (type, message) => {
+    if (noticeTimerRef.current) window.clearTimeout(noticeTimerRef.current);
     setNotice({ type, message });
-    window.setTimeout(() => setNotice(null), 4500);
+    noticeTimerRef.current = window.setTimeout(() => {
+      setNotice(null);
+      noticeTimerRef.current = null;
+    }, 4500);
   };
 
   const handleSaveName = async () => {
@@ -383,28 +395,44 @@ export default function Settings() {
           <UserRound size={21} color="var(--aps-brand-600)" />
         </div>
 
-        <div className="aps-settings-form-grid">
-          <div className="aps-settings-field aps-settings-field-full">
-            <label>{text("الاسم", "Display name")}</label>
-            <input
-              value={name}
-              onChange={(event) => setName(event.target.value)}
-              disabled={!editingName || savingName}
-              placeholder={text("اكتب اسمك", "Enter your name")}
-              style={{ ...inputStyle, background: editingName ? "var(--aps-surface)" : "var(--aps-surface)" }}
-            />
+        <div className="aps-settings-field-group">
+          <div className="aps-settings-field-group-heading">
+            <strong>{text("بيانات قابلة للتعديل", "Editable information")}</strong>
+            <span>{text("يمكنك تحديث اسم العرض الخاص بك.", "You can update the name shown across the system.")}</span>
           </div>
-          <div className="aps-settings-field">
-            <label>{text("البريد الإلكتروني", "Email address")}</label>
-            <div className="aps-settings-readonly"><Mail size={16} /><span dir="ltr">{user?.email || "—"}</span><LockKeyhole size={14} /></div>
+          <div className="aps-settings-form-grid">
+            <div className="aps-settings-field aps-settings-field-full">
+              <label>{text("الاسم", "Display name")}</label>
+              <input
+                value={name}
+                onChange={(event) => setName(event.target.value)}
+                disabled={!editingName || savingName}
+                autoComplete="name"
+                placeholder={text("اكتب اسمك", "Enter your name")}
+                style={inputStyle}
+              />
+            </div>
           </div>
-          <div className="aps-settings-field">
-            <label>{text("الصلاحية", "Role")}</label>
-            <div className="aps-settings-readonly"><ShieldCheck size={16} /><span>{getRoleLabel(user?.role, isArabic)}</span><LockKeyhole size={14} /></div>
+        </div>
+
+        <div className="aps-settings-field-group aps-settings-locked-group">
+          <div className="aps-settings-field-group-heading">
+            <strong>{text("بيانات للعرض فقط", "Read-only information")}</strong>
+            <span>{text("تُدار هذه البيانات من خلال صلاحيات إدارة المستخدمين.", "These details are managed through user administration permissions.")}</span>
           </div>
-          <div className="aps-settings-field aps-settings-field-full">
-            <label>{text("الفروع المتاحة", "Branch access")}</label>
-            <div className="aps-settings-readonly"><Building2 size={16} /><span>{branchesLabel}</span><LockKeyhole size={14} /></div>
+          <div className="aps-settings-form-grid">
+            <div className="aps-settings-field">
+              <label>{text("البريد الإلكتروني", "Email address")}</label>
+              <div className="aps-settings-readonly"><Mail size={16} /><span dir="ltr">{user?.email || "—"}</span><LockKeyhole size={14} /></div>
+            </div>
+            <div className="aps-settings-field">
+              <label>{text("الصلاحية", "Role")}</label>
+              <div className="aps-settings-readonly"><ShieldCheck size={16} /><span>{getRoleLabel(user?.role, isArabic)}</span><LockKeyhole size={14} /></div>
+            </div>
+            <div className="aps-settings-field aps-settings-field-full">
+              <label>{text("الفروع المتاحة", "Branch access")}</label>
+              <div className="aps-settings-readonly"><Building2 size={16} /><span>{branchesLabel}</span><LockKeyhole size={14} /></div>
+            </div>
           </div>
         </div>
 
@@ -436,7 +464,36 @@ export default function Settings() {
           <Mail size={21} color="var(--aps-brand-600)" />
         </div>
 
-        <form onSubmit={handleRequestEmailChange} style={{ display: "flex", flexDirection: "column", gap: 13 }}>
+        <div className="aps-settings-email-steps" aria-label={text("خطوات تغيير البريد الإلكتروني", "Email change steps")}>
+          <div className="aps-settings-email-step">
+            <span>1</span>
+            <div><strong>{text("تأكيد الهوية", "Confirm identity")}</strong><small>{text("أدخل كلمة المرور الحالية", "Enter your current password")}</small></div>
+          </div>
+          <div className="aps-settings-email-step">
+            <span>2</span>
+            <div><strong>{text("التحقق من البريد", "Verify the new email")}</strong><small>{text("أكمل التحقق من صندوق البريد الجديد", "Complete verification from the new inbox")}</small></div>
+          </div>
+          <div className="aps-settings-email-step">
+            <span>3</span>
+            <div><strong>{text("تحديث الحساب", "Update account")}</strong><small>{text("يتغير بريد الدخول بعد اكتمال التحقق", "Your sign-in email changes after verification")}</small></div>
+          </div>
+        </div>
+
+        {pendingEmail && (
+          <div className="aps-settings-email-status" role="status" aria-live="polite">
+            <span className="aps-settings-email-status-icon"><Mail size={19} /></span>
+            <div className="aps-settings-email-status-copy">
+              <div className="aps-settings-email-status-heading">
+                <strong>{text("طلب تغيير البريد مسجل", "Email change request recorded")}</strong>
+                <span>{text("بانتظار التحقق", "Verification pending")}</span>
+              </div>
+              <p>{text("أكمل التحقق من البريد الجديد. سيظل بريدك الحالي مستخدمًا لتسجيل الدخول حتى اكتمال التحقق.", "Complete verification for the new address. Your current email remains your sign-in email until verification is complete.")}</p>
+              <b dir="ltr">{pendingEmail}</b>
+            </div>
+          </div>
+        )}
+
+        <form onSubmit={handleRequestEmailChange} className="aps-settings-email-form">
           <div className="aps-settings-field">
             <label>{t("users.currentEmail")}</label>
             <div className="aps-settings-readonly"><Mail size={16} /><span dir="ltr">{user?.email || "\u2014"}</span><LockKeyhole size={14} /></div>
@@ -468,10 +525,10 @@ export default function Settings() {
               style={inputStyle}
             />
           </div>
-          <p style={{ margin: 0, color: "var(--aps-text-muted)", fontSize: 11, lineHeight: 1.7 }}>
-            {text("أكد كلمة المرور الحالية هنا قبل إرسال الطلب. بعد قبول الطلب، أرسل رابط التحقق إلى بريدك الجديد. إذا انتهت صلاحية إعادة التحقق قبل إرسال الرابط، قد يُطلب منك تأكيد كلمة المرور مرة أخرى.", "Confirm your current password here before submitting. After the request is accepted, send the verification link to your new inbox. If the reauthentication expires before you send it, the next screen may ask you to confirm your password again.")}
+          <p className="aps-settings-email-help">
+            {text("تأكيد كلمة المرور الحالية يحمي الطلب من التغييرات غير المصرح بها. لن يتغير بريد تسجيل الدخول قبل اكتمال التحقق من البريد الجديد.", "Confirming your current password protects this request from unauthorized changes. Your sign-in email will not change until the new address is verified.")}
           </p>
-          <div className="aps-settings-form-actions" style={{ marginTop: 2 }}>
+          <div className="aps-settings-form-actions aps-settings-email-actions">
             <button type="submit" className="aps-settings-button primary" disabled={requestingEmailChange || !newEmail.trim() || !emailChangePassword}>
               {requestingEmailChange ? <RefreshCw size={16} className="aps-settings-spin" /> : <Mail size={16} />}
               {requestingEmailChange ? text("\u062c\u0627\u0631\u064d \u0625\u0631\u0633\u0627\u0644 \u0627\u0644\u0637\u0644\u0628...", "Submitting request...") : t("users.requestEmailChange")}
@@ -510,6 +567,7 @@ export default function Settings() {
             <PasswordField
               label={text("كلمة المرور الحالية", "Current password")}
               placeholder={text("أدخل كلمة المرور الحالية", "Enter current password")}
+              autoComplete="current-password"
               value={currentPassword}
               onChange={setCurrentPassword}
               visible={showCurrentPassword}
@@ -520,6 +578,7 @@ export default function Settings() {
             <PasswordField
               label={text("كلمة المرور الجديدة", "New password")}
               placeholder={text("6 أحرف على الأقل", "At least 6 characters")}
+              autoComplete="new-password"
               value={newPassword}
               onChange={setNewPassword}
               visible={showNewPassword}
@@ -530,6 +589,7 @@ export default function Settings() {
             <PasswordField
               label={text("تأكيد كلمة المرور الجديدة", "Confirm new password")}
               placeholder={text("أعد كتابة كلمة المرور الجديدة", "Re-enter the new password")}
+              autoComplete="new-password"
               value={confirmPassword}
               onChange={setConfirmPassword}
               visible={showConfirmPassword}
@@ -711,6 +771,118 @@ export default function Settings() {
         @keyframes apsNoticeIn { from { opacity:0; transform:translateY(8px); } to { opacity:1; transform:translateY(0); } }
         @media (max-width: 900px) { .aps-settings-layout { grid-template-columns:220px minmax(0,1fr); gap:14px; } .aps-settings-sidebar { padding:10px; } .aps-settings-overview-grid { grid-template-columns:1fr 1fr; } .aps-settings-overview-grid > :last-child { grid-column:1/-1; } }
         @media (max-width: 390px) { .aps-settings-overview-grid { grid-template-columns:1fr; } .aps-settings-overview-grid > :last-child { grid-column:auto; } .aps-settings-title-wrap { gap:9px; } .aps-settings-topbar h1 { font-size:23px; } }
+
+        /* Header account summary */
+        .aps-settings-topbar-meta { display:flex; align-items:center; justify-content:flex-end; gap:10px; min-width:0; }
+        .aps-settings-header-account { display:flex; align-items:center; gap:9px; min-width:0; padding:7px 10px; border:1px solid var(--aps-surface-soft); border-radius:15px; background:var(--aps-surface); }
+        .aps-settings-header-avatar { width:35px; height:35px; flex:0 0 35px; display:flex; align-items:center; justify-content:center; border-radius:11px; background:var(--aps-surface-soft); color:var(--aps-brand-700); font-size:12px; font-weight:900; }
+        .aps-settings-header-account-copy { display:flex; flex-direction:column; min-width:0; max-width:170px; gap:3px; }
+        .aps-settings-header-account-copy strong { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--aps-brand-800); font-size:11px; }
+        .aps-settings-header-account-copy span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--aps-brand-600); font-size:10px; }
+        .aps-settings-header-account .aps-settings-role-pill { white-space:nowrap; }
+        .aps-settings-page { min-width:0; max-width:100%; overflow-x:clip; }
+        .aps-settings-page button,.aps-settings-page input { max-width:100%; }
+        .aps-settings-layout > *, .aps-settings-content, .aps-settings-stack, .aps-settings-panel-inner { min-width:0; }
+        .aps-settings-field-group { display:flex; flex-direction:column; gap:13px; }
+        .aps-settings-locked-group { margin-top:22px; padding-top:19px; border-top:1px solid var(--aps-surface-soft); }
+        .aps-settings-field-group-heading { display:flex; flex-direction:column; gap:4px; }
+        .aps-settings-field-group-heading strong { color:var(--aps-brand-800); font-size:12px; font-weight:850; }
+        .aps-settings-field-group-heading span { color:var(--aps-brand-600); font-size:10px; line-height:1.6; }
+        .aps-settings-email-form { display:flex; flex-direction:column; gap:13px; min-width:0; }
+        .aps-settings-email-help { margin:0; padding:11px 13px; border-radius:11px; background:var(--aps-surface); color:var(--aps-brand-600); font-size:11px; line-height:1.75; }
+        .aps-settings-email-steps { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:9px; margin:0 0 16px; }
+        .aps-settings-email-step { display:flex; align-items:flex-start; gap:9px; min-width:0; padding:12px; border:1px solid var(--aps-surface-soft); border-radius:13px; background:var(--aps-surface); }
+        .aps-settings-email-step > span { width:25px; height:25px; flex:0 0 25px; display:flex; align-items:center; justify-content:center; border-radius:8px; background:var(--aps-surface-soft); color:var(--aps-brand-700); font-size:10px; font-weight:900; }
+        .aps-settings-email-step strong { display:block; color:var(--aps-brand-800); font-size:10px; line-height:1.5; }
+        .aps-settings-email-step small { display:block; margin-top:3px; color:var(--aps-brand-600); font-size:9px; line-height:1.5; }
+        .aps-settings-email-status { display:flex; align-items:flex-start; gap:12px; min-width:0; margin-bottom:15px; padding:14px; border:1px solid var(--aps-olive-soft); border-radius:14px; background:var(--aps-surface); }
+        .aps-settings-email-status-icon { width:37px; height:37px; flex:0 0 37px; display:flex; align-items:center; justify-content:center; border-radius:11px; background:var(--aps-olive-soft); color:var(--aps-success); }
+        .aps-settings-email-status-copy { min-width:0; flex:1; }
+        .aps-settings-email-status-heading { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
+        .aps-settings-email-status-heading strong { color:var(--aps-brand-800); font-size:12px; }
+        .aps-settings-email-status-heading span { padding:3px 8px; border-radius:999px; background:var(--aps-olive-soft); color:var(--aps-success); font-size:9px; font-weight:850; }
+        .aps-settings-email-status-copy p { margin:6px 0; color:var(--aps-brand-600); font-size:10px; line-height:1.65; }
+        .aps-settings-email-status-copy b { display:block; color:var(--aps-brand-800); font-size:11px; overflow-wrap:anywhere; }
+        .aps-settings-email-actions { margin-top:3px; }
+        .aps-settings-nav-item:focus-visible,.aps-settings-button:focus-visible,.aps-settings-eye-button:focus-visible,.aps-settings-link-row:focus-visible,.aps-settings-text-action:focus-visible { outline:3px solid color-mix(in srgb,var(--aps-brand-500) 35%,transparent); outline-offset:2px; }
+        .aps-settings-page[dir="rtl"] .aps-settings-nav-arrow,.aps-settings-page[dir="rtl"] .aps-settings-row-chevron { transform:scaleX(-1); }
+        .aps-settings-page[dir="rtl"] .aps-settings-text-action svg { transform:scaleX(-1); }
+        .aps-settings-page input:focus-visible { border-color:var(--aps-brand-500) !important; box-shadow:0 0 0 3px color-mix(in srgb,var(--aps-brand-500) 12%,transparent); }
+
+        @media (max-width: 1100px) {
+          .aps-settings-layout { grid-template-columns:232px minmax(0,1fr); gap:15px; }
+          .aps-settings-header-account-copy { max-width:130px; }
+        }
+        @media (max-width: 820px) {
+          .aps-settings-topbar { align-items:flex-start; flex-direction:column; margin-bottom:17px; }
+          .aps-settings-topbar-meta { width:100%; justify-content:space-between; }
+          .aps-settings-header-account { flex:1; }
+          .aps-settings-layout { grid-template-columns:minmax(0,1fr); gap:14px; }
+          .aps-settings-sidebar { position:static; top:auto; padding:13px; }
+          .aps-settings-sidebar-user { padding:2px 3px 12px; margin-bottom:8px; }
+          .aps-settings-nav { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
+          .aps-settings-nav-item { min-height:58px; padding:9px; gap:8px; border-color:var(--aps-surface-soft); background:var(--aps-surface); }
+          .aps-settings-nav-copy small,.aps-settings-nav-arrow { display:none; }
+          .aps-settings-nav-copy strong { font-size:11px; line-height:1.4; }
+          .aps-settings-nav-icon { width:31px; height:31px; flex-basis:31px; }
+          .aps-settings-sidebar-foot { display:none; }
+          .aps-settings-content-heading { margin-bottom:12px; }
+          .aps-settings-overview-grid { grid-template-columns:repeat(3,minmax(0,1fr)); }
+          .aps-settings-overview-grid > :last-child { grid-column:auto; }
+        }
+        @media (max-width: 600px) {
+          .aps-settings-page { padding-top:0; padding-bottom:24px; }
+          .aps-settings-topbar { gap:12px; }
+          .aps-settings-title-icon { width:42px; height:42px; flex-basis:42px; border-radius:13px; }
+          .aps-settings-topbar h1 { font-size:24px; }
+          .aps-settings-topbar p { max-width:42ch; font-size:11px; line-height:1.6; }
+          .aps-settings-topbar-meta { align-items:stretch; gap:8px; }
+          .aps-settings-header-account { padding:7px 8px; }
+          .aps-settings-header-account-copy { max-width:none; }
+          .aps-settings-header-account .aps-settings-role-pill { display:none; }
+          .aps-settings-version { justify-content:center; padding:7px 9px; font-size:9px; white-space:nowrap; }
+          .aps-settings-overview-grid { grid-template-columns:repeat(2,minmax(0,1fr)); gap:9px; }
+          .aps-settings-overview-grid > :last-child { grid-column:1/-1; }
+          .aps-settings-info-card { padding:13px; border-radius:15px; }
+          .aps-settings-info-value { font-size:14px; }
+          .aps-settings-welcome { min-height:132px; padding:19px; border-radius:18px; }
+          .aps-settings-welcome h2 { font-size:21px; }
+          .aps-settings-welcome p { max-width:38ch; font-size:11px; }
+          .aps-settings-welcome-icon { width:46px; height:46px; flex-basis:46px; border-radius:14px; }
+          .aps-settings-panel-inner { padding:16px; border-radius:17px !important; }
+          .aps-settings-panel-heading { gap:10px; padding-bottom:13px; margin-bottom:14px; }
+          .aps-settings-panel-heading h3 { font-size:14px; }
+          .aps-settings-panel-heading p { font-size:10px; }
+          .aps-settings-profile-banner { padding:15px; border-radius:17px; }
+          .aps-settings-avatar-large { width:55px; height:55px; flex-basis:55px; border-radius:16px; font-size:18px; }
+          .aps-settings-form-grid { grid-template-columns:minmax(0,1fr); gap:13px; }
+          .aps-settings-field-full { grid-column:auto; }
+          .aps-settings-readonly { min-height:46px; padding-inline:11px; }
+          .aps-settings-form-actions { display:grid; grid-template-columns:repeat(auto-fit,minmax(130px,1fr)); gap:8px; }
+          .aps-settings-form-actions .aps-settings-button { width:100%; min-height:47px; padding-inline:10px; }
+          .aps-settings-email-steps { grid-template-columns:1fr; gap:7px; }
+          .aps-settings-email-step { align-items:center; padding:9px 11px; }
+          .aps-settings-email-step small { margin-top:1px; }
+          .aps-settings-password-hints { gap:10px; font-size:9px; }
+          .aps-settings-system-grid { grid-template-columns:minmax(0,1fr); }
+          .aps-settings-notice { inset-inline:12px; bottom:12px; max-width:none; width:auto; padding:12px 13px; }
+        }
+        @media (max-width: 380px) {
+          .aps-settings-title-wrap { align-items:flex-start; }
+          .aps-settings-topbar-meta { flex-direction:column; }
+          .aps-settings-version { align-self:flex-start; }
+          .aps-settings-overview-grid { grid-template-columns:minmax(0,1fr); }
+          .aps-settings-overview-grid > :last-child { grid-column:auto; }
+          .aps-settings-info-card { display:grid; grid-template-columns:36px minmax(0,1fr); column-gap:10px; align-items:center; }
+          .aps-settings-info-icon { grid-row:span 3; margin:0; }
+          .aps-settings-info-label,.aps-settings-info-value,.aps-settings-muted-note,.aps-settings-text-action { grid-column:2; }
+          .aps-settings-info-label { margin:0; }
+          .aps-settings-profile-banner { align-items:flex-start; }
+          .aps-settings-content-heading h2 { font-size:16px; }
+        }
+        @media (prefers-reduced-motion: reduce) {
+          .aps-settings-page *, .aps-settings-page *::before, .aps-settings-page *::after { scroll-behavior:auto !important; animation-duration:.01ms !important; animation-iteration-count:1 !important; transition-duration:.01ms !important; }
+        }
       `}</style>
 
       <div className="aps-settings-topbar">
@@ -721,7 +893,17 @@ export default function Settings() {
             <p>{text("إدارة حسابك وإعدادات نظام A Perfume Story", "Manage your A Perfume Story account and system settings")}</p>
           </div>
         </div>
-        <div className="aps-settings-version"><Sparkles size={13} /> {text("الإصدار APS", "APS v")}{appVersion}</div>
+        <div className="aps-settings-topbar-meta">
+          <div className="aps-settings-header-account">
+            <div className="aps-settings-header-avatar">{getInitials(user?.name)}</div>
+            <div className="aps-settings-header-account-copy">
+              <strong>{user?.name || text("مستخدم النظام", "System user")}</strong>
+              <span dir="ltr">{user?.email || "—"}</span>
+            </div>
+            <span className="aps-settings-role-pill"><BadgeCheck size={13} /> {getRoleLabel(user?.role, isArabic)}</span>
+          </div>
+          <div className="aps-settings-version"><Sparkles size={13} /> {text("الإصدار APS", "APS v")}{appVersion}</div>
+        </div>
       </div>
 
       <div className="aps-settings-layout">
@@ -784,7 +966,7 @@ export default function Settings() {
   );
 }
 
-function PasswordField({ label, placeholder, value, onChange, visible, onToggle, inputStyle, text }) {
+function PasswordField({ label, placeholder, value, onChange, visible, onToggle, inputStyle, text, autoComplete = "new-password" }) {
   return (
     <div className="aps-settings-password-field">
       <label>{label}</label>
@@ -794,7 +976,7 @@ function PasswordField({ label, placeholder, value, onChange, visible, onToggle,
           value={value}
           onChange={(event) => onChange(event.target.value)}
           placeholder={placeholder}
-          autoComplete="off"
+          autoComplete={autoComplete}
           style={inputStyle}
         />
         <button
